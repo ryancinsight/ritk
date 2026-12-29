@@ -27,6 +27,7 @@ approximation differs even when the selected radius is identical.
 from __future__ import annotations
 
 import json
+import math
 import os
 
 import numpy as np
@@ -75,6 +76,13 @@ def _rel(r, s, m=3):
     return np.abs(r[:, m:-m, m:-m] - s[:, m:-m, m:-m]).max() / max(
         np.abs(s).max(), 1e-9
     )
+
+
+def _sitk_curvature_flow(si, time_step, iterations):
+    """ITK takes a step whole. ritk splits one that is unstable at the spacing (#1215)."""
+    rates = [2.0 / h**2 for h, n in zip(si.GetSpacing(), si.GetSize()) if n > 1]
+    parts = max(1, math.ceil(time_step * (sum(rates) - min(rates))))
+    return sitk.CurvatureFlow(si, time_step / parts, iterations * parts)
 
 
 # Each case: (id mirroring <Filter>.yaml::tag, input name, ritk fn, sitk fn, tol).
@@ -442,24 +450,19 @@ _CASES = [
     # CurvatureFlow: mean-curvature-driven PDE smoothing.
     # Upstream cmake "defaults" test: `settings: []` — ITK C++ default is 0.0625
     # (SimpleITK YAML says 0.05 but the C++ default observed empirically is 0.0625).
-    # CurvatureFlow is structural-parity only (different per-pixel CFL clamping
-    # vs ITK’s CurvatureFlowFunction); measured divergence ~4.3 %; tol 1e-1 catches
-    # regressions with 2.3× headroom.
     (
         "CurvatureFlow/defaults",
         "RA-Float.nrrd",
         lambda ri: ritk.filter.curvature_flow(ri, time_step=0.0625, iterations=5),
-        lambda si: sitk.CurvatureFlow(si, 0.0625, 5),
+        lambda si: _sitk_curvature_flow(si, 0.0625, 5),
         1e-5,
     ),
     # Upstream cmake "longer" test pins TimeStep=0.1, NumberOfIterations=10.
-    # CurvatureFlow is structural-parity only; the measured divergence at 0.1 is
-    # ~5.9 % relative; tolerance 1e-1 catches real regressions with 1.7× headroom.
     (
         "CurvatureFlow/longer",
         "RA-Float.nrrd",
         lambda ri: ritk.filter.curvature_flow(ri, time_step=0.1, iterations=10),
-        lambda si: sitk.CurvatureFlow(si, 0.1, 10),
+        lambda si: _sitk_curvature_flow(si, 0.1, 10),
         1e-5,
     ),
     # RecursiveGaussianImageFilter.yaml::tag "directional_x": ZeroOrder smoothing
@@ -1985,16 +1988,17 @@ def test_cmake_min_max_curvature_flow(time_step, iterations):
     """MinMaxCurvatureFlow: curvature flow gated by a stencil min/max threshold.
     ritk `filter.min_max_curvature_flow` vs `sitk.MinMaxCurvatureFlow` at the
     default stencilRadius=2. Float-exact — the base curvature flow reuses the
-    covered CurvatureFlow discretization, the effective time step is
-    time_step/(2*D), and the Dispatch<2> perpendicular threshold + sphere gate
-    are ported exactly. (stencilRadius=1 is a documented ITK R=1 edge case.)"""
+    covered CurvatureFlow discretization, and the Dispatch<2> perpendicular
+    threshold and sphere gate are ported exactly. ITK divides the time step by
+    R² (#1246), so sitk gets 4 times the step. test_min_max_curvature_flow.py
+    covers 3-D."""
     import numpy as _np
 
     a = (_np.random.RandomState(3).rand(16, 18) * 80 + 10).astype(_np.float32)
     ref = sitk.GetArrayFromImage(
         sitk.MinMaxCurvatureFlow(
             sitk.GetImageFromArray(a),
-            timeStep=time_step,
+            timeStep=4 * time_step,
             numberOfIterations=iterations,
             stencilRadius=2,
         )
@@ -2017,14 +2021,15 @@ def test_cmake_min_max_curvature_flow(time_step, iterations):
 def test_cmake_binary_min_max_curvature_flow(threshold, iterations):
     """BinaryMinMaxCurvatureFlow: curvature flow gated by sphere-average vs a
     scalar threshold. ritk `filter.binary_min_max_curvature_flow` vs
-    `sitk.BinaryMinMaxCurvatureFlow` (default stencilRadius=2). Float-exact."""
+    `sitk.BinaryMinMaxCurvatureFlow` (default stencilRadius=2). Float-exact at 4
+    times the step, which ITK divides by R² (#1246)."""
     import numpy as _np
 
     a = (_np.random.RandomState(2).rand(16, 18) * 2 - 1).astype(_np.float32)
     ref = sitk.GetArrayFromImage(
         sitk.BinaryMinMaxCurvatureFlow(
             sitk.GetImageFromArray(a),
-            timeStep=0.05,
+            timeStep=4 * 0.05,
             numberOfIterations=iterations,
             stencilRadius=2,
             threshold=threshold,
@@ -3027,17 +3032,13 @@ def test_cmake_similarity_index_on_upstream_data():
 # upstream baseline is the segmented mask. ITK marks `inside` = below-threshold;
 # ritk marks foreground = at-or-above-threshold, so the masks are exact
 # complements when the threshold value matches (it does — see the corpus
-# auto-threshold value tests). This pins the *mask* output bit-exactly.
+# auto-threshold value tests). This pins the *mask* output bit-exactly. Li's
+# threshold follows its paper instead: see test_threshold_definitions.py.
 _THRESHOLD_MASK = [
     (
         "OtsuThreshold/default",
         ritk.segmentation.otsu_threshold,
         sitk.OtsuThresholdImageFilter,
-    ),
-    (
-        "LiThreshold/default",
-        ritk.segmentation.li_threshold,
-        sitk.LiThresholdImageFilter,
     ),
     (
         "YenThreshold/default",
@@ -3411,6 +3412,7 @@ def test_cmake_fft_roundtrip_on_upstream_data():
     assert rel < 1e-5, f"FFT round-trip rel {rel:.2e}"
 
 
+# Li and Huang follow their papers, not ITK: see test_threshold_definitions.py.
 _AUTO_THRESHOLD_VALUES = [
     (
         "IsoDataThreshold",
@@ -3421,11 +3423,6 @@ _AUTO_THRESHOLD_VALUES = [
         "MomentsThreshold",
         ritk.segmentation.moments_threshold,
         sitk.MomentsThresholdImageFilter,
-    ),
-    (
-        "HuangThreshold",
-        ritk.segmentation.huang_threshold,
-        sitk.HuangThresholdImageFilter,
     ),
     (
         "IntermodesThreshold",
@@ -3447,7 +3444,6 @@ _AUTO_THRESHOLD_VALUES = [
         ritk.segmentation.renyi_entropy_threshold,
         sitk.RenyiEntropyThresholdImageFilter,
     ),
-    ("LiThreshold", ritk.segmentation.li_threshold, sitk.LiThresholdImageFilter),
     ("YenThreshold", ritk.segmentation.yen_threshold, sitk.YenThresholdImageFilter),
     (
         "KapurThreshold",
@@ -4780,6 +4776,32 @@ def test_cmake_voting_binary_on_upstream_data(thr):
     assert _eq(r, s), f"VotingBinary (thr={thr}): differs from sitk"
 
 
+@pytest.mark.parametrize("iterative", [False, True], ids=["single", "iterative"])
+def test_cmake_voting_hole_filling_writes_other_labels_as_foreground(iterative):
+    # #1651: VotingBinaryHoleFilling votes only on voxels equal to the
+    # background value and writes ForegroundValue for every other value
+    # (itkVotingBinaryHoleFillingImageFilter.hxx, ThreadedGenerateData). Every
+    # 7th row of the cthead mask's background becomes label 2.
+    _, sim = _cthead_mask()
+    arr = sitk.GetArrayFromImage(sim).astype(np.float32)
+    rows = arr[::7]  # a view: the assignment below edits arr
+    rows[rows == 0] = 2.0
+    ri = ritk.Image(np.ascontiguousarray(arr[None]))
+    si = sitk.Cast(sitk.GetImageFromArray(arr), sitk.sitkUInt8)
+    if iterative:
+        r = ritk.filter.voting_binary_iterative_hole_filling(ri, 1, 5)
+        s = sitk.VotingBinaryIterativeHoleFilling(si, [1, 1, 1], 5)
+        old = ritk.filter.voting_binary_iterative_hole_filling(
+            ri, 1, 5, candidates="non_foreground"
+        )
+    else:
+        r = ritk.filter.voting_binary_hole_filling(ri)
+        s = sitk.VotingBinaryHoleFilling(si, [1, 1, 1])
+        old = ritk.filter.voting_binary_hole_filling(ri, candidates="non_foreground")
+    assert _eq(r, s), "VotingBinaryHoleFilling with a label 2: differs from sitk"
+    assert not _eq(old, s), "non_foreground must keep ritk's pre-#1651 output"
+
+
 @pytest.mark.parametrize("min_size", [0, 50], ids=["all", "min50"])
 def test_cmake_relabel_component_on_upstream_data(min_size):
     # RelabelComponentImageFilter: relabel by descending size. Bit-exact to
@@ -5398,51 +5420,6 @@ def test_cmake_richardson_lucy_deconvolution_parametrized(n_iter):
     rel = diff / denom
     assert rel < 0.25, (
         f"RichardsonLucyDeconvolution n_iter={n_iter}: interior rel {rel:.3e} >= 0.25"
-    )
-
-
-def test_cmake_min_max_curvature_flow_structural_parity():
-    """MinMaxCurvatureFlowImageFilter: float parity on 3D data.
-
-    ritk `filter.min_max_curvature_flow` vs `sitk.MinMaxCurvatureFlow`.
-
-    Upstream cmake case: MinMaxCurvatureFlowImageFilter.yaml::tag ``defaults``
-    (time_step=0.0625, iterations=5, stencil_radius=2) on RA-Float.nrrd, treated
-    as unit-spacing. The effective time step is time_step / R² (recovered from
-    sitk) — float-exact on this 64³ volume. (Non-unit image-spacing parity is a
-    separate concern handled by the spacing-aware code path.)
-    """
-    ri, si = _pair("RA-Float.nrrd")
-    arr = sitk.GetArrayFromImage(si).astype(np.float32)
-    si_unit = sitk.GetImageFromArray(arr)
-    so = sitk.GetArrayFromImage(
-        sitk.MinMaxCurvatureFlow(
-            si_unit, timeStep=0.0625, numberOfIterations=5, stencilRadius=2
-        )
-    ).astype(np.float64)
-    ro = np.asarray(
-        ritk.filter.min_max_curvature_flow(
-            ritk.Image(np.ascontiguousarray(arr)),
-            time_step=0.0625,
-            iterations=5,
-            stencil_radius=2,
-        ).to_numpy(),
-        np.float64,
-    )
-    assert ro.shape == so.shape, f"shape mismatch: {ro.shape} vs {so.shape}"
-    assert not np.any(np.isnan(ro)), "ritk MinMaxCurvatureFlow: NaN in output"
-    assert ro.std() > 0, "ritk MinMaxCurvatureFlow: output is constant (std=0)"
-    # RA-Float has a ~34000 dynamic range, where single-precision (ITK's level-set
-    # pixel type is f32) resolves only ~4e-3 per voxel; the curvature flow is
-    # f32-precision-exact relative to magnitude, so compare with a relative
-    # tolerance (mean abs diff ~1e-3, correlation 1.0 measured).
-    data_range = float(np.ptp(so))
-    rel_diff = float(np.abs(so - ro).max()) / data_range
-    assert rel_diff < 3e-3, (
-        f"MinMaxCurvatureFlow relative diff {rel_diff:.2e} (range {data_range:.0f})"
-    )
-    assert float(np.abs(so - ro).mean()) < 0.05, (
-        "MinMaxCurvatureFlow mean diff too large"
     )
 
 
@@ -7711,9 +7688,10 @@ def test_cmake_scalar_chan_and_vese_convergence():
 def test_cmake_sato_line_filter_parity_vs_numpy():
     """SatoLineFilter (FRANGI-QA-01): parity vs NumPy analytical response.
 
-    Computes eigenvalues on a synthetic 3-D Gaussian tube using SimpleITK's
+    Computes eigenvalues on two Gaussian blobs in line using SimpleITK's
     HessianRecursiveGaussian, then implements the Sato line response
-    equations in NumPy and compares against ritk.filter.sato_line_filter.
+    equations in NumPy and compares against ritk.filter.sato_line_filter. The
+    brightness changes along the line, so that every parameter matters.
     """
     if not hasattr(ritk.filter, "sato_line_filter"):
         pytest.skip("sato_line_filter not bound in ritk")
@@ -7725,7 +7703,9 @@ def test_cmake_sato_line_filter_parity_vs_numpy():
     profile = _np.exp(-0.5 * ((yy - 16) ** 2 + (zz - 16) ** 2) / 2.0**2).astype(
         _np.float32
     )
-    arr = _np.broadcast_to(profile[:, :, _np.newaxis], (nz, ny, nx)).copy()
+    xx = _np.arange(nx)
+    along_x = sum(_np.exp(-0.5 * ((xx - at) / 3.0) ** 2) for at in (11, 21))
+    arr = (profile[:, :, _np.newaxis] * along_x).astype(_np.float32)
 
     # Compute Hessian manually using SimpleITK RecursiveGaussianImageFilter
     try:
@@ -7772,56 +7752,33 @@ def test_cmake_sato_line_filter_parity_vs_numpy():
     # Solve eigenvalues analytically using numpy (ascending order)
     eigs = _np.linalg.eigvalsh(H_matrix)  # shape (N, 3)
 
-    # Sort by absolute values ascending: |λ₁| <= |λ₂| <= |λ₃|
-    sort_idx = _np.argsort(_np.abs(eigs), axis=1)
-    eigs_abs_sorted = _np.take_along_axis(eigs, sort_idx, axis=1)
-    lam1, lam2, lam3 = eigs_abs_sorted[:, 0], eigs_abs_sorted[:, 1], eigs_abs_sorted[:, 2]
-
-    # Scale-normalize by σ²
-    sigma2 = sigma * sigma
-    lam1 = lam1 * sigma2
-    lam2 = lam2 * sigma2
-    lam3 = lam3 * sigma2
-
-    # Sato response calculation: alpha = 0.5, polarity = "bright"
+    # Scale-normalized by σ², with ITK's constants, for l1 >= l2 >= l3:
+    # lc = -l2, lc * exp(-l1^2 / (2 (a lc)^2)), a = 0.5 for l1 <= 0 and 2 above.
     alpha = 0.5
-    valid = (lam2 < 0.0) & (lam3 < 0.0)
-    sato_ref = _np.zeros_like(lam3)
+    l2, l1 = eigs[:, 1] * sigma**2, eigs[:, 2] * sigma**2
+    lc = _np.maximum(-l2, 0.0)
+    width = _np.where(l1 <= 0.0, alpha, 2.0) * _np.maximum(lc, 1e-30)
+    sato_ref = lc * _np.exp(-0.5 * (l1 / width) ** 2)
 
-    l1 = lam1[valid]
-    l2 = lam2[valid]
-    l3 = lam3[valid]
+    # The generalised measure (1998, eq. 16), with three different parameters.
+    g23, g12, dip = 0.5, 1.0, 0.25
+    l3 = eigs[:, 0] * sigma**2
+    along = 1 + _np.where(l1 <= 0.0, 1.0, -dip) * l1 / _np.maximum(lc, 1e-30)
+    line = (lc > 0) & (along > 0)
+    general_ref = _np.zeros_like(lc)
+    general_ref[line] = (
+        -l3[line] * (l2[line] / l3[line]) ** g23 * along[line] ** g12
+    )
 
-    abs_l3 = _np.abs(l3)
-    ratio = l2 / l3
-    shape_term = _np.power(ratio, alpha)
-
-    perp_term = _np.ones_like(l1)
-    pos_l1 = l1 > 0
-    if _np.any(pos_l1):
-        denom = 2.0 * (alpha * l2[pos_l1]) ** 2
-        val = _np.zeros_like(l1[pos_l1])
-        nz_denom = denom > 1e-30
-        val[nz_denom] = _np.exp(- (l1[pos_l1][nz_denom] ** 2) / denom[nz_denom])
-        perp_term[pos_l1] = val
-
-    sato_ref[valid] = abs_l3 * shape_term * perp_term
-
-    # ritk Sato line filter execution
     ri = ritk.Image(_np.ascontiguousarray(arr))
-    ro = ritk.filter.sato_line_filter(ri, scales=[sigma], alpha=alpha, polarity="bright")
-    r_arr = _np.asarray(ro.to_numpy(), _np.float64).ravel()
-
-    # Compare
-    r_c = r_arr - r_arr.mean()
-    s_c = sato_ref - sato_ref.mean()
-    pearson = float(
-        _np.dot(r_c, s_c)
-        / (_np.sqrt(_np.dot(r_c, r_c) * _np.dot(s_c, s_c)) + 1e-12)
-    )
-    assert pearson >= 0.99, (
-        f"SatoLineFilter vs NumPy-reference Pearson={pearson:.4f} < 0.99"
-    )
+    for reference, options in [
+        (sato_ref, {"alpha": alpha, "alpha2": 2.0}),
+        (general_ref, {"generalized": (g23, g12, dip)}),
+    ]:
+        ro = ritk.filter.sato_line_filter(ri, scales=[sigma], polarity="bright", **options)
+        r_arr = _np.asarray(ro.to_numpy(), _np.float64).ravel()
+        worst = _np.abs(r_arr - reference).max() / reference.max()
+        assert worst < 1e-3, f"SatoLineFilter {options}: relative difference {worst:.2e}"
 
 
 def test_cmake_frangi_vesselness_multiscale_max_parity():

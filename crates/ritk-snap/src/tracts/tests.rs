@@ -2,7 +2,7 @@ use super::*;
 use crate::app::tests::test_volume;
 use std::io::Write;
 
-fn tck(lines: &[[[f32; 3]; 2]]) -> Result<tempfile::NamedTempFile> {
+pub(crate) fn tck(lines: &[[[f32; 3]; 2]]) -> Result<tempfile::NamedTempFile> {
     let mut file = tempfile::Builder::new().suffix(".TCK").tempfile()?;
     write!(
         file,
@@ -90,8 +90,8 @@ fn nibabel_standard_trk_tck_voxel_order_parity() -> Result<()> {
 
 #[test]
 fn trackvis_order_reverses_voxel_centres_before_lps_conversion() -> Result<()> {
+    use gaia::domain::core::scalar::Point3r;
     use gaia::Polyline;
-    use leto::geometry::Point3;
     use ritk_trk::{TrkHeader, TrkTractogram};
     let mut file = tempfile::Builder::new().suffix(".trk").tempfile()?;
     let mut trk = TrkTractogram {
@@ -102,8 +102,8 @@ fn trackvis_order_reverses_voxel_centres_before_lps_conversion() -> Result<()> {
             ..Default::default()
         },
         streamlines: vec![Polyline::new(vec![
-            Point3::new(0., 0., 1.),
-            Point3::new(3., 2., 1.),
+            Point3r::new(0., 0., 1.),
+            Point3r::new(3., 2., 1.),
         ])?],
         scalars: Vec::new(),
         properties: Vec::new(),

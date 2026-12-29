@@ -301,9 +301,10 @@ fn output_voxels_sit_at_bin_centroids_under_oblique_direction() {
     for z in 0..shape[0] {
         for y in 0..shape[1] {
             for x in 0..shape[2] {
-                let p = img0.continuous_index_to_physical_point(&Point::new([
-                    z as f64, y as f64, x as f64,
-                ]));
+                let p =
+                    img0.continuous_index_to_physical_point(&ritk_spatial::ContinuousIndex::new([
+                        z as f64, y as f64, x as f64,
+                    ]));
                 data.push(p[0] as f32 + 2.0 * p[2] as f32);
             }
         }
@@ -322,9 +323,10 @@ fn output_voxels_sit_at_bin_centroids_under_oblique_direction() {
     for z in 0..out_shape[0] {
         for y in 0..out_shape[1] {
             for x in 0..out_shape[2] {
-                let p = out.continuous_index_to_physical_point(&Point::new([
-                    z as f64, y as f64, x as f64,
-                ]));
+                let p =
+                    out.continuous_index_to_physical_point(&ritk_spatial::ContinuousIndex::new([
+                        z as f64, y as f64, x as f64,
+                    ]));
                 let expected = p[0] + 2.0 * p[2];
                 let got = vals[(z * out_shape[1] + y) * out_shape[2] + x] as f64;
                 assert!(

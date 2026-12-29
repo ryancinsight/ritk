@@ -1,19 +1,35 @@
 # AsterSlice
 
 AsterSlice is the RITK medical-image viewer. The `ritk-snap` package provides
-the `asterslice` executable. On Windows and macOS the Métis host is the default desktop shell. The default
-dependency graph has no eframe, egui, or rfd dependency. Enable the optional
-`eframe-shell` feature to build the compatibility shell from the same package.
+the `asterslice` executable. Build version 0.17.0 from this checkout for
+Linux desktop windows and the `--fusion` option. The 0.16.0 preview
+downloads below predate both features.
+
+On Windows, macOS and Linux the desktop shell
+uses Métis. Linux requires a working X11 or Wayland session and Zenity for
+interactive dialogs. File paths also work directly on the command line.
 The shell migration is described in
 [ADR 0026](../../docs/adr/0026-viewer-presentation-migration.md);
 [ADR 0061](../../docs/adr/0061-asterslice-executable.md) records the executable name.
 
-[Download AsterSlice 0.7.0 for Apple silicon or Windows x64](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.7.0).
-The [desktop manual](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.7.0/AsterSlice-0.7.0-User-Manual.pdf)
-shows linked scrolling on page 5 and [anonymization and verification](../../docs/manual/dicom-workflow.md#desktop-anonymization-exercise)
-on pages 7–8.
+[AsterSlice 0.16.0 desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.16.0) for
+[Apple silicon Macs](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.16.0/AsterSlice-0.16.0-macOS-arm64.zip)
+and [Windows x64](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.16.0/AsterSlice-0.16.0-Windows-x64.exe).
+The Mac app has an ad hoc signature without notarization. The Windows
+executable is unsigned. Use the [checksums](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.16.0/SHA256SUMS) to verify your download.
 
-The [anonymization manual](../../docs/manual/dicom-workflow.md) covers the shared CT and MRI study command in the 0.10.0 candidate. The 0.7.0 downloads have Basic and Strict only.
+The [illustrated manual](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.16.0/AsterSlice-0.16.0-Anonymization-Manual.pdf) covers the assigned study code,
+optional local OCR, per-frame edits and import checks. **Mask burned-in text**
+starts off. Inspect each exported image and header. Masks can miss identifiers
+and obscure anatomy. See the [validation results](../../docs/manual/dicom-workflow.md#datasets-and-validation)
+and [model attribution](models/README.md).
+
+The [coded CT and MRI workflow](../../docs/manual/dicom-workflow.md)
+[automatically converts](../../docs/manual/dicom-workflow.md#automatic-conversion-to-uncompressed-dicom)
+nine additional lossless encodings, including JPEG 2000 Lossless Only,
+to uncompressed DICOM. The same command converts supported lossy and
+mixed-mode images for local review only. Leave masking off to preserve every
+decoded sample. Decompression cannot recover information lost earlier.
 
 The [native import workflow](../../docs/manual/viewer.md#launch-and-open-a-study)
 shows the slice, series and patient counts as DICOM headers arrive.
@@ -26,8 +42,7 @@ The `presentation` module exposes a validated format-neutral RGBA frame for a
 Métis host and translates native input into format-neutral events; the host
 does not parse DICOM or retain viewer state.
 The Métis-facing path renders through RITK's neutral RGBA carrier and applies
-orientation before the host boundary; `egui::ColorImage` remains only the
-legacy eframe slice adapter.
+orientation before the host boundary.
 Each `PresentationFrame` also carries a validated `PresentationSpacing` value,
 so native placement and browser aspect semantics consume one axis-ordered
 geometry value while Metis remains format-neutral.
@@ -79,22 +94,11 @@ cargo run --locked -p ritk-snap -- path/to/study \
   --series-instance-uid 2.25.20260905001 --metis-native
 ```
 
-To capture the rendered eframe compatibility window and exit, enable the
-optional shell and select it explicitly:
-
-```console
-cargo run --locked -p ritk-snap --features eframe-shell -- \
-  path/to/study --eframe --capture window.png
-```
-
-The eframe shell uses a `1280x800` logical-point viewport. Physical PNG
-dimensions remain display-scale dependent and belong in the capture
-provenance.
-
+Use `--capture window.png` to save the selected frame and exit.
 For a mixed folder, keep `--series-instance-uid` on the same command so the
 capture waits for that selected RITK acquisition to load. A supplied study must
 load successfully; capture failure returns an error. To run the same loaded
-study through the Windows Métis host, use:
+study through the interactive Métis host, run
 
 ```console
 cargo run --locked -p ritk-snap -- path/to/study --metis-native
@@ -145,15 +149,20 @@ node and drag it immediately.
 The [Windows shortcuts](../../docs/manual/viewer.md#windows-tool-shortcuts)
 list the current measurement and drawing keys.
 
-On Windows the same command works without `--metis-native`; the flag remains an
-explicit spelling for scripts and existing workflows. The `asterslice` binary
-selects the compatibility shell with `--eframe` when built with the
-`eframe-shell` feature.
+Add `--fusion` to the two-series command to keep both originals and
+open an additional 50% overlay aligned by patient coordinates. This requires
+a shared frame of reference, a matching plane and overlapping samples.
+No registration is estimated. Measurements in the additional pane use the
+primary image. Explicit synchronization settings still apply to navigation.
+Import PET and tracts on a source pane. Clearing these layers leaves the
+fusion intact. Unmatched planes in the derived pane remain blank.
+See [geometry and display units](src/presentation/native_session/fusion/design.md).
 
-The Métis session owns the HWND, bounded event wait, framebuffer presentation,
+Desktop launch selects Métis by default. The `--metis-native` flag remains
+available for scripts. Métis owns the window, bounded event wait and
 resize/minimize and terminal cleanup. RITK owns DICOM opening, decoded volume
-state, slice rendering, window/level and viewer actions. A deterministic hidden
-host capture closes after its first idle event batch:
+state, slice rendering, window/level and viewer actions. A capture uses a hidden window on Windows and an offscreen surface on
+other hosts. It closes after its first idle batch.
 
 ```console
 cargo run --locked -p ritk-snap -- path/to/study --metis-native --capture window.png
@@ -222,7 +231,7 @@ API reference: `cargo doc --locked -p ritk-snap --no-deps`.
 In the native viewer, select a series in the Series Browser or click a populated
 pane. Use **Anonymize → Anonymize study...** for an authorized coded CT
 or MRI copy. Verify the detected modality, series count and assigned code.
-The command retains known study fields and original pixels. Read the report
+The command retains known study fields and, by default, original pixels. Read the report
 for dates or times filled with 1900-01-01 or 00:00:00. These local defaults
 cannot establish original timing or qualify a trial export. Confirm permission
 to retain dates and review all images. MRI planning copies require independent
@@ -237,15 +246,17 @@ anonymization profile (`BasicReplaceUids` and `Enhanced`; the elements each acts
 on are listed in `ritk-io`'s `anonymize/profile.rs`): the patient name and ID
 are replaced, and the study, series and SOP instance UIDs are replaced with
 values derived from a salt drawn fresh for each export. Basic keeps the study,
-series, acquisition and content dates and times and the study and series
-descriptions; strict empties those dates and times and removes those
-descriptions.
+series, acquisition and content dates and times. Strict empties those fields.
+Both remove study and series descriptions.
 
 The copy is flat: instances are written as `000001.dcm`, `000002.dcm`, ... in
 the order their source paths sort, so no source folder or file name reaches it.
 The file meta group loses its application entity titles and private
-information. Pixel data is copied unchanged, so a patient name burned into the
-pixels stays in the copy. The selection comes from the Series Browser catalog,
+information. By default a name burned into pixels stays in the copy.
+The study dialog and Advanced menu share a [Mask burned-in text switch](../../docs/manual/dicom-workflow.md#mask-burned-in-text).
+It uses [embedded OCR models](models/README.md) to locate likely identifiers
+in the copy. **Review each frame** lets you correct masks before saving. Check every
+image for missed identifiers and altered anatomy. The selection comes from the Series Browser catalog,
 which uses the referenced instances when it opens a DICOMDIR. After writing, RITK re-reads
 every exported file and scans it for each source patient name and ID that
 differs from its replacement; if that check or any earlier step fails, RITK removes the files it wrote and the status line shows the error.
@@ -368,8 +379,7 @@ attributes on the named canvas for consumer workflow assertions. They expose
 load/frame state, axis, slice bounds and pixel dimensions without patient
 identifiers, DICOM metadata or pixels.
 
-The direct canvas migration slice uses the same host and byte handoff without
-starting eframe. It renders one selected RITK slice through the borrowed Métis
+The direct canvas path uses the same host and byte handoff. It renders one selected RITK slice through the borrowed Métis
 canvas seam:
 
 ```javascript

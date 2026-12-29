@@ -2,43 +2,23 @@
 //!
 //! # Mathematical Specification
 //!
-//! **Reference:** Sato, Y., Nakajima, S., Shiraga, N., Atsumi, H., Yoshida, S.,
-//! Koller, T., Gerig, G. & Kikinis, R. (1998). Three-dimensional multi-scale line
-//! filter for segmentation and visualization of curvilinear structures in medical
-//! images. *Medical Image Analysis* 2(2):143–168.
-//!
 //! At each Gaussian scale σ the normalised Hessian `H_σ = σ² · H(I_σ)` is
-//! computed, where `I_σ = G_σ ∗ I`.  The three eigenvalues
-//! `λ₁, λ₂, λ₃` are sorted by absolute value so that `|λ₁| ≤ |λ₂| ≤ |λ₃|`.
+//! computed, where `I_σ = G_σ ∗ I`. A [`LineMeasure`] turns its three eigenvalues
+//! into the response, and the output is the **maximum** over all scales.
 //!
-//! For a bright tubular structure on a dark background the expected pattern is:
+//! Dark lines on a bright background are found by negating the eigenvalues.
 //!
-//! ```text
-//!   λ₁ ≈ 0,  λ₂ < 0,  λ₃ < 0   (two strongly negative, one near zero)
-//! ```
+//! # References
 //!
-//! **Line response function** (Sato 1998, eq. 5–7):
-//!
-//! If `λ₂ < 0` AND `λ₃ < 0`:
-//!
-//! ```text
-//!   V(λ₁,λ₂,λ₃) = |λ₃| · (λ₂/λ₃)^α · f(λ₁,λ₂)
-//!
-//!   where  f(λ₁,λ₂) = 1                                  if λ₁ ≤ 0
-//!                     = exp(−λ₁² / (2·(α·λ₂)²))           if λ₁ > 0
-//! ```
-//!
-//! `α` (default 0.5) controls cross-section anisotropy tolerance.
-//! Higher α → more permissive to elliptical cross-sections.
-//!
-//! For dark tubes on a bright background set `bright_tubes = false`, which
-//! inverts the sign convention: `λ₂ > 0` and `λ₃ > 0` are required and the
-//! response is computed using `|λ₂|` and `|λ₃|` with the same formula.
-//!
-//! The final output is the **maximum** response over all scales σ.
+//! - Sato, Y. et al. (1997). 3D multi-scale line filter for segmentation and
+//!   visualization of curvilinear structures in medical images. *CVRMed-MRCAS*,
+//!   LNCS 1205:213–222.
+//! - Sato, Y. et al. (1998). Three-dimensional multi-scale line filter for
+//!   segmentation and visualization of curvilinear structures in medical images.
+//!   *Medical Image Analysis* 2(2):143–168.
 
 use super::hessian::symmetric_3x3_eigenvalues;
-use super::VesselPolarity;
+use super::{LineMeasure, VesselPolarity};
 use crate::recursive_gaussian::compute_hessian_iir;
 use ritk_image::tensor::Backend;
 use ritk_image::Image;
@@ -52,9 +32,8 @@ pub struct SatoConfig {
     /// Gaussian scale values σ (physical units, e.g. mm) at which to evaluate
     /// the filter. The output is the per-voxel maximum over all scales.
     pub scales: Vec<f64>,
-    /// Cross-section anisotropy exponent. Controls how strongly the ratio
-    /// `λ₂/λ₃` is penalised. Typical range: [0.5, 2.0]. Default: 0.5.
-    pub alpha: f64,
+    /// How eigenvalues score. The default is the measure and constants of ITK.
+    pub measure: LineMeasure,
     /// Vessel polarity: detect bright structures on a dark background
     /// or dark structures on a bright background.
     pub polarity: VesselPolarity,
@@ -64,7 +43,7 @@ impl Default for SatoConfig {
     fn default() -> Self {
         Self {
             scales: vec![1.0, 2.0, 4.0],
-            alpha: 0.5,
+            measure: LineMeasure::default(),
             polarity: VesselPolarity::Bright,
         }
     }
@@ -100,8 +79,10 @@ impl SatoLineFilter {
     /// The input tensor must have `f32` element type.
     ///
     /// # Errors
-    /// Returns an error if the image tensor cannot be converted to `f32`.
+    /// Returns an error if a parameter of the line measure is invalid or the image
+    /// tensor cannot be converted to `f32`.
     pub fn apply<B: Backend>(&self, image: &Image<f32, B, 3>) -> anyhow::Result<Image<f32, B, 3>> {
+        self.config.measure.validate()?;
         let (vals_vec, dims) = extract_vec(image)?;
         let vals = &vals_vec;
 
@@ -121,8 +102,8 @@ impl SatoLineFilter {
     /// tensor is constructed. Spatial metadata is preserved.
     ///
     /// # Errors
-    /// Returns an error when the image tensor is not host-addressable/contiguous
-    /// or the rebuilt image fails shape validation.
+    /// Returns an error when a parameter of the line measure is invalid, the image
+    /// tensor is not host-addressable/contiguous, or the rebuilt image fails shape validation.
     pub fn apply_native<B>(
         &self,
         image: &ritk_image::Image<f32, B, 3>,
@@ -132,6 +113,7 @@ impl SatoLineFilter {
         B: coeus_core::ComputeBackend,
         B::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32>,
     {
+        self.config.measure.validate()?;
         let spacing = [image.spacing()[0], image.spacing()[1], image.spacing()[2]];
         crate::native_support::map_flat_image(image, backend, |vals, dims| {
             compute_sato_multiscale(vals, dims, spacing, &self.config)
@@ -176,8 +158,14 @@ fn compute_sato_multiscale(
                         h[4] * sigma2,
                         h[5] * sigma2,
                     ];
-                    let eigs = symmetric_3x3_eigenvalues(h_scaled);
-                    let v = sato_response(eigs, config.alpha, config.polarity);
+                    let eigenvalues = symmetric_3x3_eigenvalues(h_scaled).map(|value| {
+                        let value = f64::from(value);
+                        match config.polarity {
+                            VesselPolarity::Bright => value,
+                            VesselPolarity::Dark => -value,
+                        }
+                    });
+                    let v = config.measure.evaluate(eigenvalues) as f32;
                     if v > *max_val {
                         *max_val = v;
                     }
@@ -187,70 +175,6 @@ fn compute_sato_multiscale(
     }
 
     max_response
-}
-
-/// Compute the Sato line response for a single voxel given its three Hessian
-/// eigenvalues in arbitrary order.
-///
-/// # Algorithm
-/// 1. Sort eigenvalues by absolute value: `|λ₁| ≤ |λ₂| ≤ |λ₃|`.
-/// 2. For bright tubes: require `λ₂ < 0` and `λ₃ < 0`.
-///    For dark tubes:  require `λ₂ > 0` and `λ₃ > 0`.
-///    Inversion for dark tubes: negate all eigenvalues before the test.
-/// 3. Compute `V = |λ₃| · (λ₂/λ₃)^α · f(λ₁,λ₂)`.
-#[inline]
-fn sato_response(eigenvalues: [f32; 3], alpha: f64, polarity: VesselPolarity) -> f32 {
-    // Sort by absolute value (bubble-sort on 3 elements; branchless-friendly).
-    let mut e = eigenvalues;
-    if e[0].abs() > e[1].abs() {
-        e.swap(0, 1);
-    }
-    if e[1].abs() > e[2].abs() {
-        e.swap(1, 2);
-    }
-    if e[0].abs() > e[1].abs() {
-        e.swap(0, 1);
-    }
-    // Now |e[0]| ≤ |e[1]| ≤ |e[2]|  (λ₁, λ₂, λ₃).
-    let [lam1, lam2, lam3] = e;
-
-    // For dark tubes invert all signs so that the bright-tube gate applies.
-    let (l1, l2, l3) = match polarity {
-        VesselPolarity::Bright => (lam1, lam2, lam3),
-        VesselPolarity::Dark => (-lam1, -lam2, -lam3),
-    };
-
-    // Gate: both l2 and l3 must be strictly negative.
-    if l2 >= 0.0 || l3 >= 0.0 {
-        return 0.0;
-    }
-
-    // Avoid numerical instability: |l3| must be non-trivial.
-    let abs_l3 = l3.abs();
-    if abs_l3 < f32::EPSILON {
-        return 0.0;
-    }
-
-    // Ratio λ₂/λ₃ ∈ (0, 1] (both negative → positive ratio).
-    let ratio = l2 / l3; // ∈ (0,1] since |l2| ≤ |l3| and both negative.
-
-    // Shape anisotropy term: (λ₂/λ₃)^α
-    let shape_term = (ratio as f64).powf(alpha) as f32;
-
-    // Perpendicular modulation: f(λ₁, λ₂)
-    let perp_term = if l1 <= 0.0 {
-        1.0_f32
-    } else {
-        // exp(−λ₁² / (2·(α·λ₂)²))
-        let denom = 2.0 * (alpha * l2 as f64) * (alpha * l2 as f64);
-        if denom < 1e-30 {
-            0.0
-        } else {
-            (-(l1 as f64 * l1 as f64) / denom).exp() as f32
-        }
-    };
-
-    abs_l3 * shape_term * perp_term
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -281,14 +205,13 @@ mod tests_native {
 
     #[test]
     fn oracle_constant_field_zero_response() {
-        // The Hessian of a constant field is zero → all eigenvalues zero →
-        // vesselness response is exactly zero everywhere.
+        // The Hessian of a constant field is zero up to rounding of the recursion.
         let img = make_native_image(vec![9.0f32; 343], [7, 7, 7]);
         let out = SatoLineFilter::new(SatoConfig::default())
             .apply_native(&img, &SequentialBackend)
             .expect("native sato");
         for &v in &native_vals(&out) {
-            assert_eq!(v, 0.0, "constant field must give zero line response");
+            assert!(v.abs() < 9.0 * 1e-7, "constant field: {v}");
         }
     }
 }

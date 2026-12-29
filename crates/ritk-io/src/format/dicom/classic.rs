@@ -29,14 +29,41 @@ impl Modality {
     }
 }
 
+/// The receiver's five encodings ([`SunriseIiProfile::TRANSFER_SYNTAXES`]).
+///
+/// [`SunriseIiProfile::TRANSFER_SYNTAXES`]: super::anonymize::SunriseIiProfile::TRANSFER_SYNTAXES
 pub(super) fn allowed(syntax: &Syntax) -> bool {
+    super::anonymize::SunriseIiProfile::transfer_syntaxes().allows(syntax)
+}
+
+/// Lossless-only source encodings outside the receiver's five native choices.
+/// Mixed-mode UIDs cannot establish that the source has never been lossy.
+pub(super) fn convertible(syntax: &Syntax) -> bool {
     matches!(
         syntax,
-        Syntax::ImplicitVrLittleEndian
-            | Syntax::ExplicitVrLittleEndian
-            | Syntax::RleLossless
-            | Syntax::JpegLosslessFirstOrderPrediction
-            | Syntax::JpegLsLossless
+        Syntax::ExplicitVrBigEndian
+            | Syntax::DeflatedExplicitVrLittleEndian
+            | Syntax::EncapsulatedUncompressed
+            | Syntax::DeflatedImageFrame
+            | Syntax::JpegLosslessNonHierarchical
+            | Syntax::Jpeg2000Lossless
+            | Syntax::HtJ2kLossless
+            | Syntax::HtJ2kLosslessRpcl
+            | Syntax::JpegXlLossless
+    )
+}
+
+/// Additional encodings for non-delivery review. Never emitted by the writer.
+pub(super) fn review_encoding(syntax: &Syntax) -> bool {
+    matches!(
+        syntax,
+        Syntax::JpegBaseline
+            | Syntax::JpegExtended
+            | Syntax::JpegLsLossy
+            | Syntax::Jpeg2000Lossy
+            | Syntax::HtJ2k
+            | Syntax::JpegXl
+            | Syntax::JpegXlJpegRecompression
     )
 }
 
@@ -64,7 +91,9 @@ fn omit_invalid_age(data: &[u8], budget: &ParseBudget) -> Option<DicomFile> {
         return None;
     }
     let attrs = scan_part10_attributes(data, budget, [AGE, LENGTH]).ok()?;
-    if !allowed(attrs.transfer_syntax())
+    let syntax = attrs.transfer_syntax();
+    if !(allowed(syntax) || convertible(syntax) || review_encoding(syntax))
+        || matches!(syntax, Syntax::DeflatedExplicitVrLittleEndian)
         || attrs.primitive_vr(AGE) != Some(VR::AS)
         || attrs.primitive(LENGTH).ok()?.is_some()
     {
@@ -76,6 +105,7 @@ fn omit_invalid_age(data: &[u8], budget: &ParseBudget) -> Option<DicomFile> {
     }
     let header = match attrs.transfer_syntax() {
         Syntax::ImplicitVrLittleEndian => b"\x10\x00\x10\x10\x04\x00\x00\x00",
+        Syntax::ExplicitVrBigEndian => b"\x00\x10\x10\x10AS\x00\x04",
         _ => b"\x10\x00\x10\x10AS\x04\x00",
     };
     let offset = raw.as_ptr().addr().checked_sub(data.as_ptr().addr())?;

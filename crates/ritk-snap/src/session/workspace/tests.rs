@@ -178,8 +178,10 @@ fn registered_workspace_roundtrip_exact_labels_mesh_and_landmarks() -> Result<()
             &Direction::from_row_major(image.direction),
             &ritk_spatial::CoordinateMap::Cartesian,
         )?;
+        let index = ritk_spatial::ContinuousIndex::new(index);
+        let expected = Point::new(expected);
         assert_eq!(geometry.point(index), expected);
-        assert_eq!(geometry.index(expected), index);
+        assert_eq!(geometry.index(&expected), index);
     }
     use aequitas::systems::si::{quantities::Length, units::Millimeter};
     assert_eq!(

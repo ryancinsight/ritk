@@ -19,10 +19,10 @@ pub struct PyShapeDetectionOptions {
     /// Weight of advection term.
     #[pyo3(get, set)]
     pub advection_weight: f64,
-    /// K parameter for edge potential.
+    /// K parameter for edge potential, in intensity per mm.
     #[pyo3(get, set)]
     pub edge_k: f64,
-    /// Smoothing sigma for gradient filter.
+    /// Smoothing sigma for gradient filter, in mm.
     #[pyo3(get, set)]
     pub sigma: f64,
     /// Time step.

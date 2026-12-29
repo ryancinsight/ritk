@@ -54,6 +54,8 @@ use ritk_image::tensor::{Backend, Tensor};
 use ritk_image::Image;
 use ritk_tensor_ops::extract_vec;
 use std::collections::VecDeque;
+
+use crate::label_value::MAX_EXACT_LABELS;
 pub use toboggan::TobogganFilter;
 
 /// Equal finite reliefs must occupy one flood level. IEEE 754 has two
@@ -141,8 +143,6 @@ const NEIGHBOUR_OFFSETS: [(i64, i64, i64); 6] = [
     (0, 0, 1),
 ];
 
-const MAX_EXACT_LABEL_COUNT: usize = 1usize << f32::MANTISSA_DIGITS;
-
 fn validate_relief(values: &[f32], dimensions: [usize; 3]) -> anyhow::Result<()> {
     anyhow::ensure!(
         dimensions.iter().all(|&extent| extent > 0),
@@ -155,8 +155,8 @@ fn validate_relief(values: &[f32], dimensions: [usize; 3]) -> anyhow::Result<()>
             anyhow::anyhow!("Meyer watershed shape product overflows usize: {dimensions:?}")
         })?;
     anyhow::ensure!(
-        expected <= MAX_EXACT_LABEL_COUNT,
-        "Meyer watershed supports at most {MAX_EXACT_LABEL_COUNT} samples for exact f32 labels, got {expected}"
+        expected <= MAX_EXACT_LABELS,
+        "Meyer watershed supports at most {MAX_EXACT_LABELS} samples for exact f32 labels, got {expected}"
     );
     anyhow::ensure!(
         values.len() == expected,

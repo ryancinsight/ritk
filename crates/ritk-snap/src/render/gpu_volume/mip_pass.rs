@@ -20,18 +20,15 @@
 //! and checking the receiver with `try_recv()`.  Blocking is only acceptable
 //! in tests via `device.poll(wgpu::PollType::wait_indefinitely())`.
 //!
-//! # Per-frame zero-allocation
+//! # Buffer reuse
 //!
-//! `params_buf` and `lut_buf` live in [`GpuFrameCache`] and are updated
-//! via `queue.write_buffer` each frame — no `create_buffer_init` per call.
-//! `output_buf` and `staging_buf` are also cached; the bind group is the
-//! only per-frame GPU object created.
+//! Uniforms are written for each dispatch. The frame cache uploads the
+//! palette on first use and when the selected map changes.
 
 use std::sync::mpsc;
 
 use crate::render::{GrayscalePresentation, NamedColorMap, WindowLevel};
 
-use super::build_colormap_lut;
 use super::context::GpuContext;
 use super::frame_cache::GpuFrameCache;
 use super::params::RenderParams;
@@ -60,7 +57,7 @@ pub(super) fn submit_mip_async(
     pipeline: &wgpu::ComputePipeline,
     bgl: &wgpu::BindGroupLayout,
     vol_buf: &wgpu::Buffer,
-    cache: &GpuFrameCache,
+    cache: &mut GpuFrameCache,
     vol_shape: [usize; 3],
     wl: WindowLevel,
     presentation: GrayscalePresentation,
@@ -87,9 +84,7 @@ pub(super) fn submit_mip_async(
     // write_buffer operations are ordered before the subsequent submit call.
     ctx.queue
         .write_buffer(&cache.params_buf, 0, eunomia::layout::bytes_of(&params));
-    let lut_data = build_colormap_lut(colormap);
-    ctx.queue
-        .write_buffer(&cache.lut_buf, 0, eunomia::layout::cast_slice(&lut_data));
+    cache.prepare_palette(&ctx.queue, colormap);
 
     let bg = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("gpu_mip_bg"),

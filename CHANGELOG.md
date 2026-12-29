@@ -8,7 +8,425 @@
 
 # CHANGELOG
 
-## AsterSlice 0.10.0 and ritk-io 0.16.0 (unreleased)
+## AsterSlice 0.17.0 (unreleased)
+
+### Added
+- [minor] Keep both source panes with `--fusion` on a two-UID comparison. Display an additional 50% blend at matched patient coordinates and reject incompatible frame identities, noncoincident planes and disjoint support.
+- [minor] Require the shared Métis platform 0.7.1 desktop host on Windows, macOS and Linux. Linux file and folder selection requires Zenity. A path may also be supplied directly.
+
+### Fixed
+- [patch] Use ecdsa 0.17.1 for locked viewer installs. The registry has withdrawn 0.17.0.
+- [patch] Clear PET and tract imports independently of fusion. Restrict these imports to source panes so an unmatched fusion plane stays blank. Restore segmentation and undo history on return to a matched plane.
+- [patch] Keep loaded derived panes during automatic series placement. Apply the source VOI in decoded units, retain exact high-range window offsets and exclude secondary padding from coverage.
+
+### Breaking
+- [minor] On Linux the default launch now opens the viewer. For unattended use pass `--capture` with a destination and select the series explicitly for mixed inputs. Browser startup remains separate.
+
+## ritk-filter and the libraries that use Gaia (unreleased)
+
+### Breaking
+
+- [major] `MarchingCubesFilter::extract` returns a `Result`. A spacing that is not
+  positive, a singular direction, a buffer that does not fill the shape or an isovalue
+  that is not finite is a `SurfaceExtractionError` instead of a panic or a wrong mesh.
+- [major] Meshes and streamlines are those of Gaia 0.14, whose points come from Leto
+  0.56. This is part of the public types of ritk-filter, ritk-vtk, ritk-io, ritk-tck,
+  ritk-trk, ritk-trx, ritk-tractography and ritk-connectome. RITK itself still uses
+  Leto 0.55, so build a `gaia::Polyline` from `gaia::domain::core::scalar::Point3r`,
+  not from a `leto` 0.55 point.
+- [major] **Behaviour change:** `ritk_vtk`'s `write_indexed_glb` writes metres, as glTF
+  defines. A mesh in millimetres comes out 1000 times smaller than before: remove any
+  scale of 0.001 applied to these files.
+- [major] **Behaviour change:** `read_obj_indexed` and `read_ply_indexed` keep the
+  vertices of the file. A file that repeats vertices for every face is no longer
+  joined; `gaia::application::csg::reconstruct::reconstruct_mesh` does that.
+
+### Changed
+
+- [minor] Gaia extracts the surfaces of `MarchingCubesFilter` (#1678). The triangles are
+  the same, in the same order, and the ball of 136 000 triangles used to compare them
+  takes 30 ms instead of 91 ms. Vertices now have normals.
+
+### Fixed
+
+- [minor] **Behaviour change:** `MarchingCubesFilter` gives one vertex per cut grid edge
+  and merges none. Vertices closer than 1e-4 mm were taken for one, which broke volumes
+  with voxels below about a micrometre. Where a voxel equals the isovalue, as is common
+  for whole-number intensities, several vertices now share its position.
+- [patch] A surface beside a voxel that is NaN has finite vertices. They were NaN.
+
+## RITK libraries for ritk-io 0.20.0
+
+Read the entries below that say **Behaviour change** before upgrading. Results change for
+several filters, level sets, thresholds, registrations and DICOM services, for k-means
+labels, label shape statistics, untrained network weights and FSL gradient directions.
+
+### Breaking
+
+- [major] Upgrade the direct dependencies named here together. Rust treats different
+  pre-1.0 minor versions as separate types. Libraries that are not named keep their version.
+
+  | Version | Packages, without the `ritk-` prefix |
+  | --- | --- |
+  | 0.8.0 | mif, nrrd |
+  | 0.7.0 | image-io |
+  | 0.10.0 | analyze, dicom, diffusion-scheme, filter, nifti, segmentation |
+  | 0.20.0 | io |
+  | 0.61.0 | registration |
+
+- [major] `SatoConfig` replaces `alpha` with `measure`, `LabelFusionConfig` replaces `beta`,
+  and the FSL functions of `ritk-diffusion-scheme` take an `FslAxes`. The sections below
+  describe each.
+
+### Changed
+
+- [patch] Compatible updates: annotation 0.9.1, codecs 0.10.1, image 0.10.1, minc 0.8.1,
+  model 0.7.1, morphology 0.2.2, statistics 0.11.1 and transform 0.7.1.
+- [minor] `ritk-morphology` has a `binary` module, and `ritk-transform` reads and writes ITK
+  `.tfm` files (#1606).
+- [minor] **Behaviour change:** k-means in ritk-segmentation draws its starting centres from
+  the generator of Tyche. The same image and seed can give other label numbers than 0.9.0.
+- [patch] **Behaviour change:** the affine, SSMMorph and TransMorph networks of ritk-model
+  0.7.1 derive their layer seeds with Tyche. An untrained network starts from other weights
+  than with 0.7.0; loaded weights are not affected.
+- [patch] ritk-minc writes files with `consus-hdf5` (#1279). Both versions read each
+  other's files with the same voxels and geometry.
+
+## ritk-registration 0.61.0 and ritk-python
+
+### Changed
+
+- [minor] `LabelFusionConfig` replaces `beta`, the diagonal factor, with `alpha` (default 0.1), `error_exponent` (2.0) and `normalization` (`PatchNormalization::ZeroMeanUnitVariance`), as in ANTs. In Python, `joint_label_fusion_py` and `parcellate_with_atlases` take `alpha`, `error_exponent` and `normalize_patches` by keyword only, and `parcellate_with_atlases` also takes `region_names` that way, so a call that still passes `beta`, by name or by position, raises `TypeError`. `joint_label_fusion` rejects an `alpha` or exponent that is not positive and finite, and `patch_radius = 0` with normalized patches (#1178).
+
+### Fixed
+
+- [minor] **Behaviour change:** `joint_label_fusion`, and with it `ritk parcellate` with joint fusion, weighs atlases by how their errors coincide and spreads each voxel's weights over its patch, as Wang et al. 2013 define it. It added the two sums of squares instead, which says nothing about shared errors and gave nearly all the weight to the single closest atlas. Fused labels and confidences change. In the book example's control, three interchangeable atlases now fuse to a Dice of 1.00 on every structure, up from 0.88, 0.95 and 0.91 (#1178).
+- [patch] With normalized patches, ties in `joint_label_fusion` go to the smallest label whatever the atlas order. Rounding in the solve used to decide them (#1178).
+- [patch] `parcellate_with_atlas_set` refuses unusable joint-fusion settings before it registers any atlas, through the new `LabelFusionConfig::validate` (#1178).
+
+## ritk-nifti 0.10.0
+
+### Changed
+
+- [patch] Calibrated image reads select a Hermes SIMD backend once per volume. Calibration still uses a fused binary64 multiply-add followed by one binary32 conversion (#1777).
+
+## ritk-io 0.20.0
+
+### Added
+
+- [minor] Local review copies can decode mixed JPEG 2000, HTJ2K and near-lossless JPEG-LS. The report counts affected images. The delivery profile rejects prior loss and review markers even after decompression.
+
+- [minor] `CtStackGeometry` reports what the reader measures on the acquired CT planes: plane obliquity, gantry-tilt shear and its agreement with the nominal tilt, nominal spacing and spacing range, the residual from a straight trajectory, and irregular depth. `DecodedDicomSeries::ct_stack` carries it, so consumers no longer re-derive it from the scan (#1570).
+- [minor] `decode_dicom_series_with_policy` and `decode_dicom_series_borrowed_with_policy` take a `CtStackPolicy`. `CtTrajectoryPolicy::Project` (the default) admits any trajectory and resamples each plane at its measured position. `CtTrajectoryPolicy::ResidualGate` rejects a stack whose origins leave the straight trajectory by more than a tolerance, by default `min(0.05 mm, 1 % of the spacing)`. `OutOfFieldFill` sets the value of voxels outside every acquired plane (default `ModalityAir`); `OutOfFieldFill::Hounsfield` is CT-only and returns `HounsfieldFillError` for any other modality (#1570).
+- [minor] `PixelPaddingPolicy` sets the value of stored pixel padding: `Calibrated` (the default) keeps the rescaled stored sample, as GDCM/ITK (SimpleITK), pydicom and PS3.3 C.7.5.1.1.2 do; `Fill(OutOfFieldFill)` replaces it. Set it with `CtStackPolicy::with_padding`; `StandaloneCt::decode_with_policy` and `load_dicom_multiframe_flat_with_policy` (Enhanced CT/MR/PET, which rejects a CT residual gate) take the same policy. Padding stays marked in the padding mask either way (#1570).
+- [minor] `ct_air` and `modality_air` are re-exported from ritk-dicom, so readers and consumers share one air value (#1570).
+- [minor] `ScpConfig::allowed_calling_ae_titles` and `ScpConfig::accepted_sop_classes` restrict who may send to the embedded C-STORE receiver, and what. Code that builds `ScpConfig` without `..Default::default()` must set them (#1726).
+
+### Changed
+
+- [minor] **Behaviour change:** rectified CT voxels outside every acquired plane now hold the modality's air value (−1000 HU for CT) instead of 0, and rectified voxels whose footprint touches stored padding copy that padding sample (as z-resampling does) instead of 0. Both stay marked in the padding mask. Stored padding elsewhere keeps its calibrated value, unchanged (#1570).
+- [patch] Anonymization reuses its tag lists across the items of a nested sequence instead of allocating three per item (#1767).
+
+### Fixed
+
+- [minor] The embedded C-STORE receiver queues an instance before it answers, and refuses it with the new `DimseStatus::RefusedOutOfResources` (A700H) when the queue is full or its receiver is closed. It answered Success first and then dropped the instance, so the sender could delete the only copy (#1765).
+- [minor] **Behaviour change:** the embedded C-STORE receiver refuses an association that names another AE title than its own, and by default accepts only Storage SOP classes. It accepted every association and every class. Senders must now address the receiver by its configured AE title, and a vendor's private storage class must be listed to be received (#1726).
+- [patch] An instance sent on a context that was not accepted for its SOP class is answered with "SOP class not supported" (0122H) and is not queued (#1726).
+- [patch] `AssociationRejectSource` uses the source codes of PS3.8 Table 9-21. Service user was encoded as 3 and the two providers as 1 and 2, so a refusal was reported with the wrong origin (#1726).
+
+## ritk-dicom 0.10.0
+
+### Added
+
+- [minor] `ct_air()` returns nominal air as a typed `StandardHu` (−1000 HU), and `modality_air(modality)` gives the calibrated no-data sample of a modality (#1570).
+
+### Changed
+
+- [minor] **Behaviour change:** `read_series`, which returns no padding mask and so marks CT pixel padding by substitution, writes −1000 HU (`ct_air`) instead of −1024. MR padding stays 0 (#1570).
+
+## ritk-codecs 0.10.1
+
+### Added
+
+- [minor] Report irreversible JPEG 2000 coding and JPEG-LS NEAR using the existing frame parsers.
+
+- [minor] `StoredPaddingMask::fill_marked` writes one value into every marked sample, skipping unmarked 64-sample words (#1570).
+
+## AsterSlice 0.16.0 desktop preview
+
+### Added
+
+- [minor] The study command converts supported lossy and mixed-mode images for local review. It checks uncompressed samples against the decoded source before masking, retains compression history and warns against treatment use. The delivery verifier still rejects these copies. The [illustrated workflow](docs/manual/dicom-workflow.md#when-the-report-says-review-only) shows the review warning and explains which pixels must match.
+
+## ritk-snap (unreleased)
+
+### Changed
+
+- [patch] Slices look each colour up in a table of 256 instead of evaluating the colour map per pixel. A 512 × 512 slice renders in 2.7 ms instead of 7.7 ms, and a fused one in 18.9 ms instead of 26.8 ms, with identical pixels (#1767).
+
+### Fixed
+
+- [patch] The clinical overlay writes "Date:" before the study date only. A series description or modality with the same text was labelled as a date too (#1766).
+
+## ritk-filter 0.10.0
+
+### Added
+
+- [minor] `LineMeasure` holds the two published measures of the Sato line filter: `Gaussian`, the default and the one ITK computes, and `Generalized`, equation 16 of the 1998 paper. The command line selects the second with `--generalized-line` and Python with `generalized` (#1245).
+- [minor] `StableSteps` splits an explicit time step into the fewest equal parts that are stable, for a grid spacing or for a given rate (#1215, #1191).
+
+### Changed
+
+- [patch] CLAHE filters the slices of a volume in parallel and writes them straight into the output. The slice count was compared with a threshold of 1024, so clinical volumes always ran on one thread (#1473). A 48×512×512 volume takes 145 ms instead of 399 ms on two cores, with identical output bits.
+- [patch] The sparse-field level sets (`AntiAliasBinaryImageFilter`, `CannySegmentationLevelSet`) reuse their layer and cascade buffers across iterations. Sixty iterations on a 128³ ball make 263 allocations instead of 13,276, with identical output (#1767).
+- [patch] The min/max curvature-flow filters keep their two buffers in `f32` instead of `f64`, which halves that memory without changing a bit of the result. N4 bins its histogram through `ritk_statistics::BinGrid`, whose `f64` width can change the last digits (#1468, #1767).
+
+### Deprecated
+
+- [patch] `ClaheScratch::output_len` returns 0: the scratch no longer holds an output buffer.
+
+### Fixed
+
+- [minor] **Behaviour change:** the Sato line filter suppresses blobs. The middle of a bright ball scored about as high as a vessel; it now scores about a tenth of one, and its flanks about half. A dip along a vessel costs less than before. The line measure is the one of ITK's `Hessian3DToVesselnessMeasureImageFilter`. `SatoConfig::measure` replaces `alpha`, which was the paper's γ₂₃ without the term for change along the line; `--alpha` and Python's `alpha` are now ITK's α₁ (#1245).
+- [patch] The Frangi and Sato filters find the eigenvalues of a faint image, such as one in units of 1e-16, instead of three equal ones (#1245).
+- [minor] **Behaviour change:** `MinMaxCurvatureFlowImageFilter` and `BinaryMinMaxCurvatureFlowImageFilter` advance by `time_step`. They divided it by the squared stencil radius, as released ITK does, so the default radius of 2 smoothed 4 times less than asked (#1246).
+- [minor] **Behaviour change:** `MinMaxCurvatureFlowImageFilter` takes its 3-D threshold from samples perpendicular to the gradient. For radii of 2 or more, or a gradient towards −x, the sampled directions were wrong, as in released ITK (#1246).
+- [minor] **Behaviour change:** `CurvatureFlowImageFilter`, the min/max curvature-flow filters and Perona–Malik diffusion split a `time_step` that is too long for the voxel spacing into stable parts. Below about 0.5 mm for curvature flow and 0.6 mm for Perona–Malik, the default steps made noise grow instead of smoothing it. A step that would need more than 1024 parts, or is not finite, is an error (#1215).
+
+## ritk-segmentation 0.10.0
+
+### Changed
+
+- [patch] Geodesic active contour, shape detection, threshold and Laplacian level sets update φ in parallel and in one pass. The slice count was compared with a threshold of 1024, so the update ran on one thread (#1473). 40 iterations on a 96³ volume take 0.57 s instead of 0.88 s on two cores, with two volume-sized buffers per solver step instead of seven.
+
+### Fixed
+
+- [minor] **Behaviour change:** these four level sets move their front with the upwind gradient of Osher and Sethian (1988), as ITK does. With a central difference two fronts that met stayed one voxel apart for ever, and a front never split (#1191).
+- [minor] **Behaviour change:** they work in millimetres. Curvature, front speed, the edge map and `sigma` follow the image spacing, and `edge_k` is an intensity per millimetre. Results on 1 mm voxels change only through the upwind gradient. A time step too long for the spacing is split into stable parts, about 31 of them for the default step on 0.1 mm voxels. A step that would need more than 1024, below about 0.017 mm, is an error. Chan–Vese still works in voxels (#1191).
+- [minor] **Behaviour change:** the Li, Huang and Kittler–Illingworth thresholds no longer depend on the unit of intensity. They rounded to whole intensities or compared with fixed constants, as ITK does, so an image in [0, 1] got a Li threshold in its lowest bin and was all foreground (#1180).
+- [minor] An image is treated as constant only if it is. Every automatic threshold and multi-Otsu called a range below 1.2e-7 constant, such as a diffusivity map in m²/s (#1180).
+- [minor] **Behaviour change:** Huang's threshold gives the lowest bin its intensity in the class means, as the paper does. ITK counts its voxels but leaves their intensity out, which put the threshold of a padded CT above the soft tissue (#1180).
+
+## ritk-statistics 0.11.1 and ritk-segmentation 0.10.0
+
+### Changed
+
+- [patch] `compute_label_shape_statistics_extended_from_slices`, `LabelMap::shape_attributes` and `LabelMap::intensity_attributes` measure labels in parallel from two labels up. They compared the label count with a threshold of 1024, so nearly every label image ran on one thread (#1473).
+- [minor] `BinGrid` gains `uniform_f64`, `with_width_f64` and `index_f64`. The Li, Huang and Kittler thresholds and the Chan–Vese initial threshold use it. Chan–Vese now splits the range into 256 bins instead of 255, like the other thresholds, so its initial contour can shift slightly (#1468).
+
+## ritk-registration 0.61.0
+
+### Changed
+
+- [patch] Thirion demons no longer warps the moving image a second time after the last iteration, whose result was already current (#1767).
+- [patch] Surface registration reuses its match buffers across hypotheses and calls the tree query without dynamic dispatch (#1767).
+- [patch] The Demons family sums its mean squared error in parallel from two chunks or slices up. The chunk count was compared with a threshold of 1024, so clinical volumes ran on one thread (#1473).
+
+### Fixed
+
+- [minor] **Behaviour change:** every Demons variant takes its step in physical units and then converts it to voxels. A step in millimetres was added to a displacement in voxels, so 3 mm voxels overshot threefold along their thick axis and 0.5 mm voxels fell short by half. One step of the classic and the symmetric variant now matches SimpleITK within 1e-5 voxel on uneven voxels, and on 1 mm voxels only the symmetric variant changes. `max_step_length` stays a length in voxels. SyN, LDDMM and B-spline FFD still have the mismatch (#1177).
+- [minor] **Behaviour change:** symmetric Demons takes the Gauss–Newton step of its paper and of ITK. It combined the sum of the two gradients with the square of their mean, which made small steps twice too long. Large deformations now take more iterations at the default settings (#1177).
+
+## ritk-diffusion-scheme 0.10.0, ritk-cli and ritk-python
+
+### Fixed
+
+- [major] **Behaviour change:** FSL b-vectors follow FSL's convention, which reverses x for an image whose affine has a positive determinant. Without that, fibre directions of such images were mirrored along x. `read_fsl_scheme`, `from_fsl_parts` and `write_fsl_scheme` take an `FslAxes`, from `FslAxes::of_image`. `ritk dwi tensor` and `ritk tract dti` have `--bvec-axes`, and Python's `fit_tensor_maps` has `bvec_axes`; both default to `fsl`, and `voxel` gives the former behaviour. A Python `ritk.Image(array)` counts as positive, so directions along its voxel axes now need `bvec_axes="voxel"` (#1796).
+
+## ritk-diffusion (unreleased)
+
+### Added
+
+- [minor] `CsdEstimator` prepares constrained spherical deconvolution for one acquisition, so that a voxel no longer rebuilds its matrices. A voxel of 64 directions at degree 8 takes 0.34 ms (#1220).
+
+### Fixed
+
+- [minor] **Behaviour change:** constrained spherical deconvolution penalises negative fODF amplitudes, as Tournier et al. (2007) do. It required the harmonic coefficients to be positive, which no fibre away from the z axis satisfies: a fibre along x was reported 79° off. The result matches DIPY's `csdeconv` to 1e-7 with the same penalty; by default RITK scales the penalty with the number of measurements. `FodField::coefficients` can be negative (#1220).
+- [minor] **Behaviour change:** NODDI's extra-neurite signal is the dispersed, hindered tensor of Zhang et al. (2012) with their tortuosity. It was an isotropic ball, which moved anisotropy into the dispersion index and signal into free water: 0.30 came out as 0.17, and 0.10 as 0.24 (#1223).
+- [minor] **Behaviour change:** the NODDI fit keeps the volume fractions in [0, 1] and the dispersion index within its range. It ran without limits and clamped the result, so a fit that wandered to a negative share of free water returned the other parameters of that impossible model. It also starts from a coarse grid, computes the share of free water in closed form, and has exact derivatives. On 1200 random voxels with three shells it always matched the best of 12 other starts, in 3.5 ms per voxel. One shell does not determine the model, and the fit can still settle in a second minimum there (#1223).
+- [patch] NODDI averages over neurite directions in coordinates around the fibre, with errors below 1e-5. The fixed 300 directions were off by 1 % of the signal at a dispersion index of 0.02 and by 6 % at 0.005 (#1223).
+
+## ritk-tractography (unreleased)
+
+### Added
+
+- [minor] `dti_volume_tractography_in_geometry` and `dti_volume_direction_field_in_geometry` track a tensor volume on its image grid, in millimetres (#1207).
+
+### Changed
+
+- [minor] `dti_volume_tractography`, `dti_volume_tractography_with_mask` and `dti_volume_direction_field` are deprecated. They follow a physical direction through voxel indices, which bends a 45° track by 18° on 2 × 2 × 4 mm voxels and makes the step length depend on the direction (#1207).
+
+## ritk-cli (unreleased)
+
+### Fixed
+
+- [minor] **Behaviour change:** `ritk tract dti` tracks in millimetres on the image grid, so uneven voxels no longer bend its streamlines. `--step-size` is now a length in millimetres, not voxels. The default stays 0.5, which is half as far as before on 2 mm voxels, and as `--max-turn-degrees` applies to each step, tracks there may bend twice as sharply (#1207).
+
+## ritk-annotation 0.9.1, ritk-segmentation 0.10.0, ritk-statistics 0.11.1 and ritk-image 0.10.1
+
+### Added
+
+- [minor] `ritk_segmentation::LabelMap<D>`, `LabelObject<D>` and `LabelLine<D>`: ITK's label map object model, with label objects stored as run-length encoded lines on the label image's grid (shape, origin, spacing, direction and coordinate map). `LabelMap::from_label_image` and `to_label_image` convert both ways (`LabelImageToLabelMapFilter`, `LabelMapToLabelImageFilter`); `shape_attributes` and `intensity_attributes` measure each object from its lines with the `ritk-statistics` run kernels, without painting the grid (overlapping objects each count their shared voxels, as in ITK); `relabel_consecutive`, `relabel_by_size`, `keep_largest` and `aggregate` follow `RelabelLabelMapFilter`, `RelabelComponentImageFilter`, `ShapeKeepNObjectsLabelMapFilter` and `AggregateLabelMapFilter` ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
+
+- [minor] `ritk_statistics::try_for_each_run`, `label_intensity_statistics_of_runs` and `label_shape_statistics_extended_of_runs`: label intensity and shape statistics of one label from flat voxel runs, the kernels the label image functions now use too. The run functions return `Result<Option<_>, StatisticsError>`: a run past the intensity buffer or grid is `StatisticsError::RunOutOfBounds`, and a grid whose voxel count overflows `usize` is `StatisticsError::GridTooLarge` ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
+- [minor] `ritk_image::PhysicalSpace`: a borrowed origin, spacing, direction and coordinate map that owns the same-physical-space check; `Image::physical_space` and `LabelMap::physical_space` return it ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
+
+### Changed
+
+- [patch] `compute_label_intensity_statistics_from_slices` looks up each label once per run instead of per voxel, and `compute_label_shape_statistics_extended(_from_slices)` measures each label from its runs (exact integer moment sums, interval-overlap Crofton intercepts, and Feret pairs only among the per-slice convex-hull vertices of the row ends) instead of per-voxel index lists, in parallel over labels. Counts, centroids, perimeters and Feret diameters are bit-identical to before on 543 test objects; principal moments, flatness and elongation of non-degenerate objects differ by at most 2.4e-10 relative, which is the previous solver's error (see Fixed). A radius-60 sphere takes 0.03 s instead of 1.2 s. Each row's neighbour rows for the Crofton intercepts come from forward cursors in one sweep instead of a binary search over all runs per lookup, so a solid 2048³ cube takes 1.1 s instead of 22 s ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
+
+### Fixed
+
+- [patch] **Behaviour change:** label shape statistics (`compute_label_shape_statistics_extended(_from_slices)`, `label_shape_statistics_extended_of_runs`, `LabelMap::shape_attributes`) take principal moments from exact integer covariance sums and `ritk_spatial::symmetric_eigen_3x3` instead of a private Cardano solver, and report a moment at or below 64ε·λ₂ as 0. Flat and linear objects no longer return noise (a single slice gave flatness ≈ 7e7). **Behaviour change:** as in ITK `ShapeLabelMapFilter`, flatness is 0 when λ₀ = 0 and elongation is 0 when λ₁ = 0, where exactly zero moments previously gave 1.0; code that relied on the previously documented `flatness ≥ 1` and `elongation ≥ 1` must handle 0 for single-slice, linear and single-voxel objects. On a test object with two nearly equal moments, the moments are within 1.7e-13 relative of the exact rational values, where the old solver was 2.4e-10 off ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
+
+### Deprecated
+
+- [minor] `ritk_annotation::LabelMap` is renamed `LabelImage` (module `label_map` is now `label_image`): it is a dense label image for the label editor, not ITK's label map. `LabelMap` and `ritk_annotation::label_map` stay as deprecated aliases for one minor release and are removed in the next minor [major]. `ritk-io`'s DICOM-SEG and RT-STRUCT converters and `ritk-snap` take and return `LabelImage` ([#1611](https://github.com/ryancinsight/ritk/issues/1611)).
+
+## ritk-filter 0.10.0
+
+### Breaking
+
+- [major] `VotingBinaryHoleFillingImageFilter` (single and iterative) follows ITK for `Foreground::Exactly` ([#1651](https://github.com/ryancinsight/ritk/issues/1651)): only voxels equal to `background_value` can be filled, and every other value, such as a label `2` under `ForegroundValue = 1`, is written as foreground (`itkVotingBinaryHoleFillingImageFilter.hxx`, `ThreadedGenerateData`). ritk used to fill any non-foreground voxel and write background where it did not fill. The new `candidates` field (`HoleFillCandidates`) defaults to `ByPredicate`: ITK's rule for `Exactly`, and the earlier rule for `Foreground::Above`, which ITK does not have, so a sub-threshold value such as `0.3` under `Foreground::BINARY_MASK` stays background unless it fills. `with_candidates(HoleFillCandidates::NonForeground)` keeps the earlier output for `Exactly`, and `BackgroundValue` applies ITK's rule to `Above`. The iterative form stops after the first pass that fills nothing, as ITK's `VotingBinaryIterativeHoleFillingImageFilter` does, where it stopped once a pass left the image unchanged. Struct literals need the new `candidates` field. Binary `{background, foreground}` masks give the same output as before.
+
+## ritk-io 0.20.0
+
+### Added
+
+- [minor] `SunriseIiProfile` states the SUNRISE-II CT request v1.0 as data on the PS3.15 Annex E engine: Enhanced plus Table A Empty/Remove overrides, the subject code as a configurable pattern (default `^S2-\d{2}-\d{3}$`) written identically to (0010,0010) and (0010,0020), and recursive private-group removal without pixel zero-filling. `SunriseIiProfile::session` de-identifies and verifies one batch ([#1335](https://github.com/ryancinsight/ritk/issues/1335)).
+- [minor] `anonymize::verify` checks a protocol against the source: `RetentionPolicy` for Table B presence, verbatim Study Date/Time, geometry, rescale and pixel values, and replaced Study, Series and SOP Instance UIDs, `UidConsistency` for one-to-one Study/Series UID mapping across a batch, and `check_tag_actions` for Remove/Empty actions at every depth ([#1336](https://github.com/ryancinsight/ritk/issues/1336)).
+- [minor] `TransferSyntaxPolicy` is a receiver allowlist; the SUNRISE-II list admits the five §6.5 encodings and refuses lossy and JPEG 2000 syntaxes ([#1337](https://github.com/ryancinsight/ritk/issues/1337)).
+- [minor] General engine parts any protocol can reuse: `SubjectIdPattern`/`SubjectId` (ASCII patterns that must compile on their own and match the whole entry, values valid as both LO and PN, never shown in errors or `Debug`) and `AnonymizationProfile::tag_actions_with` for per-tag overrides.
+
+### Changed
+
+- [major] `VerifyIssue` gains `RequiredAttributeMissing`, `RetainedValueChanged`, `ValueNotReplaced`, `ActionNotApplied`, `TransferSyntaxNotAllowed` and `UidMappingInconsistent`, and is now `#[non_exhaustive]`: matches need a wildcard arm, and later checks add variants without a breaking release.
+- [minor] `verify_dicom_file` and the other general gates report `UidMismatch` when Media Storage SOP Class UID (0002,0002) differs from SOP Class UID (0008,0016) (PS3.10 Table 7.1-1). Exports that passed with a mismatched file meta SOP class now fail ([#1336](https://github.com/ryancinsight/ritk/issues/1336)).
+- [patch] `CodedStudyProfile` runs on the `SunriseIiProfile` data instead of its own lists; export behavior is unchanged. `CodedStudyProfile::from(SubjectId)` accepts a code validated against another configured pattern.
+
+## AsterSlice 0.13.1 desktop preview
+
+### Changed
+
+- [patch] Use the released RITK libraries, including [ritk-io 0.19.0](https://crates.io/crates/ritk-io/0.19.0). Desktop and browser exports read the conversion count from the verified export report. The study command and automatic conversion rules stay the same.
+- [patch] The [anonymization manual](docs/manual/dicom-workflow.md#automatic-lossless-conversion) explains how to check JPEG 2000 inputs, read the count and request an original study when AsterSlice cannot verify lossless encoding.
+
+## AsterSlice 0.13.0 desktop preview
+
+### Added
+
+- The existing coded CT and MRI command automatically converts supported
+  lossless encodings outside the delivery list to uncompressed Explicit VR
+  Little Endian. Desktop and browser reports count converted images.
+  [Manual and worked example](docs/manual/dicom-workflow.md#automatic-lossless-conversion).
+- [Desktop downloads](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.13.0)
+  include the Apple silicon app, Windows x64 executable, illustrated PDF,
+  OCR model attribution and SHA-256 checksums.
+
+## RITK libraries for ritk-io 0.19.0
+
+### Breaking
+
+- [major] Upgrade direct dependencies together when sharing images, geometry,
+  DICOM or stored volumes across crates. Rust treats different pre-1.0 minor
+  versions as separate types. Use `ritk-spatial` and `ritk-image` 0.10.0,
+  `ritk-core` 0.16.0 and `ritk-image-io` 0.6.0. See the [typed index migration](#typed-indices-are-not-physical-points).
+- [major] Consumers of the shared types now use these versions. The names
+  below omit the `ritk-` prefix.
+
+  | Version | Packages |
+  | --- | --- |
+  | 0.7.0 | metaimage, mif, nrrd, parcellation, png, tiff, transform |
+  | 0.8.0 | jpeg, minc, tensor-ops, vtk |
+  | 0.9.0 | analyze, annotation, dicom, diffusion-scheme, filter, nifti, segmentation |
+  | 0.10.0 | interpolation, mgh |
+  | 0.11.0 | statistics |
+  | 0.60.0 | registration |
+
+- [major] See the [registration metric migration](#overlap-aware-mattes-registration).
+  For models, [0.7.0](#ritk-model-070) keeps the seeded constructor during migration.
+
+### Fixed
+
+- [patch] Registration 0.60.0 retains the public `NmiNormalization` values
+  from 0.59.0. `MeanEntropy` remains 0 and `JointEntropy` remains 1.
+  The new `Unnormalized` mode uses 2. The estimator and its default are unchanged by this correction.
+
+## ritk-io 0.19.0
+
+### Added
+
+- Verify each decoded stored sample before optional redaction and compare
+  the final payload and metadata on readback in both coded export paths.
+  Preserve the five accepted encodings and convert nine additional inputs.
+
+- [minor] `CodedStudyProfile::export_selection_report` and
+  `export_buffers_report` return a `CodedStudyReport<T>`. Both have
+  `_with_editor` variants. Use `report.converted` for the count and
+  `report.export` for the two-field result. This replaces the preview-only
+  field on `CodedStudyExport<T>`. Existing 0.18 callers need no edits.
+
+### Breaking
+
+- Coded export rejects conflicting lossless headers and invalid native
+  pixel representations. General anonymization profiles are unchanged.
+
+## AsterSlice 0.12.1 desktop preview
+
+### Changed
+
+- Replace the timing-related stop instruction with an import checklist.
+  A completed export can be used for image import when the receiving workflow
+  does not rely on the study clock. Inconsistent source timestamps still
+  prevent coded export.
+
+### Fixed
+
+- Limit excess padding around bright printed identifiers on unflagged CR and
+  DX images. Keep the full OCR line and guard high-contrast edges. Retain the
+  previous margin for weak or clipped evidence. The [manual](docs/manual/dicom-workflow.md#datasets-and-validation)
+  records the validation sets, results and remaining risks.
+
+- Wait for the OCR job to finish in the menu regression. Check the portable
+  Windows application with masking off, automatic masking and frame review.
+
+## AsterSlice 0.12.0 and ritk-io 0.18.0 (unreleased)
+
+### Added
+
+- AsterSlice uses embedded OCR for the optional **Mask burned-in text** switch.
+  **Review each frame** lets the operator add, remove, reset and preview masks
+  or cancel before export. Both controls default to off.
+- Added per-frame mask editors to general and coded DICOM exports in ritk-io.
+  The existing line-based APIs retain their behavior.
+
+### Changed
+
+- [MIDI-B](docs/manual/development.md#midi-b-results) shows 24 of 24 returned
+  patient blocks fully obscured and one useful label affected. Short codes
+  may remain, and masks can cover anatomy. Review all copies before sharing.
+
+## AsterSlice 0.11.0 and ritk-io 0.17.0 (unreleased)
+
+### Added
+
+- The study dialog and Advanced menu share an opt-in **Mask burned-in text**
+  switch. Desktop shows progress and supports cancellation. The browser marks
+  the ZIP for review. Clock warnings and existing flag checks still apply.
+- Added selected-file and buffer masking for general and coded study exports.
+  Native grayscale and RGB frames are scanned locally. Review every modified
+  copy for missed identifiers and obscured anatomy. The default keeps pixels.
+- Recorded [MIDI-B results](docs/manual/development.md#midi-b-results) for
+  residual text and unintended masking. Only four of 24 exported name and
+  date blocks were fully obscured.
+
+## AsterSlice 0.10.1 desktop preview
+
+### Fixed
+
+- [patch] Open the Windows desktop without a console window. Use `--console` for diagnostics. Detached launches display startup errors and redirected command output remains available.
+
+## AsterSlice 0.10.0 desktop preview and ritk-io 0.16.0 (crate unreleased)
 
 ### Added
 
@@ -92,19 +510,19 @@
 
 - Display separate cards for labelled classic CT and MR localizers and for incompatible orientations in derived MPR views. Reopening the selected acquisition validates its exact files and preserves every other view for study export.
 
-## Overlap-aware Mattes registration (unreleased)
+## Overlap-aware Mattes registration
 
 - [major] `ritk-registration` now defaults to 32-bin Mattes MI in nats. Scores are maximized and the reported cost is their negative. Use `MutualInformationMetric::discrete()` for the previous mean-normalized hard-bin metric. The single-range `new` constructor retains its discrete semantics. The rigid, translation and affine drivers sample fixed-to-moving xyz index maps linearly over the moving image's half-open voxel support. They derive each intensity range once per input image. Use `excluding_out_of_range()` to discard pairs outside explicit intervals. Translation also refines the pose using the analytic derivative ([#1699](https://github.com/ryancinsight/ritk/issues/1699)).
 - [minor] `ritk-statistics` re-exports Tyche's fractional-count entropy and reuses Parzen storage for region conditioning and derivative evaluation. The shared cell budget now applies across all regions.
 - [patch] `ritk-cli` writes linearly resampled intensities on the fixed grid. AsterSlice propagates coarse atlas validity into optimization. The shared physical rigid search keeps its qualified partial-volume estimator for CT/MR pairs and uses Mattes for other pairs.
 
-## ritk-png 0.6.1 (unreleased)
+## ritk-png 0.7.0
 
 ### Fixed
 
 - Preserve unsigned RGB16 channel codes through single-image and naturally ordered series reads (#1219). Grayscale and RGB use one exact conversion. The display writer still normalizes to eight bits.
 
-## Square millimetre is aequitas's unit (unreleased)
+## Square millimetre is aequitas's unit
 
 `ritk-statistics` and the Python extended label-shape binding read areas through `aequitas::systems::si::units::SquareMillimeter` instead of a private `Product<Millimeter, Millimeter>` alias ([#1619](https://github.com/ryancinsight/ritk/issues/1619)). The two units share the scale `1e-6`, and the label-shape numbers are unchanged. The alias was never public, so the crate versions stay put.
 
@@ -118,7 +536,17 @@
 - [patch] `ritk-trk`: a header with `vox_to_ras[3][3] == 0` (version 1, or a matrix that was not recorded) is read and written with the identity, as nibabel does, and the reader returns that identity in the header; points used to collapse to the origin. A recorded affine that is non-finite or singular is the new `TrkError::InvalidVoxToRas` on both read and write, where the writer used to substitute the identity silently (#1662).
 - [patch] `ritk-trk`: the reader takes the byte order from `hdr_size` and decodes a big-endian file's header and records byte-swapped instead of rejecting it with `InvalidHeaderSize`. Both orders share one decoder monomorphized per byte order. The writer still writes little-endian (#1663).
 
-## Analyze SPM .mat sidecar (unreleased)
+## ritk-model 0.7.0
+
+### Changed
+
+- [minor] The live S6 layer uses the linear-time Coeus selective scan. Both public layer constructors use the same differentiable recurrence (#1485).
+
+### Deprecated
+
+- Keep `ssmmorph::state_space::native` through 0.7.x. Before 0.8, migrate to `ssmmorph::state_space::{SelectiveStateSpace, SelectiveStateSpaceConfig}`. Copy the dimension fields, set dropout explicitly and pass the configuration by value to `SelectiveStateSpace::new`. The seeded constructor and parameter layout differ. Validate checkpoints before migrating an existing model.
+
+## Analyze SPM .mat sidecar
 
 The Analyze header stores the origin only as whole voxels in `originator` and has no direction, so `write_analyze` rounded an origin between voxels by up to half a voxel without a word, while `write_analyze_stored` refused it. SPM99/SPM2 and nibabel's `Spm99AnalyzeImage`/`Spm2AnalyzeImage` keep the exact voxel-to-world affine in a `<name>.mat` sidecar; RITK now reads and writes it the same way ([#1670](https://github.com/ryancinsight/ritk/issues/1670)).
 
@@ -129,7 +557,7 @@ The Analyze header stores the origin only as whole voxels in `originator` and ha
 - [minor] `ritk-analyze` 0.7.0: Analyze pairs are read and written in SPM's default frame, as SPM, nibabel, FSL and ITK read them: RAS `diag(-sx, sy, sz)` converted to LPS with `diag(-1, -1, 1)` as ritk-nifti does, so file Y now advances `-y` and voxel 0 sits at `(-(o1-1)sx, +(o2-1)sy, -(o3-1)sz)`. A header-only pair was mirrored front to back before: the MNI 2 mm template's voxel 0 read at LPS `(-90, -126, -72)` instead of `(-90, 126, -72)`. The new `analyze_direction()` is the header frame; the compute writer relabels onto it, and the stored writer accepts only it, so a stored series in the old `file_axes_direction()` is now refused. The `.mat` sidecar uses the same frame and holds no `-0.0`, matching nibabel's bytes; a non-finite origin error names its axis again ([#1675](https://github.com/ryancinsight/ritk/issues/1675)).
 - [patch] `ritk-analyze` 0.7.0: every pair member follows the case of the given extension, as SPM's `read_extras` and nibabel name them: `NAME.HDR` reads and writes `NAME.IMG` and the sidecar `NAME.MAT`. An upper-case pair could not be read before on a case-sensitive file system (#1670).
 
-## MRtrix .mif reader and writer fixes (unreleased)
+## MRtrix .mif reader and writer fixes
 
 ### Fixed
 
@@ -144,7 +572,7 @@ The Analyze header stores the origin only as whole voxels in `originator` and ha
 - [minor] `ritk-gifti`: `GiftiLabel::new` takes and `GiftiLabel::key` returns `i32` instead of `u32`. GIFTI 1.0 section 2.6 keys match `NIFTI_TYPE_INT32` label arrays, so a `Key="-1"` "unknown" or medial-wall entry now reads instead of making the whole document unreadable (#1669).
 - [patch] `ritk-gifti`: the writer escapes a carriage return in metadata names and values, label names and transform spaces as `&#13;`, so a `"\r\n"` value reads back unchanged instead of as `"\n"` (#1669).
 
-## MetaImage boolean fields and ASCII data (unreleased)
+## MetaImage boolean fields and ASCII data
 
 MetaIO (`metaObject.cxx` `M_Read`) decides every boolean header field by its first character: `T`, `t` or `1` is true, anything else false ([#1667](https://github.com/ryancinsight/ritk/issues/1667), [#1668](https://github.com/ryancinsight/ritk/issues/1668)).
 
@@ -152,6 +580,24 @@ MetaIO (`metaObject.cxx` `M_Read`) decides every boolean header field by its fir
 - [patch] `ritk-codecs` 0.9.1: `ByteOrder::from_metaimage_msb` reads `1`, `T` and `t` as big-endian through `parse_metaio_bool`; it accepted only `TRUE` in any case, so `BinaryDataByteOrderMSB = 1` data read byte-swapped (#1667).
 - [patch] `ritk-metaimage` 0.6.0: `BinaryDataByteOrderMSB`, `ElementByteOrderMSB`, `CompressedData` and `BinaryData` all use `parse_metaio_bool`. `CompressedData = 1` or `T` inflates the payload instead of failing the length check (#1667).
 - [patch] `ritk-metaimage` 0.6.0: `BinaryData = False` reads whitespace-separated ASCII values, scientific notation included, instead of decoding the text as binary. The value count must equal the `DimSize` product; a malformed token, a fractional or out-of-range value for an integer type, `CompressedData = True` or `HeaderSize = -1` is an error, reported by the new `MetaImageError::AsciiSampleCount` and `InvalidAsciiSample` variants or `InvalidField`. The writer still writes binary (#1668).
+
+## Typed indices are not physical points
+
+A continuous image index and a physical point no longer share `Point` ([#1173](https://github.com/ryancinsight/ritk/issues/1173)).
+
+### Breaking
+
+- [major] `ritk-spatial` 0.10.0: `CartesianGridGeometry::point` takes a tensor-order `ContinuousIndex` and returns a `Point`. `CartesianGridGeometry::index` takes a `Point` and returns that index. `ContinuousIndex<D, TensorOrder>` and `ContinuousIndex<D, InnermostFirst>` are distinct; converting one reverses the components.
+- [major] `ritk-image` 0.10.0: `continuous_index_to_physical_point` takes `&ContinuousIndex<D, TensorOrder>`. `physical_point_to_continuous_index` returns that index, not a `Point`. The batch transforms keep their column orders: `physical_points_to_continuous_indices` is tensor order and `world_to_index_native` is innermost-first. Their return values are still tensors; mixing those two tensors is still a caller convention and is not yet a distinct tensor type.
+- [major] `ritk-segmentation` 0.9.0: `LabelStatistics::centroid` is a tensor-order `ContinuousIndex<3>`, the mean voxel index `[z, y, x]`. The numbers are unchanged.
+
+- [major] Annotation 0.9.0, Parcellation 0.7.0 and Diffusion Scheme 0.9.0 share Spatial 0.10.0 with the caller. Rebuild the four packages together to keep direction vectors and grids type-compatible.
+
+Downstream crates that pass a `Point` as a continuous index, or that read `CartesianGridGeometry::point` as an array, need to construct a `ContinuousIndex` and call `Point::to_array` where they want the raw coordinates. `kwavers` consumes these geometry types.
+
+## Beam geometry takes length and angle (unreleased)
+
+`CurvilinearArray` and `PhasedArray3D` constructors take aequitas `Length` and `Angle` ([#1174](https://github.com/ryancinsight/ritk/issues/1174), in part). Lengths are read in millimetres, the same unit as origin and spacing, and angles in radians. `length_millimetres` and `angle_radians` rebuild the historical raw literals. A `0.1 mm` sample size stays `0.1` in the polar formula, and NRRD still writes those millimetre and radian numbers. Spacing storage, Euler-angle tensors, and `TransformDescription` are not in this change.
 
 ## [minor] RITK 0.5.0 provider cohort, part 1: Coeus 0.15 (unreleased)
 
@@ -559,6 +1005,11 @@ The cohort release publishes these with the 0.7.0 bump; see [compatibility notes
 - [major] In `ritk.io.anonymize_dicom_dir`, unpack each error as
   `[input_ordinal, reason]`. The first element changes from a source path to
   a one-based integer among counted inputs. Skipped sidecars consume no positions.
+- [major] `ritk.filter.voting_binary_hole_filling` and `voting_binary_iterative_hole_filling` match `sitk.VotingBinaryHoleFilling` and `sitk.VotingBinaryIterativeHoleFilling` on images with values other than `foreground_value` and `background_value`: such voxels come back as `foreground_value` instead of being voted on ([#1651](https://github.com/ryancinsight/ritk/issues/1651)). Pass `candidates="non_foreground"` for the previous output.
+
+### Fixed
+
+- [patch] The `ritk.registration` stubs match the bindings ([#1651](https://github.com/ryancinsight/ritk/issues/1651)): `syn_register`, `multires_syn_register`, `bspline_syn_register`, `build_atlas`, `multires_demons_register`, `bspline_ffd_register` and `lddmm_register` take an `opts` object, and `SynConfig`, `MultiResSynOptions`, `BSplineSynOptions`, `AtlasBuildOptions`, `MultiResDemonsOptions`, `BSplineFfdConfig` and `LddmmConfig` are stubbed. `python_api_drift_report.py` now compares registered classes and parameter names with the stubs; it fails on drift in `registration` and reports the remaining drift in `filter`, `segmentation` and `statistics`.
 
 ## RITK I/O 0.10.0 — 2026-12-13
 
@@ -2313,6 +2764,7 @@ The cohort release publishes these with the 0.7.0 bump; see [compatibility notes
   allowlist, and dedicated hosted workflow. Ordinary manifest/source scans and
   dependency-tree checks now enforce the provider-only boundary without
   retaining migration-era tooling.
+
 ## [Unreleased] — Leto source identity (DEP-672-02)
 
 ### Fixed
@@ -6704,6 +7156,7 @@ reduces to deinterleave → scalar filter per channel → reinterleave.
 
 ### Removed
 - Dead `decode_packet_header` single-code-block path, `CblkPacketInfo`/`CblkHeaderInfo`, and unused `DecodedBlock::width/height`.
+
 ## [0.66.0] — 2026-06-12 (Sprint 369: Native JPEG-LS codec — CharLS elimination, NEAR support, zero C/C++ FFI)
 
 ### Added
@@ -6809,6 +7262,7 @@ reduces to deinterleave → scalar filter per channel → reinterleave.
 - `ritk-registration`: `DiffeomorphicSSMMorph::integration_steps` field removed (`#[allow(dead_code)]`; stored but never used in live computation).
 - `ritk-core`: Dead `let _device` bindings removed from `histogram_matching.rs` and `nyul_udupa.rs`.
 - `ritk-filter`: Stale doc claims in `deconvolution/helpers.rs` (referenced non-existent `convolve_2d`/`convolve_3d`) and `deconvolution/mod.rs` (claimed `apply_2d`/`apply_3d` API) corrected.
+
 ## [0.62.0] — 2026-06-11 (Sprint 365: Architecture Hardening Round 4 — COMPAT · NAMING · SSOT · SRP · DRY · DIP · ENUM)
 
 ### Removed
@@ -9369,6 +9823,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Versioning follows [Semantic Versioning 2.0.0](https://semver.org/).
 
 <!-- ──────────────────────────────────────────── -->
+
 ## [Unreleased]
 
 - [patch] The pinned Apollo provider now gates AVX/FMA Stockham modules and
@@ -9826,6 +10281,7 @@ Versioning follows [Semantic Versioning 2.0.0](https://semver.org/).
 - `cargo test -p ritk-io --lib`: 308 passed
 
 <!-- ──────────────────────────────────────────── -->
+
 ## [Unreleased]
 
 ### Added
@@ -9889,6 +10345,7 @@ All changes are verification, documentation, and artifact updates. No breaking c
 
 ### Declared Capabilities
 ✓ Full DICOM viewer parity with ITK-SNAP (core features); ✓ ITK filter parity >90%; ✓ SimpleITK parity via ritk-core + Python; ✓ ANTS parity (demons, SyN, LDDMM); ✓ ImageJ parity (filters, morphology)
+
 ## [0.33.0] - 2026 - Sprint 151
 
 ### Summary
@@ -9924,6 +10381,7 @@ Verification and completion sprint. Comprehensive feature coverage achieved acro
 - Batch processing UI
 - JPEG-LS end-to-end real-data validation
 - Advanced ITK filters (wavelets, texture analysis)
+
 ## [0.32.0] - 2026 - Sprint 150
 
 ### Added

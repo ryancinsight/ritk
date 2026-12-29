@@ -29,7 +29,8 @@
 //!   Dimensions." *IEEE TPAMI*, 25(2), 265–270.
 //! - ITK `itkSignedMaurerDistanceMapImageFilter.hxx`.
 
-use super::core::euclidean_dt;
+use super::core::{euclidean_dt, euclidean_dt_with_measure};
+use crate::distance::DistanceMeasure;
 use ritk_core::image::Image;
 use ritk_image::tensor::Backend;
 use ritk_tensor_ops::{extract_vec_infallible, rebuild};
@@ -190,19 +191,19 @@ pub(crate) fn signed_maurer_core(
         };
         return vec![value; fg.len()];
     }
-    let d = euclidean_dt(&border, dims, spacing);
-    let inside_sign = if inside_is_positive { 1.0f32 } else { -1.0f32 };
-    fg.iter()
-        .zip(d.iter())
-        .map(|(&is_fg, &dist)| {
-            let v = if squared { dist * dist } else { dist };
-            if is_fg {
-                inside_sign * v
-            } else {
-                -inside_sign * v
-            }
-        })
-        .collect()
+    // Request squared costs directly to avoid squaring a rounded f32
+    // square root. Apply polarity in place without another output volume.
+    let mut d = if squared {
+        euclidean_dt_with_measure(&border, dims, spacing, DistanceMeasure::Squared)
+    } else {
+        euclidean_dt(&border, dims, spacing)
+    };
+    for (&is_fg, dist) in fg.iter().zip(&mut d) {
+        if is_fg != inside_is_positive {
+            *dist = -*dist;
+        }
+    }
+    d
 }
 
 #[cfg(test)]

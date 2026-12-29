@@ -359,7 +359,7 @@ impl TractographyResult {
                 .map(|point| {
                     let mapped = transform(&Point::new([point.x, point.y, point.z]));
                     let [x, y, z] = mapped.to_array();
-                    leto::geometry::Point3::new(x, y, z)
+                    gaia::domain::core::scalar::Point3r::new(x, y, z)
                 })
                 .collect();
             streamlines.push(Streamline {

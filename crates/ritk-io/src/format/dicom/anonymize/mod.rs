@@ -17,7 +17,7 @@
 //! - Remove inherited de-identification assertions without adding new ones.
 //!   Scoped exports do not attest to identity removal or Annex E conformance.
 //! - Group 0002 elements are removed from data sets at every sequence depth.
-//! - `clean_pixel_data = CleaningPolicy::Skip` (default) keeps every stored
+//! - Outside the opt-in text masking exports, the default keeps every stored
 //!   pixel value; only bits outside Bits Stored / High Bit are rewritten.
 //! - Every element of overlay groups 6000–601E (even) is removed.
 //! - Same `(original_uid, salt)` always produces the same replacement UID.
@@ -29,7 +29,12 @@
 
 mod action;
 mod buffers;
-pub use buffers::anonymize_dicom_buffers;
+pub use buffers::{anonymize_dicom_buffers, anonymize_dicom_buffers_with_text_masking};
+mod text_masking;
+pub use text_masking::exports::{
+    anonymize_dicom_buffers_with_editor, anonymize_dicom_selection_with_editor,
+};
+pub use text_masking::{MaskFrame, MaskRect, TextMaskEditor, TextMaskReport};
 mod coded_study;
 mod directory;
 pub(in crate::format::dicom) mod file_meta;
@@ -37,9 +42,14 @@ mod pixel;
 mod profile;
 mod salt;
 mod study;
+mod subject_id;
+mod sunrise;
 pub use coded_study::{
-    CodedExportError, CodedStudyExport, CodedStudyFiles, CodedStudyProfile, StudyClock,
+    CodedExportError, CodedStudyExport, CodedStudyFiles, CodedStudyProfile, CodedStudyReport,
+    StudyClock,
 };
+pub use subject_id::{SubjectId, SubjectIdError, SubjectIdPattern, PATIENT_NAME_AND_ID};
+pub use sunrise::{SunriseIiProfile, SunriseIiSession};
 #[cfg(test)]
 mod tests_anonymize;
 #[cfg(test)]
@@ -60,6 +70,9 @@ mod tests_overlay;
 #[path = "tests_recursion.rs"]
 mod tests_recursion;
 #[cfg(test)]
+#[path = "tests_sr_text.rs"]
+mod tests_sr_text;
+#[cfg(test)]
 mod tests_study;
 #[cfg(test)]
 mod tests_table_e1_1;
@@ -69,6 +82,7 @@ mod tests_verify;
 mod tests_verify_geometry;
 mod uid;
 pub mod verify;
+mod walk;
 
 pub use directory::{
     anonymize_dicom_directory, anonymize_dicom_directory_verified,
@@ -78,7 +92,8 @@ pub use pixel::PixelCleaningError;
 pub use profile::{AnonymizationProfile, TagAction};
 pub use salt::SaltError;
 pub use study::{
-    anonymize_dicom_selection, anonymize_dicom_study, StudyAnonymizeError, StudyAnonymizeReport,
+    anonymize_dicom_selection, anonymize_dicom_selection_with_text_masking, anonymize_dicom_study,
+    StudyAnonymizeError, StudyAnonymizeReport,
 };
 
 /// Controls whether an anonymization step is applied.
@@ -91,11 +106,13 @@ pub enum CleaningPolicy {
     Clean,
 }
 
-use self::action::apply_action;
 #[cfg(test)]
 use self::uid::generate_uid_from_hash;
+use self::walk::anonymize_tree;
+#[cfg(test)]
+use self::walk::MAX_SEQUENCE_DEPTH;
 use anyhow::{Context, Result};
-use ritk_dicom::dataset::{Dataset, DicomFile, DicomTag, Value};
+use ritk_dicom::dataset::{DicomFile, DicomTag};
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -206,138 +223,6 @@ pub enum AnonymizeError {
     },
 }
 
-/// Maximum sequence nesting depth traversed by [`anonymize_dataset`].
-///
-/// A DICOM data set is a tree, so traversal terminates without a depth limit;
-/// this bound exists only to keep a pathologically or maliciously nested object
-/// from exhausting the stack. Conformant objects nest far below it — structured
-/// reports, the deepest common case, are typically under ten levels.
-const MAX_SEQUENCE_DEPTH: u32 = 64;
-
-/// Apply `tag_actions` to `dataset` and to every data set nested within it.
-///
-/// # Why recursion is required
-///
-/// Sequence attributes (`VR::SQ`) contain complete nested data sets, which
-/// contain their own sequences. Identifying attributes occur at every level:
-/// `RequestAttributesSequence (0040,0275)` nests accession numbers,
-/// `ReferencedImageSequence (0008,1140)` nests `ReferencedSOPInstanceUID`
-/// values that must be remapped consistently with the top-level UIDs or the
-/// references dangle, `ContentSequence (0040,A730)` nests operator-authored
-/// text and person names at arbitrary depth, and
-/// `OriginalAttributesSequence (0400,0561)` nests the original values that a
-/// previous de-identification replaced.
-///
-/// Applying the profile only to top-level elements leaves all of that in place
-/// while reporting success.
-///
-/// # Invariants
-///
-/// - `tag_actions` holds one entry per tag in ascending tag order
-///   ([`AnonymizationProfile::tag_actions`]); each element is looked up by
-///   binary search.
-/// - The same `uid_map` is threaded through every level, so one source UID maps
-///   to one replacement UID across the whole object regardless of the depth at
-///   which it appears.
-/// - Private-tag removal, when enabled, applies at every level.
-/// - Statistics in `result` accumulate across all levels, each increment taken
-///   from the mutation that performed the work.
-///
-/// # Errors
-///
-/// Returns [`AnonymizeError`] when a step leaves identifying data in the object:
-/// a private element that survives its own removal, a sequence that cannot be
-/// read back for traversal, or nesting that reaches [`MAX_SEQUENCE_DEPTH`] with
-/// sequences still below it. `result` then describes a partial pass and the
-/// caller must discard the object.
-fn anonymize_dataset(
-    dataset: &mut Dataset,
-    tag_actions: &[(DicomTag, TagAction)],
-    options: &AnonymizeOptions,
-    result: &mut AnonymizeResult,
-    uid_map: &mut HashMap<String, String>,
-    depth: u32,
-) -> Result<(), AnonymizeError> {
-    // `tag_actions` holds one entry per tag in ascending order, so each
-    // element present is looked up once instead of probing the data set for
-    // every listed tag.
-    let acted: Vec<(DicomTag, TagAction)> = dataset
-        .iter()
-        .filter_map(|element| {
-            let index = tag_actions
-                .binary_search_by_key(&element.tag(), |(tag, _)| *tag)
-                .ok()?;
-            tag_actions.get(index).copied()
-        })
-        .collect();
-    for (tag, action) in acted {
-        apply_action(dataset, tag, action, options, result, uid_map);
-    }
-    action::remove_repeating_groups(dataset, result);
-    file_meta::remove_misplaced(dataset);
-
-    // Remove private tags at this level before descending, mirroring the
-    // top-level ordering relative to pixel-data handling.
-    if options.clean_private_tags == CleaningPolicy::Clean || options.profile.removes_private_tags()
-    {
-        // Collect private tag addresses first to avoid borrow conflicts.
-        // DICOM private elements have odd group numbers.
-        // Group 0x0002 (file meta-header) is always excluded.
-        let private_tags: Vec<DicomTag> = dataset
-            .iter()
-            .map(|e| e.tag())
-            .filter(|t| t.group & 1 == 1 && t.group != 0x0002)
-            .collect();
-        for tag in private_tags {
-            // The address was just read from this data set, so a removal that
-            // reports nothing removed means the element is still there. Counting
-            // the survey instead would credit the report with a removal that did
-            // not happen, which is the one direction this report must not err in.
-            if dataset.remove_element(tag).is_none() {
-                return Err(AnonymizeError::PrivateTagRetained { tag, depth });
-            }
-            result.private_tags_removed += 1;
-        }
-    }
-
-    // Sequence addresses are collected before mutation so the data set is not
-    // iterated while it is being modified.
-    let sequence_tags: Vec<DicomTag> = dataset
-        .iter()
-        .filter(|e| matches!(e.value(), Value::Sequence(_)))
-        .map(|e| e.tag())
-        .collect();
-
-    // The bound is checked only when there is something below it to visit, so an
-    // object that merely reaches the bound still completes; one that would need
-    // to descend past it fails closed rather than reporting a walk it truncated.
-    if !sequence_tags.is_empty() && depth >= MAX_SEQUENCE_DEPTH {
-        tracing::warn!(
-            depth,
-            "sequence nesting reached {MAX_SEQUENCE_DEPTH} levels; deeper data sets \
-             were not anonymized"
-        );
-        return Err(AnonymizeError::SequenceTooDeep { depth });
-    }
-
-    for tag in sequence_tags {
-        // The address and its sequence-ness were just read from this data set;
-        // failing either check means the element moved under the walk, leaving
-        // the data sets it holds unvisited.
-        let element = dataset
-            .get_mut(tag)
-            .ok_or(AnonymizeError::SequenceNotTraversed { tag, depth })?;
-        let Value::Sequence(sequence) = element.value_mut() else {
-            return Err(AnonymizeError::SequenceNotTraversed { tag, depth });
-        };
-        for item in sequence.items_mut() {
-            anonymize_dataset(item, tag_actions, options, result, uid_map, depth + 1)?;
-        }
-    }
-
-    Ok(())
-}
-
 // ─── Public API ───────────────────────────────────────────────────────────────
 
 /// Apply anonymization to a single in-memory DICOM object.
@@ -398,7 +283,7 @@ fn anonymize_with_actions(
     // and to every data set nested inside a sequence. Private tags are removed
     // before pixel data handling below, so a private pixel data block is not
     // removed after it has already been zeroed.
-    anonymize_dataset(&mut obj, tag_actions, options, &mut result, &mut uid_map, 0)?;
+    anonymize_tree(&mut obj, tag_actions, options, &mut result, &mut uid_map)?;
 
     if options.clean_pixel_data == CleaningPolicy::Clean {
         pixel::clear_top_level_pixel_data(&mut obj)?;

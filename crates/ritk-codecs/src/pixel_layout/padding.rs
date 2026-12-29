@@ -159,6 +159,24 @@ impl StoredPaddingMask {
         Ok(())
     }
 
+    /// Write `value` into every sample of `samples` that this mask marks.
+    ///
+    /// Unmarked words are skipped whole, so an all-valid mask costs one pass
+    /// over its words and an empty mask none. Marks past `samples.len()` are
+    /// ignored.
+    pub fn fill_marked<T: Copy>(&self, samples: &mut [T], value: T) {
+        for (word, &bits) in self.words().iter().enumerate() {
+            let mut bits = bits;
+            while bits != 0 {
+                let index = word * WORD_BITS + bits.trailing_zeros() as usize;
+                if let Some(sample) = samples.get_mut(index) {
+                    *sample = value;
+                }
+                bits &= bits - 1;
+            }
+        }
+    }
+
     fn ensure_words(&mut self) -> Result<(), PaddingMarkError> {
         if let Some(words) = self.shared_words.as_mut().and_then(Arc::get_mut) {
             self.words = std::mem::take(words);
@@ -243,6 +261,37 @@ mod tests {
         let mut destination = StoredPaddingMask::new(128);
         destination.or_from(&empty, usize::MAX)?;
         assert!(destination.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn fill_marked_writes_exactly_the_marked_samples() -> Result<(), PaddingMarkError> {
+        for samples in [0, 1, 63, 64, 65, 130] {
+            let marked = [0, 1, 62, 63, 64, 65, 127, 128, 129];
+            let mut mask = StoredPaddingMask::new(samples);
+            let mut values: Vec<i32> = (0..samples as i32).collect();
+            mask.fill_marked(&mut values, -1);
+            assert_eq!(values, (0..samples as i32).collect::<Vec<_>>());
+            for &index in marked.iter().filter(|&&index| index < samples) {
+                mask.try_mark(index)?;
+            }
+            // A slice shorter than the mask ignores marks past its end.
+            mask.clone().into_shared().fill_marked(&mut values, -1);
+            for (index, &value) in values.iter().enumerate() {
+                let expected = if marked.contains(&index) {
+                    -1
+                } else {
+                    index as i32
+                };
+                assert_eq!(value, expected, "{samples} samples, index {index}");
+            }
+            let mut short = vec![7_u8; samples / 2];
+            mask.fill_marked(&mut short, 0);
+            assert!(short
+                .iter()
+                .enumerate()
+                .all(|(i, &v)| v == u8::from(!marked.contains(&i)) * 7));
+        }
         Ok(())
     }
 

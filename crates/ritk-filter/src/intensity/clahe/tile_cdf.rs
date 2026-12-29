@@ -6,7 +6,7 @@
 //! - **Allocating** (`build_tile_cdf`): returns a `Vec<f32>`, used by the legacy
 //!   2-D unit tests that validate the algorithm against a reference path.
 //! - **Zero-allocation** (`build_tile_cdf_into`): writes into pre-allocated
-//!   slices, used by the production `clahe_2d_with_scratch` path.
+//!   slices, used by the production `clahe_2d_into` path.
 
 use ritk_statistics::{BinGrid, ClampOutOfRange};
 
@@ -44,7 +44,7 @@ pub(super) fn build_tile_cdf(
 /// `cdf_out`. Both must have length `grid.bins()`.
 ///
 /// This is the zero-allocation variant used by the production
-/// `clahe_2d_with_scratch` path.
+/// `clahe_2d_into` path.
 ///
 /// # Algorithm
 /// 1. Count the tile's finite pixels into `grid` (`n_T` = finite count).

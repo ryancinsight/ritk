@@ -13,8 +13,8 @@
 //! retains full dates.
 //!
 //! Aggressive extends BasicReplaceUids by additionally emptying selected date
-//! and time fields and removing descriptive text attributes. It retains no
-//! dates, so the table rows take their Basic codes.
+//! and time fields. It takes the Basic codes for temporal rows. All four
+//! profiles remove study, series, derivation and scheduled step descriptions.
 //!
 //! Enhanced extends Aggressive with additional removal of procedure-step
 //! attributes and content annotations. Private attributes and the whole of
@@ -57,7 +57,7 @@ pub enum AnonymizationProfile {
     /// and irradiation-event UIDs and remaps referenced SOP instance UIDs.
     BasicReplaceUids,
     /// Extends `BasicReplaceUids` by emptying selected date and time fields
-    /// and removing descriptive text attributes.
+    /// while inheriting descriptor removal from `Basic`.
     Aggressive,
     /// Extends `Aggressive` with additional removal of procedure-step
     /// attributes, content annotations, digital signatures, and encrypted
@@ -77,6 +77,21 @@ impl AnonymizationProfile {
     /// entries for the same tag supersede earlier ones (last entry wins), so
     /// each tag is emitted once with its effective action.
     pub fn tag_actions(&self) -> Vec<(DicomTag, TagAction)> {
+        self.tag_actions_with(&[])
+    }
+
+    /// [`Self::tag_actions`] with a protocol's per-tag `overrides` applied on
+    /// top of the profile, one entry per tag in ascending tag order.
+    ///
+    /// An override supersedes the profile's action for its tag, so a protocol
+    /// can tighten Annex E (Remove where the profile empties, Empty where it
+    /// keeps) or name tags the profile does not list. The removal of inherited
+    /// de-identification assertions still comes last, so no override keeps
+    /// them; private-tag and overlay-group removal do not depend on this list.
+    pub fn tag_actions_with(
+        &self,
+        overrides: &[(DicomTag, TagAction)],
+    ) -> Vec<(DicomTag, TagAction)> {
         let options = self.row_options();
         let mut actions: Vec<(DicomTag, TagAction)> = table::rows()
             .map(|row| (row.tag, row.action(options)))
@@ -97,7 +112,8 @@ impl AnonymizationProfile {
                 actions.extend(enhanced_actions());
             }
         }
-        // Last, so no profile list can keep them.
+        actions.extend_from_slice(overrides);
+        // Last, so no profile list or override can keep them.
         actions.extend(REMOVE_DEIDENTIFICATION_ASSERTIONS);
         collapse(actions)
     }
@@ -169,7 +185,9 @@ fn collapse(
 
 fn basic_actions() -> Vec<(DicomTag, TagAction)> {
     vec![
-        // ── D (Delete / Remove) — patient demographics ──────────────────
+        // PS3.15 2026e Tables E.1-1 and E.1-1a: PatientName is Z. A
+        // non-identifying PN dummy is permitted, as is a zero-length PN.
+        // Preserve the configured replacement across all four profiles.
         (DicomTag::new(0x0010, 0x0010), TagAction::Dummy), // PatientName → configurable dummy
         (DicomTag::new(0x0010, 0x0020), TagAction::Dummy), // PatientID → configurable dummy
         (DicomTag::new(0x0010, 0x0030), TagAction::Empty), // PatientBirthDate
@@ -192,7 +210,7 @@ fn basic_actions() -> Vec<(DicomTag, TagAction)> {
         (DicomTag::new(0x0010, 0x2155), TagAction::Remove), // PatientTelecomInformation
         (DicomTag::new(0x0010, 0x21B0), TagAction::Remove), // AdditionalPatientHistory
         (DicomTag::new(0x0010, 0x4000), TagAction::Remove), // PatientComments
-        // ── D (Delete / Remove) — institution & personnel ───────────────
+        // ── institution & personnel ──────────────────────────────────────────
         (DicomTag::new(0x0008, 0x0050), TagAction::Empty), // AccessionNumber (Z/D per Annex E)
         (DicomTag::new(0x0008, 0x0080), TagAction::Remove), // InstitutionName
         (DicomTag::new(0x0008, 0x0081), TagAction::Remove), // InstitutionAddress
@@ -219,23 +237,23 @@ fn basic_actions() -> Vec<(DicomTag, TagAction)> {
         (DicomTag::new(0x0008, 0x0013), TagAction::Remove), // InstanceCreationTime
         (DicomTag::new(0x0018, 0xA002), TagAction::Remove), // ContributionDateTime
         (DicomTag::new(0x0018, 0xA003), TagAction::Remove), // ContributionDescription
-        // ── D (Delete / Remove) — device & protocol ─────────────────────
+        // ── device & protocol ────────────────────────────────────────────────
         (DicomTag::new(0x0018, 0x1000), TagAction::Remove), // DeviceSerialNumber
         (DicomTag::new(0x0018, 0x1002), TagAction::Remove), // DeviceUID
         (DicomTag::new(0x0018, 0x1030), TagAction::Remove), // ProtocolName
         // ── X (Remove) — image comments ─────────────────────────────────
         (DicomTag::new(0x0020, 0x4000), TagAction::Remove), // ImageComments
         (DicomTag::new(0x0028, 0x4000), TagAction::Remove), // ImagePresentationComments (retired)
-        // ── D (Delete / Remove) — study-level references ────────────────
+        // ── study-level references ───────────────────────────────────────────
         (DicomTag::new(0x0020, 0x0200), TagAction::Remove), // SynchronizationFrameOfReferenceUID
         (DicomTag::new(0x0020, 0x3404), TagAction::Remove), // FrameOfReferenceTransformDescription
-        // ── D (Delete / Remove) — request & procedure ───────────────────
+        // ── request & procedure ──────────────────────────────────────────────
         (DicomTag::new(0x0032, 0x1032), TagAction::Remove), // RequestingPhysician
         (DicomTag::new(0x0032, 0x1033), TagAction::Remove), // RequestingService
         (DicomTag::new(0x0038, 0x0010), TagAction::Remove), // AdmissionID
         (DicomTag::new(0x0038, 0x0011), TagAction::Remove), // IssuerOfAdmissionID
         (DicomTag::new(0x0038, 0x0040), TagAction::Remove), // DischargeDiagnosisDescription
-        // ── D (Delete / Remove) — scheduled procedure steps ─────────────
+        // ── scheduled procedure steps ────────────────────────────────────────
         (DicomTag::new(0x0040, 0x0001), TagAction::Remove), // ScheduledStationAETitle
         (DicomTag::new(0x0040, 0x0002), TagAction::Remove), // ScheduledProcedureStepStartDate
         (DicomTag::new(0x0040, 0x0003), TagAction::Remove), // ScheduledProcedureStepStartTime
@@ -245,7 +263,7 @@ fn basic_actions() -> Vec<(DicomTag, TagAction)> {
         (DicomTag::new(0x0040, 0x000B), TagAction::Remove), // ScheduledPerformingPhysicianIdentificationSequence
         (DicomTag::new(0x0040, 0x0010), TagAction::Remove), // ScheduledStationName
         (DicomTag::new(0x0040, 0x0011), TagAction::Remove), // ScheduledProcedureStepLocation
-        // ── D (Delete / Remove) — performed procedure steps ─────────────
+        // ── performed procedure steps ────────────────────────────────────────
         (DicomTag::new(0x0040, 0x0241), TagAction::Remove), // PerformedStationAETitle
         (DicomTag::new(0x0040, 0x0242), TagAction::Remove), // PerformedStationName
         (DicomTag::new(0x0040, 0x0243), TagAction::Remove), // PerformedLocation
@@ -257,17 +275,26 @@ fn basic_actions() -> Vec<(DicomTag, TagAction)> {
         (DicomTag::new(0x0040, 0x0254), TagAction::Remove), // PerformedProcedureStepDescription
         (DicomTag::new(0x0040, 0x0275), TagAction::Remove), // RequestAttributeSequence
         (DicomTag::new(0x0040, 0x0280), TagAction::Remove), // CommentsOnThePerformedProcedureStep
-        // ── D (Delete / Remove) — verification & content ────────────────
+        // ── verification & content ───────────────────────────────────────────
         (DicomTag::new(0x0040, 0xA024), TagAction::Remove), // FindingsGroupRecordingTimeTrial (retired)
         (DicomTag::new(0x0040, 0xA120), TagAction::Remove), // DateTime
         (DicomTag::new(0x0040, 0xA123), TagAction::Remove), // PersonName
-        // ── D (Delete / Remove) — annotations & graphic content ─────────
+        // SR free text. Table E.1-1 has no row for TextValue itself; the
+        // text is governed through ContentSequence (0040,A730), whose
+        // action D replaces that sequence with a dummy. But the SR root
+        // content item is the top-level data set, so a TEXT root item
+        // carries its TextValue outside any ContentSequence, and a
+        // TextValue carried through another sequence is likewise outside
+        // the dummy's reach. Remove it wherever the walk finds it, like
+        // the PersonName and DateTime of the same content items.
+        (DicomTag::new(0x0040, 0xA160), TagAction::Remove), // TextValue
+        // ── annotations & graphic content ────────────────────────────────────
         (DicomTag::new(0x0070, 0x0001), TagAction::Remove), // GraphicAnnotationSequence
         (DicomTag::new(0x0070, 0x0084), TagAction::Remove), // ContentCreatorName
-        // ── D (Delete / Remove) — storage & icon ────────────────────────
+        // ── storage & icon ───────────────────────────────────────────────────
         (DicomTag::new(0x0088, 0x0140), TagAction::Remove), // StorageMediaFileSetUID
         (DicomTag::new(0x0088, 0x0200), TagAction::Remove), // IconImageSequence
-        // ── D (Delete / Remove) — digital signatures & encrypted attrs ──
+        // ── digital signatures & encrypted attrs ─────────────────────────────
         (DicomTag::new(0x0400, 0x0100), TagAction::Remove), // DigitalSignatureUID
         (DicomTag::new(0x0400, 0x0402), TagAction::Remove), // ReferencedDigitalSignatureSequence
         (DicomTag::new(0x0400, 0x0403), TagAction::Remove), // ReferencedSOPInstanceMACSequence
@@ -330,10 +357,7 @@ fn uid_actions() -> Vec<(DicomTag, TagAction)> {
     ]
 }
 
-/// Additional `Aggressive` actions: temporal metadata and descriptive text.
-///
-/// Empties selected acquisition dates and times and removes study/series/protocol
-/// description strings that could contribute to re-identification.
+/// Additional `Aggressive` actions empty selected dates and times.
 fn aggressive_actions() -> Vec<(DicomTag, TagAction)> {
     vec![
         // ── Date fields ──────────────────────────────────────────────────
@@ -352,10 +376,6 @@ fn aggressive_actions() -> Vec<(DicomTag, TagAction)> {
         (DicomTag::new(0x0008, 0x0034), TagAction::Empty), // OverlayTime
         (DicomTag::new(0x0008, 0x0035), TagAction::Empty), // CurveTime
         (DicomTag::new(0x0008, 0x0201), TagAction::Empty), // TimezoneOffsetFromUTC
-        // ── Descriptive text ─────────────────────────────────────────────
-        (DicomTag::new(0x0008, 0x1030), TagAction::Remove), // StudyDescription
-        (DicomTag::new(0x0008, 0x103E), TagAction::Remove), // SeriesDescription
-        (DicomTag::new(0x0018, 0x1030), TagAction::Remove), // ProtocolName
     ]
 }
 
@@ -369,15 +389,12 @@ fn aggressive_actions() -> Vec<(DicomTag, TagAction)> {
 fn enhanced_actions() -> Vec<(DicomTag, TagAction)> {
     vec![
         // ── Additional procedure-step removal ────────────────────────────
-        (DicomTag::new(0x0040, 0x0007), TagAction::Remove), // ScheduledProcedureStepDescription
         (DicomTag::new(0x0040, 0x000E), TagAction::Remove), // ScheduledProcedureStepReason
         // ── Content annotations ──────────────────────────────────────────
         (DicomTag::new(0x0040, 0xA027), TagAction::Remove), // VerifyingOrganization
         (DicomTag::new(0x0040, 0xA030), TagAction::Remove), // VerificationDateTime
         (DicomTag::new(0x0040, 0xA032), TagAction::Remove), // ObservationDateTime
         (DicomTag::new(0x0040, 0xA075), TagAction::Remove), // VerifyingObserverName
-        // ── Additional content ───────────────────────────────────────────
-        (DicomTag::new(0x0008, 0x2111), TagAction::Remove), // DerivationDescription
     ]
 }
 

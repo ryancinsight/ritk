@@ -25,7 +25,6 @@ use anyhow::Result;
 use ritk_image::tensor::Backend;
 use ritk_image::tensor::Tensor;
 use ritk_image::Image;
-use ritk_spatial::Point;
 
 type DisplacementImages<B> = (Image<f32, B, 3>, Image<f32, B, 3>, Image<f32, B, 3>);
 
@@ -50,7 +49,7 @@ pub fn transform_to_displacement_field<B: Backend>(
     ];
     let plane = dims[1] * dims[2];
     for linear in 0..n {
-        let index = Point::new([
+        let index = ritk_spatial::ContinuousIndex::<3, ritk_spatial::TensorOrder>::new([
             (linear / plane) as f64,
             ((linear % plane) / dims[2]) as f64,
             (linear % dims[2]) as f64,

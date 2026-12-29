@@ -218,9 +218,9 @@ impl Pdu {
         };
         let s = match p[2] {
             0 => AssociationRejectSource::Reserved,
-            1 => AssociationRejectSource::DicomUlServiceProviderAcse,
-            2 => AssociationRejectSource::DicomUlServiceProviderPresentation,
-            3 => AssociationRejectSource::DicomUlServiceUser,
+            1 => AssociationRejectSource::DicomUlServiceUser,
+            2 => AssociationRejectSource::DicomUlServiceProviderAcse,
+            3 => AssociationRejectSource::DicomUlServiceProviderPresentation,
             v => bail!("unknown source: {}", v),
         };
         Ok(Pdu::AssociateRj(AssociateRjPdu {

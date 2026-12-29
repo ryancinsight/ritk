@@ -26,7 +26,7 @@
 //! - Time:  O(n · α(n)) ≈ O(n) with union-find path compression.
 //! - Space: O(n) for provisional labels + O(K) for statistics.
 
-use ritk_core::spatial::Point;
+use ritk_core::spatial::{ContinuousIndex, TensorOrder};
 use ritk_image::tensor::{Backend, Tensor};
 use ritk_image::Image;
 use ritk_tensor_ops::extract_vec_infallible;
@@ -76,8 +76,9 @@ pub struct LabelStatistics {
     pub label: u32,
     /// Number of foreground voxels in this component.
     pub voxel_count: usize,
-    /// Physical centroid in image-index coordinates.
-    pub centroid: Point<3>,
+    /// Mean voxel index in tensor order `[z, y, x]`. This is not a physical
+    /// point: no origin, spacing, or direction has been applied.
+    pub centroid: ContinuousIndex<3, TensorOrder>,
     /// Axis-aligned bounding box: (min_corner, max_corner) in [z, y, x] index space.
     pub bounding_box: ([usize; 3], [usize; 3]),
 }
@@ -415,7 +416,7 @@ fn hoshen_kopelman(
         stats.push(LabelStatistics {
             label: lbl as u32,
             voxel_count: counts[lbl],
-            centroid: Point::new([sum_z[lbl] / c, sum_y[lbl] / c, sum_x[lbl] / c]),
+            centroid: ContinuousIndex::new([sum_z[lbl] / c, sum_y[lbl] / c, sum_x[lbl] / c]),
             bounding_box: (bb_min[lbl], bb_max[lbl]),
         });
     }

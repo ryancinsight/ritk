@@ -16,7 +16,7 @@ pub struct PyLaplacianLevelSetOptions {
     /// Weight of curvature regularisation term.
     #[pyo3(get, set)]
     pub curvature_weight: f64,
-    /// Gaussian pre-smoothing standard deviation.
+    /// Gaussian pre-smoothing standard deviation, in mm.
     #[pyo3(get, set)]
     pub sigma: f64,
     /// Euler time step.

@@ -221,7 +221,13 @@ impl InverseDisplacementField {
             let flat = full[0] * stride[0] + full[1] * stride[1] + full[2] * stride[2];
             // Landmark source is the displaced physical point; both the point
             // and the displacement are resolved in the solve basis.
-            let point = geometry.point([full[0] as f64, full[1] as f64, full[2] as f64]);
+            let point = geometry
+                .point(ritk_spatial::ContinuousIndex::new([
+                    full[0] as f64,
+                    full[1] as f64,
+                    full[2] as f64,
+                ]))
+                .to_array();
             let displacement = [ux[flat], uy[flat], uz[flat]];
             for t in 0..d {
                 let component = dot(displacement, basis[t]);
@@ -305,7 +311,11 @@ impl InverseDisplacementField {
                 let iz = fi / stride[0];
                 let iy = (fi % stride[0]) / stride[1];
                 let ix = fi % stride[1];
-                let point = geometry.point([iz as f64, iy as f64, ix as f64]);
+                let point = geometry
+                    .point(ritk_spatial::ContinuousIndex::new([
+                        iz as f64, iy as f64, ix as f64,
+                    ]))
+                    .to_array();
                 let mut q = [0.0_f64; 3];
                 for t in 0..d {
                     q[t] = dot(point, basis[t]);

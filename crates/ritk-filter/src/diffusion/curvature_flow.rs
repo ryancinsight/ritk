@@ -55,8 +55,9 @@
 //!
 //! # Stability
 //!
-//! For 3-D isotropic grids (Δx = Δy = Δz = 1), the explicit-Euler stability bound is:
-//!   Δt ≤ 1/6 ≈ 0.1667
+//! For 3-D isotropic grids (Δx = Δy = Δz = 1), the explicit-Euler stability bound is
+//! Δt ≤ 1/4. It is longer than the 1/6 of plain diffusion because curvature flow does
+//! not diffuse along the gradient.
 //!
 //! ITK default: iterations=5, Δt=0.0625 (well within stability bound).
 //!
@@ -65,8 +66,9 @@
 //! ITK does **not** perform per-pixel CFL clamping. `ComputeGlobalTimeStep`
 //! in `itkCurvatureFlowFunction.hxx` unconditionally returns the configured
 //! time step; the `\todo compute timestep based on CFL condition` comment in
-//! `itkCurvatureFlowFunction.h` confirms it is not yet implemented. Our
-//! implementation likewise uses the configured `time_step` directly.
+//! `itkCurvatureFlowFunction.h` confirms it is not yet implemented. This
+//! implementation takes the configured `time_step` too, but splits one beyond the
+//! stability bound into equal parts, where ITK's result grows without limit.
 //!
 //! # References
 //! - ITK `itk::CurvatureFlowImageFilter<TInputImage, TOutputImage>`.
@@ -76,6 +78,7 @@
 //! - Caselles, V., Kimmel, R., Sapiro, G. (1997). "Geodesic active contours."
 //!   Int. J. Comput. Vis. 22(1):61-79.
 
+use super::StableSteps;
 use ritk_image::tensor::Backend;
 use ritk_image::Image;
 use ritk_tensor_ops::{extract_vec, rebuild};
@@ -97,8 +100,10 @@ const GRAD_MAG_EPSILON: f64 = 1e-9;
 pub struct CurvatureFlowConfig {
     /// Number of explicit-Euler iterations. ITK default: 5.
     pub num_iterations: usize,
-    /// Explicit Euler time step Δt. Must satisfy `Δt ≤ 1/6` for 3-D stability.
-    /// ITK default: 0.0625.
+    /// Time step Δt of one iteration. A step longer than the stable
+    /// `1 / (2 · Σ 1/h²)`, summed over all axes but the one with the largest spacing,
+    /// is taken as several shorter ones (#1215). That is 1/4 at unit spacing. ITK
+    /// default: 0.0625.
     pub time_step: f32,
 }
 
@@ -176,7 +181,11 @@ impl CurvatureFlowImageFilter {
     pub fn apply<B: Backend>(&self, image: &Image<f32, B, 3>) -> anyhow::Result<Image<f32, B, 3>> {
         let (vals_vec, dims) = extract_vec(image)?;
         let sp = image.spacing();
-        let result = curvature_flow_evolve(&vals_vec, dims, [sp[0], sp[1], sp[2]], &self.config);
+        let spacing = [sp[0], sp[1], sp[2]];
+        let steps =
+            StableSteps::for_curvature_flow(f64::from(self.config.time_step), dims, spacing)?;
+        let result =
+            curvature_flow_evolve(&vals_vec, dims, spacing, self.config.num_iterations, steps);
         Ok(rebuild(result, dims, image))
     }
 
@@ -202,15 +211,20 @@ impl CurvatureFlowImageFilter {
     {
         let sp = image.spacing();
         let spacing = [sp[0], sp[1], sp[2]];
+        let steps = StableSteps::for_curvature_flow(
+            f64::from(self.config.time_step),
+            image.shape(),
+            spacing,
+        )?;
         crate::native_support::map_flat_image(image, backend, |vals, dims| {
-            curvature_flow_evolve(vals, dims, spacing, &self.config)
+            curvature_flow_evolve(vals, dims, spacing, self.config.num_iterations, steps)
         })
     }
 }
 
 // ── Core computation (ITK CurvatureFlowImageFilter, explicit Euler) ──────────
 
-/// Substrate-agnostic host core: `config.num_iterations` explicit-Euler sweeps
+/// Substrate-agnostic host core: `iterations` explicit-Euler iterations
 /// of level-set mean curvature flow (`speed = N / |∇I|²`) on a flat z-major
 /// buffer, double-buffered. All stencil arithmetic runs in `f64` (ITK
 /// `PixelRealType = double`); the per-iteration update is narrowed to `f32` on
@@ -223,7 +237,8 @@ fn curvature_flow_evolve(
     vals: &[f32],
     dims: [usize; 3],
     spacing: [f64; 3],
-    config: &CurvatureFlowConfig,
+    iterations: usize,
+    steps: StableSteps,
 ) -> Vec<f32> {
     let [nz, ny, nx] = dims;
     let slab = ny * nx;
@@ -235,7 +250,7 @@ fn curvature_flow_evolve(
         spacing[1].recip(), // y-axis
         spacing[0].recip(), // z-axis
     ];
-    let dt64 = config.time_step as f64;
+    let dt64 = steps.dt;
 
     let mut cur: Vec<f32> = vals.to_vec();
     // Pre-allocate output buffer: avoids one `n × 4` byte heap allocation per
@@ -243,7 +258,7 @@ fn curvature_flow_evolve(
     // sweep).  `MinMaxCurvatureFlowImageFilter` uses the identical pattern.
     let mut next: Vec<f32> = vec![0.0_f32; nz * slab];
 
-    for _ in 0..config.num_iterations {
+    for _ in 0..iterations * steps.count {
         {
             // Shared borrow of `cur` captured by the parallel closure.
             // `for_each_chunk_mut_enumerated_with` uses scoped threads so

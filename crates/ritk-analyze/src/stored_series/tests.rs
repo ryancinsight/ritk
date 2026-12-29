@@ -99,7 +99,13 @@ fn prepare_rejects_an_unsigned_short_series() {
 #[test]
 fn prepare_rejects_a_non_cartesian_coordinate_map() {
     let map = CoordinateMap::CurvilinearArray(
-        CurvilinearArray::try_new(1.0, 0.0, 0.01, 0.0).expect("valid curvilinear map"),
+        CurvilinearArray::try_new(
+            ritk_spatial::length_millimetres(1.0),
+            ritk_spatial::length_millimetres(0.0),
+            ritk_spatial::angle_radians(0.01),
+            ritk_spatial::angle_radians(0.0),
+        )
+        .expect("valid curvilinear map"),
     );
     let stored = StoredVolume::new(
         SHAPE,

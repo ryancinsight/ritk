@@ -237,7 +237,7 @@ impl NativeViewerSession {
             self.install_catalog(browser);
             self.app.load_interactive(study.volume, status);
             self.study_root = Some(study.path);
-            self.exported_copy = None;
+            self.invalidate_export();
             repaint = Change::Catalog;
         }
         if !update.added.is_empty() {

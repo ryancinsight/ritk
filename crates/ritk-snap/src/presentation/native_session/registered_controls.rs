@@ -34,6 +34,7 @@ pub(super) enum Control {
     StepOverlay(i8),
     ImageOpacity(u8),
     ToggleLabels,
+    TogglePetPalette,
     LabelOpacity(u8),
     SurfacePreset(SurfacePreset),
     RotateSurface { azimuth: i8, elevation: i8 },
@@ -82,6 +83,7 @@ struct Capture {
 pub(super) struct RegisteredControls {
     // Menus are explicitly pinned until toggled closed; each pane is independent.
     open: [bool; 3],
+    has_pet: bool,
     lists: [Option<AcquisitionList>; 3],
     image_count: usize,
     capture: Option<Capture>,
@@ -138,6 +140,12 @@ impl Layout {
         Some(Self { header, rows })
     }
 
+    fn pet_button(&self) -> Rect {
+        let row = self.rows[3];
+        let width = row.width.min(160) / 2;
+        Rect::new(row.x + row.width - width, row.y, width, row.height)
+    }
+
     fn slider(&self, kind: DragKind) -> Rect {
         let row = self.rows[match kind {
             DragKind::Image => 2,
@@ -184,6 +192,12 @@ impl RegisteredControls {
             image_count,
             ..Self::default()
         }
+    }
+
+    pub(super) fn for_subject(model: &crate::render::registered_slice::RegisteredViewer) -> Self {
+        let mut controls = Self::new(model.image_count());
+        controls.has_pet = (1..model.image_count()).any(|index| model.image_uses_suv(index));
+        controls
     }
 
     pub(super) fn owns_capture(&self) -> bool {

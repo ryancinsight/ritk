@@ -257,7 +257,13 @@ mod tests {
     fn beam_grid_python_carrier_labels_and_components() {
         use ritk_spatial::{CoordinateMap, CurvilinearArray};
         let map = CoordinateMap::CurvilinearArray(
-            CurvilinearArray::centred(0.0005, 0.06, 0.02, 5).expect("fan"),
+            CurvilinearArray::centred(
+                ritk_spatial::length_millimetres(0.0005),
+                ritk_spatial::length_millimetres(0.06),
+                ritk_spatial::angle_radians(0.02),
+                5,
+            )
+            .expect("fan"),
         );
         let src = ritk_io::NativeImage::from_flat(
             vec![2.0; 80],
@@ -302,7 +308,7 @@ mod tests {
                 .expect("remove temporary directory");
             loaded
         });
-        let i = Point::new([1.0, 4.0, 7.0]);
+        let i = ritk_spatial::ContinuousIndex::<3, ritk_spatial::TensorOrder>::new([1.0, 4.0, 7.0]);
         for out in [changed, green, loaded] {
             assert_eq!(out.inner.coordinate_map(), src.coordinate_map());
             assert_eq!(
@@ -345,11 +351,15 @@ mod tests {
         );
 
         assert_eq!(
-            image.continuous_index_to_physical_point(&Point::new([1.0, 0.0, 0.0])),
+            image.continuous_index_to_physical_point(&ritk_spatial::ContinuousIndex::new([
+                1.0, 0.0, 0.0
+            ])),
             Point::new([0.0, 0.0, 1.0])
         );
         assert_eq!(
-            image.continuous_index_to_physical_point(&Point::new([0.0, 0.0, 1.0])),
+            image.continuous_index_to_physical_point(&ritk_spatial::ContinuousIndex::new([
+                0.0, 0.0, 1.0
+            ])),
             Point::new([1.0, 0.0, 0.0])
         );
     }
@@ -371,9 +381,9 @@ mod tests {
         for kz in 0..2_usize {
             for ky in 0..3_usize {
                 for kx in 0..4_usize {
-                    let physical = image.continuous_index_to_physical_point(&Point::new([
-                        kz as f64, ky as f64, kx as f64,
-                    ]));
+                    let physical = image.continuous_index_to_physical_point(
+                        &ritk_spatial::ContinuousIndex::new([kz as f64, ky as f64, kx as f64]),
+                    );
                     let label = format!("(kz={kz}, ky={ky}, kx={kx})");
                     assert!(
                         (physical[0] - (1.0 + 0.5 * kx as f64)).abs() < 1e-12,

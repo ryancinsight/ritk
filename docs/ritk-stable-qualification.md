@@ -1,8 +1,83 @@
 # RITK stable-release qualification record
 
+### AsterSlice 0.17.0 desktop consumer
+
+- [x] [minor] Confirm both synthetic source panes and 24 oriented cells across three panes from an installed Mac executable. Verify ordinary launch, resize, Pan, inversion, restoration and orderly close at 2×. These preliminary tests used platform 0.7.0.
+- [x] [patch] Reject incompatible identities, half-plane shifts and disjoint inputs. Replay calibrated source VOI, padding, high-range integer windowing and adding another acquisition. Confirm that clearing imports leaves all eight blend cells intact. On an unmatched plane reject both PET and tract layers and keep all eight cells black even with active labels. Return to the matched plane and verify the edited pixel and undo state.
+- [x] [patch] Exercise the installed comparison in [X11 and Wayland](https://github.com/ryancinsight/ritk/actions/runs/52040939988/job/160909838897) and [Win32](https://github.com/ryancinsight/ritk/actions/runs/52040939988/job/160909839151) on `bba57d6b6`. The probes visit all three panes, check 24 image cells after each selection, invert only the primary, restore it and close. Each display passes file and folder cancellation separately. Both Linux displays are virtual. Windows uses targeted key messages in a disposable desktop.
+- [x] [patch] Raise the native dependency floor to [metis-platform 0.7.1](https://github.com/ryancinsight/metis/actions/runs/52039703977). Its lock checksum matches the registry archive from `6f979b24`. The browser remains a separate target.
+- [x] [minor] At `3568800d2`, [all three jobs and the frame comparison](https://github.com/ryancinsight/ritk/actions/runs/52047084183) passed with platform 0.7.1. The installed Apple silicon viewer passed both live launches and both picker cancellations. The locked viewer suite passed 1,439 tests with 39 skipped. The [Intel Safari job](https://github.com/ryancinsight/ritk/issues/1831) passed on an unchanged retry. Its initial missing reference picker remains under investigation.
+- [x] [patch] Provision the three [digest-checked process modules](../scripts/standalone_capture_runtime.py) by sparse checkout after a [raw download failure](https://github.com/ryancinsight/ritk/issues/1833). Keep the checkout outside the evidence directory and use the offline runtime for all four manual frames.
+- [x] [minor] Repeat the [installed matrix](https://github.com/ryancinsight/ritk/actions/runs/52060230247) on the 0.16.0 base with platform 0.7.1. At `e208081ef` each system passed 301 native regressions with two ignored. [Win32](https://github.com/ryancinsight/ritk/actions/runs/52060230247/job/160971410775) and [X11 and Wayland](https://github.com/ryancinsight/ritk/actions/runs/52060230247/job/160971410722) passed both installed launches and picker cancellations. Linux also rejected missing displays and unavailable Zenity and compiled WASM. The local Apple silicon installation passed both live AppKit launches and cancellations. The [hosted Mac](https://github.com/ryancinsight/ritk/actions/runs/52060230247/job/160971410820) checked captures.
+- [x] [patch] Verify the [four decoded manual frames](https://github.com/ryancinsight/ritk/actions/runs/52060230247/job/160980948330). Across all three downloads, 18,432,174 same-size RGBA pixels matched the local captures byte for byte, including the synthetic images. Three Win32 images used a 1028 × 749 client. Check their 26 single-view regions, 16 source cells and 24 comparison cells in client coordinates without scaling.
+- [x] [minor] Verify the [merged viewer](https://github.com/ryancinsight/ritk/commit/0f29196a8e28d07d60222a51f41ee0384cf7e9ab). The [installed matrix and frame comparison](https://github.com/ryancinsight/ritk/actions/runs/52080504087) repeated the pixel counts above. All 301 selected session tests passed on each platform with two ignored. Win32, X11 and Wayland also passed live input and picker checks on the runners. Linux compiled the separate WASM target.
+- [x] [patch] Distinguish Mac window tests from captures. The [reviewed PR head](https://github.com/ryancinsight/ritk/commit/099eb6da7f9620137c0c5a7912a470fbd2763fbc) passed both local live AppKit launches and file and folder cancellation. The merge preserves the viewer sources and lock. The local display was locked during the integration replay. Only offscreen Mac results are credited to the merged revision.
+- [x] [patch] Run the merged viewer suite. All 1,440 selected tests passed with 39 skipped after host load fell. The 28 coded-study and 22 capture checks passed separately. Keep the [export deadline](https://github.com/ryancinsight/ritk/issues/1843) and [linked import stall](https://github.com/ryancinsight/ritk/issues/1844) under investigation.
+- [x] [patch] Keep desktop packages, signing, receiving workstations and clinical validation separate from these synthetic software checks. See [Métis #629](https://github.com/ryancinsight/metis/issues/629).
+
+### AsterSlice 0.16.0 desktop preview
+
+- [x] [minor] Build [AsterSlice 0.16.0](https://github.com/ryancinsight/ritk/commit/cd5f977cb40d4b8d7835754e4e11a3b9bbb34826) against the integrated workspace, including the [review path](https://github.com/ryancinsight/ritk/pull/1816) and [descriptor removal](https://github.com/ryancinsight/ritk/pull/1828). Standalone registry builds of ritk-io 0.19.0 and ritk-codecs 0.10.0 predate these changes.
+- [x] [minor] Export all 409 CT and 94 MRI images from independently encoded lossy and lossless JPEG 2000. Require [exact decoded values](manual/development.md#lossless-conversion-of-full-studies), fresh UIDs, retained geometry and separate clock and compression warnings. Verify that malformed compression history on the last image blocks the Chrome ZIP for both studies.
+- [x] [patch] Reopen both studies and both encodings before and after conversion with the extracted, ad hoc signed Apple silicon app. All four rendered comparisons agree below the header. Run the same studies in Chrome with masking off and repeat lossy conversion with local OCR. These unmarked studies have no redactions.
+- [x] [patch] Verify the [anonymization manual](manual/dicom-workflow.md#when-the-report-says-review-only), sample reports and the eight-page PDF. Compare the app’s public Rust API with 0.13.1 and 0.15.0. Each comparison passes 196 checks with 57 skipped.
+- [x] [patch] Check the [portable Windows executable](https://github.com/ryancinsight/ritk/actions/runs/52052464612) against the package inventory. [Windows Server 2025](https://github.com/ryancinsight/ritk/actions/runs/52057744650) reopens the uncompressed public CT and MRI studies with masking off, automatic or reviewed. The six exports retain all 1,509 pixel payloads. These checks do not exercise lossy input on Windows.
+
+### AsterSlice 0.13.1 desktop preview
+
+- [x] [patch] Build on the [integrated release](https://github.com/ryancinsight/ritk/pull/1752) with the verified export report. All 30 registry libraries in the native RITK dependency tree match their latest published version numbers on 2026-12-23. This is a workspace build. Morphology 0.2.1 also includes the merged binary morphology module. The viewer, TCK and TRK are local packages.
+- [x] [patch] Explain how to distinguish JPEG 2000 Lossless Only from mixed-mode encodings and check loss history even in an uncompressed file. See the [operator instructions](manual/dicom-workflow.md#if-the-image-opens-but-the-coded-export-stops).
+- [x] [patch] Verify [the merged source](https://github.com/ryancinsight/ritk/commit/ca20f4a14147824ed32912b8995f423c7c9342b2) against the tested package source `251540016`. The trees match and [main CI](https://github.com/ryancinsight/ritk/actions/runs/51408916150) passed. All 223 applicable API checks against 0.13.0 and 2,260 viewer and I/O tests passed. The tools skipped 30 API checks and 40 tests.
+- [x] [patch] Compare [full JPEG 2000 Lossless Only studies](manual/development.md#lossless-conversion-of-full-studies) with masking off. Native and Chrome exports each matched all 131,858,432 stored samples. The extracted Apple silicon app opened the originals, compressed inputs and coded copies. A fresh crates.io project with all 30 published dependencies repeated both exports and passed all 24 coded tests online and offline.
+- [x] [patch] Check that Chrome withholds the whole ZIP when the last of 409 CT or 94 MRI images carries prior loss, reversible data under a mixed-mode UID or lossy data. All six runs displayed the [compression warning](manual/dicom-workflow.md#if-the-image-opens-but-the-coded-export-stops).
+- [x] [patch] Verify the [Windows package](https://github.com/ryancinsight/ritk/actions/runs/51402304321) on [Windows Server 2025](https://github.com/ryancinsight/ritk/actions/runs/51408211679). All 503 unmarked images retained their pixel payloads in each of three modes. The reader verified geometry, new UIDs, field handling and removal of 58,455 private elements per mode.
+- [x] [patch] Download all five [0.13.1 release files](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.13.1) through public links. Both apps, the seven-page manual, model attribution and [checksums](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.13.1/SHA256SUMS) match the local files and GitHub digests. The Windows executable is unsigned. The Mac app has an ad hoc signature without notarization.
+
+### [AsterSlice 0.13.0 desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.13.0) and ritk-io 0.19.0
+
+- [x] [minor] Verify the [lossless coded export](manual/development.md#lossless-conversion-of-full-studies) on the two complete public phantom studies in local Chrome. Confirm the images and metadata with an independent reader.
+- [x] [minor] Check the [release source](https://github.com/ryancinsight/ritk/commit/5fc395e11b0c16ca5327c184e35503eaaa86434d) against the 0.12.1 tag. AsterSlice passed all 196 applicable minor-version API checks, with 57 skipped. The preview added a field to the ritk-io result that broke existing literals and exhaustive patterns.
+- [x] [minor] Check the native release library with OpenJPEG inputs and masking off. Independent pydicom readback matched every stored word and all 131,858,432 samples. The extracted Apple silicon application rendered matching frames from the original and compressed studies. Only the text overlays changed when reopening coded copies.
+- [x] [minor] Verify all five public files against the local artifacts. The [Windows package](https://github.com/ryancinsight/ritk/actions/runs/51336604932) passed [six coded readbacks](https://github.com/ryancinsight/ritk/actions/runs/51342924330) on Windows Server 2025. All 409 CT and 94 MRI pixel payloads matched in each mode on unmarked studies. This checks preservation only.
+- [ ] [minor] Qualify converted CT and MR copies separately with the receiving system. Verify Windows 10 and 11 and repeat the browser download on Safari.
+- [x] [minor] Restore two-field results for 0.18.0 callers and separate conversion reports. On the revised code, all 196 applicable minor checks pass with 57 skipped. The [regression](../crates/ritk-io/tests/coded_study/transcode.rs) also verifies the JPEG 2000 output samples.
+- [x] [major] Resolve and compile [the 28 updated libraries](../CHANGELOG.md#ritk-libraries-for-ritk-io-0190) from extracted archives in one external consumer. Require one version per package. All 24 coded study tests passed.
+- [x] [patch] Preserve the public 0.59.0 registration normalization codes and check the seeded 0.6.0 model entry point during its 0.7 migration.
+- [x] [patch] Verify [PR #1752](https://github.com/ryancinsight/ritk/pull/1752) on [main](https://github.com/ryancinsight/ritk/actions/runs/51361192931). The [release workflow](https://github.com/ryancinsight/ritk/actions/runs/51361193391) published all 28 versions on 2026-12-23. The [I/O archive](https://crates.io/crates/ritk-io/0.19.0) has SHA-256 `db0ae4449265bba0d9c9bd3f6deee74ef5691015555767bfedf272caea8fdb16`.
+- [x] [patch] Check each index checksum against the downloaded archive. All 28 release tags and Cargo source revisions match [`290bbe617`](https://github.com/ryancinsight/ritk/commit/290bbe6172e68316fe312dfa6af57d75b3d81f2c). The original manifests and 1,794 packaged library source files match the reviewed tree.
+- [x] [minor] Compare the 28 public APIs with their locked published archives. Twenty-seven pass all 229 applicable patch checks. The two model deprecation checks require a minor increment. The explicit minor comparison against 0.6.0 passes all 196 applicable checks. The corrected registration modes retain codes 0 and 1.
+- [x] [patch] Compile a fresh 2024-edition project with exact crates.io dependencies on all 32 published RITK libraries and no overrides. One version of each resolves. Run [24 coded study cases](../crates/ritk-io/tests/coded_study.rs), [PNG precision](../crates/ritk-io/tests/png_precision.rs), [registration codes](../crates/ritk-registration/tests/normalization.rs) and [four seeded model tests](../crates/ritk-model/tests/seeded_state_space.rs). All 30 pass on initial resolution and again with `--locked --offline`.
+- [x] [patch] Repeat with `ritk-io = "=0.19.0"` as the sole direct dependency. Its graph resolves 27 distinct RITK packages. Both public export methods accept a native CT and a native MR instance. The two-field result and the report agree on clock provenance, each copy has one file and the conversion count is zero.
+
+For the original desktop source against `e429cd623`, cargo-semver-checks 0.49.0 treats both pre-1.0 increments
+as incompatible version boundaries and skips 253 checks per package.
+Forcing a minor comparison with default features found one change in ritk-io,
+`constructible_struct_adds_field` for `CodedStudyExport.converted` (195 passed,
+1 failed, 57 skipped). AsterSlice passed 196 with 57 skipped.
+
+### [AsterSlice 0.12.1 desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.12.1) and ritk-io 0.18.0 (crate unreleased)
+
+- [x] [patch] Check the [manual](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.12.1/AsterSlice-0.12.1-Anonymization-Manual.pdf) against the coded export. Separate timing notices from failed exports and retain checks for identifiers, study membership and image geometry.
+- [ ] [patch] Complete the [mask review and host checks](../backlog/RITK-SNAP-ANONYMIZATION-QUALIFICATION.md), including independent review of remaining identifiers and anatomy overlap. Keep the [OCR model attribution](../crates/ritk-snap/models/README.md) with redistributed weights.
+- [x] [minor] Retain the 0.18.0 preview as the API baseline. Distribute the combined changes through 0.19.0.
+
+### AsterSlice 0.10.1 Windows desktop preview
+
+- [x] [patch] Check [detached and terminal launches](https://github.com/ryancinsight/ritk/actions/runs/51222451554), error dialogs, opt-in consoles and redirected output. The [x64 package](https://github.com/ryancinsight/ritk/actions/runs/51231341810) at `c14b60ee8` uses the GUI subsystem. The [Windows Server 2025 desktop run](https://github.com/ryancinsight/ritk/actions/runs/51235028277) exercised that exact executable.
+- [x] [patch] Check the [desktop downloads](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.10.1) against SHA256SUMS. The Apple silicon app rendered both phantom studies identically to 0.10.0. The [manual](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.10.1/AsterSlice-0.10.1-User-Manual.pdf) covers console diagnostics on page 2 and anonymization on pages 7–10.
+- [x] [patch] Check ritk-io and ritk-snap against 0.10.0 with cargo-semver-checks. Each passed 223 checks with 30 skipped. The registry hold and the Windows client and receiver checks below remain open.
+
+### AsterSlice 0.10.0 desktop preview and ritk-io 0.16.0 (crate unreleased)
+
+- [x] [minor] Verify the [desktop release](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.10.0) at `bb4c0a1d4`. All four public downloads matched the local files. The extracted Apple silicon bundle passed strict signature verification, reported 0.10.0 and rendered both public phantoms. The ad hoc signature carries no notarization.
+- [x] [patch] Check [Windows registration and streaming](https://github.com/ryancinsight/ritk/actions/runs/51218923759), the [unsigned x64 package](https://github.com/ryancinsight/ritk/actions/runs/51220429128) and [portable desktop](https://github.com/ryancinsight/ritk/actions/runs/51228987538) on Windows Server 2025. The qualification commits changed only workflows and test scripts. All seven icon sizes matched the pinned Métis artwork.
+- [x] [minor] Verify the [illustrated manual](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.10.0/AsterSlice-0.10.0-User-Manual.pdf). Pages 7–10 cover coded CT and MR, clock warnings and both Advanced profiles. The [independent checks](../gap_audit.md#asterslice-desktop-export-verification) include pixel, geometry, identifier and time comparisons.
+- [ ] [minor] Complete [site and receiver checks](../backlog/RITK-SNAP-ANONYMIZATION-QUALIFICATION.md) separately. Windows 10 and 11 and a direct RadiAnt comparison remain open.
+- [x] [minor] The newest registry version at preview time was 0.11.0. The 0.16.0 changes shipped in 0.19.0. API checks against the prior desktop source passed 196 checks with 57 skipped for each of ritk-io and ritk-snap.
+
 ### AsterSlice 0.7.0 desktop preview and ritk-io 0.13.0 (crate unreleased)
 
-- [ ] [minor] Qualify the registry consumer and obtain separate approval before including ritk-io 0.13.0 in the automatic release list.
+- [x] [minor] Keep the 0.13.0 preview out of the registry. The coordinated 0.19.0 release includes its changes.
 - [x] [minor] Open a verified indexed acquisition while the rest import. Compare side by side in the [native session](../crates/ritk-snap/src/presentation/native_session/tests/streaming/linked.rs).
 - [x] [patch] Check rectified CT and lower-plane ties, registration preview scrolling, failed decodes and cancellation. See the [Mac checks](../gap_audit.md#linked-comparisons).
 - [x] [patch] Run [Windows viewer and I/O tests](https://github.com/ryancinsight/ritk/actions/runs/51158961369), [registration and import](https://github.com/ryancinsight/ritk/actions/runs/51157229485) and the [three-platform frame comparison](https://github.com/ryancinsight/ritk/actions/runs/51157236161) against application source `161500e7ac87`.
@@ -15,7 +90,7 @@
 - [x] [patch] Verify CT scout and MR reformat selection, projected slice positions, and Basic and Strict export scopes through the native session.
 - [x] [patch] Verify both [desktop downloads](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.6.0), embedded icons, manual and SHA-256 list at `c103ccfaacaf`. Only the application preview is published.
 - [ ] [patch] Verify the macOS system folder picker with an early switch. Windows passed in 0.7.0. Follow [the import checklist](../backlog/RITK-SNAP-NATIVE-LOAD-001.md).
-- [ ] [minor] Recheck unlocked dependency resolution and verify the exact registry consumer after coordinated publication.
+- [x] [minor] Verify the combined changes in the 0.19.0 registry consumer on a fresh resolution.
 
 ### Previous candidates
 
@@ -26,6 +101,8 @@
 - [x] [patch] ritk-filter 0.7.1 and ritk-nifti 0.6.1 — Preserve strictly increasing distance envelope starts (#1535). Decode unsigned 16-bit intensities with calibration and labels without scaling (#1536). The distance regression compares every sample against direct nearest-point distances.
 
 The board item [RITK-STABLE-QUALIFICATION](../backlog/ritk-stable-qualification.md) owns status and next steps; this record carries its historical evidence and the patch-by-patch sprint checklist. Record new exit receipts in the [gap audit](../gap_audit.md).
+
+- [x] [minor] ritk-model 0.7.0 — Keep the [seeded consumer](../crates/ritk-model/tests/seeded_state_space.rs) running alongside the [scan comparison](../crates/ritk-model/src/ssmmorph/state_space/scan_tests.rs) throughout 0.7.x.
 
 ### Historical evidence and follow-ups
 
@@ -50,6 +127,8 @@ The board item [RITK-STABLE-QUALIFICATION](../backlog/ritk-stable-qualification.
 - [x] [major] Accept the [DICOM frame migration](adr/0072-dicom-frame-migration.md).
 - [x] [major] Hold ritk-codecs 0.9.0 and ritk-dicom 0.7.0 out of automatic publication under ADR 0072.
 - [x] [major] Coordinate provider release approval for ritk-codecs 0.9.0 and ritk-dicom 0.7.0. Merging [#1505](https://github.com/ryancinsight/ritk/pull/1505) approved the cohort, and both versions reached crates.io on 2026-12-13. The clean registry consumer check stays open under 0.4.0.
+
+- [x] [major] #1627 — Verify tensor-order indices, millimetre beam coordinates, NIfTI axis mapping and registered workspace labels. See [spatial validation](../gap_audit.md#spatial-validation-major).
 
 ## Patch sprint checklist
 

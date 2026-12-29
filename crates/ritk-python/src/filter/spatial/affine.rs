@@ -2,7 +2,6 @@ use crate::errors::{RitkPyError, RitkResult};
 use crate::image::{into_py_image, Backend, PyImage};
 use coeus_core::FloatElement;
 use pyo3::prelude::*;
-use ritk_core::spatial::Point;
 use ritk_filter::ResampleImageFilter;
 use ritk_image::tensor::Tensor;
 use ritk_interpolation::LinearInterpolator;
@@ -57,7 +56,7 @@ pub fn rotate_image(
         // The native image stores tensor axes as [Z, Y, X], while physical
         // points are [X, Y, Z]. Let the image direction map the tensor
         // midpoint instead of manually reversing the axes here.
-        let centre_point = inner.continuous_index_to_physical_point(&Point::new([
+        let centre_point = inner.continuous_index_to_physical_point(&ritk_spatial::ContinuousIndex::new([
             (f64::from_count(shape[0]) - 1.0) / 2.0,
             (f64::from_count(shape[1]) - 1.0) / 2.0,
             (f64::from_count(shape[2]) - 1.0) / 2.0,
@@ -288,11 +287,18 @@ pub fn transform_geometry(
 #[cfg(test)]
 mod grid_tests {
     use super::*;
+    use ritk_core::spatial::Point;
     use ritk_spatial::{CoordinateMap, CurvilinearArray, Direction, Spacing};
     #[test]
     fn beam_grid_identity_and_subsample_shifts_sample_the_fan() {
         let map = CoordinateMap::CurvilinearArray(
-            CurvilinearArray::centred(0.0005, 0.06, 0.02, 5).expect("fan"),
+            CurvilinearArray::centred(
+                ritk_spatial::length_millimetres(0.0005),
+                ritk_spatial::length_millimetres(0.06),
+                ritk_spatial::angle_radians(0.02),
+                5,
+            )
+            .expect("fan"),
         );
         let src = crate::image::ScalarImage::from_flat_on(
             (0u8..80).map(f32::from).collect(),

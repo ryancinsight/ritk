@@ -73,7 +73,9 @@
 //! - Chan, T. F. & Vese, L. A. (2001). "Active Contours Without Edges."
 //!   *IEEE Transactions on Image Processing*, 10(2), 266–277.
 
-use super::helpers::{self, compute_curvature_into, regularised_dirac, regularised_heaviside};
+use super::helpers::{
+    self, compute_curvature_into, regularised_dirac, regularised_heaviside, Grid,
+};
 use ritk_image::tensor::{Backend, Tensor};
 use ritk_image::Image;
 use ritk_tensor_ops::extract_vec;
@@ -224,7 +226,7 @@ impl ChanVeseSegmentation {
             let (c1, c2) = compute_region_means(&img_f64, &phi, eps);
 
             // ── 2. Compute curvature κ = div(∇φ/|∇φ|) ───────────────────
-            compute_curvature_into(&phi, dims, &mut kappa);
+            compute_curvature_into(&phi, Grid::unit(dims), &mut kappa);
 
             // ── 3. Evolve φ ──────────────────────────────────────────────
             let slice_len = ny * nx;
@@ -335,16 +337,24 @@ fn local_otsu_threshold(img: &[f64]) -> f64 {
     if (x_max - x_min).abs() < f64::EPSILON {
         return x_min;
     }
-    let range = x_max - x_min;
-    let num_bins_f = (NUM_BINS - 1) as f64;
+    let Ok(grid) = ritk_statistics::BinGrid::<ritk_statistics::ClampOutOfRange>::uniform_f64(
+        x_min, x_max, NUM_BINS,
+    ) else {
+        return x_min;
+    };
     let mut counts = [0u64; NUM_BINS];
     for &v in img {
-        let bin = ((v - x_min) / range * num_bins_f).floor() as usize;
-        counts[bin.min(NUM_BINS - 1)] += 1;
+        if let Some(bin) = grid.index_f64(v) {
+            counts[bin] += 1;
+        }
+    }
+    let total_count: u64 = counts.iter().sum();
+    if total_count == 0 {
+        return x_min;
     }
     // SEG-05: inline normalization over `counts` directly, eliminating the
     // 256-element `Vec<f64>` allocation for `h`.
-    let n_f = n as f64;
+    let n_f = total_count as f64;
     let total_mu: f64 = counts
         .iter()
         .enumerate()
@@ -369,7 +379,7 @@ fn local_otsu_threshold(img: &[f64]) -> f64 {
             best_t = t;
         }
     }
-    x_min + best_t as f64 * range / num_bins_f
+    x_min + best_t as f64 * grid.width()
 }
 
 #[cfg(test)]

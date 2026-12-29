@@ -62,6 +62,18 @@ impl NativeViewerSession {
                 let sorted = self.apply_image_sort(mode).map(|()| true);
                 self.report_catalog_result(sorted, "Could not sort images")
             }
+            WindowAction::ToggleBurnedText => {
+                self.toggle_burned_text();
+                Ok(true)
+            }
+            WindowAction::ToggleMaskReview => {
+                self.toggle_mask_review();
+                Ok(true)
+            }
+            WindowAction::ApplyMaskReview | WindowAction::CloseMaskReview => {
+                self.finish_mask_review(matches!(action, WindowAction::ApplyMaskReview));
+                Ok(true)
+            }
             WindowAction::ReviewStudy => {
                 self.start_study_review();
                 Ok(true)
@@ -210,6 +222,9 @@ impl NativeViewerSession {
                 } else {
                     #[cfg(not(target_arch = "wasm32"))]
                     {
+                        if self.cancel_masking() {
+                            return Ok(true);
+                        }
                         if self.registration.take().is_some() {
                             self.active_app_mut().status_message = "Registration cancelled.".into();
                             return Ok(true);

@@ -22,7 +22,7 @@ use ritk_diffusion::csd::{estimate_fod, CsdConfig, ResponseFunction};
 use ritk_diffusion::dki::{estimate_dki, KtiConfig};
 use ritk_diffusion::dti::{estimate_dti, DtiConfig};
 use ritk_diffusion::noddi::{estimate_noddi, NoddiConfig};
-use ritk_diffusion_scheme::{DiffusionWeighting, GradientFrame};
+use ritk_diffusion_scheme::{DiffusionWeighting, GradientFrame, GradientScheme};
 
 fn b0_threshold() -> DiffusionWeighting {
     DiffusionWeighting::from_seconds_per_square_millimeter(50.0).unwrap()
@@ -187,43 +187,46 @@ fn dki_on_single_shell_is_ill_conditioned_but_may_succeed() {
 // CSD integration
 // ═══════════════════════════════════════════════════════════════════════════
 
+/// Fibres 60° apart need a high b-value and degree. At b = 1000 with degree 4 DIPY's
+/// `csdeconv` merges them into one peak along x too.
 #[test]
 fn csd_detect_crossing_fibres_in_crossing_region() {
     let phantom = Phantom::new();
-    let b1000_scheme = single_shell_scheme();
-
-    // Crossing-fibre voxel (ix=2, iy=1, iz=0).
     let vox = phantom.voxel_index(2, 1, 0);
     assert!(
         phantom.labels[vox] == Tissue::Crossing,
         "expected Crossing at (2,1,0)"
     );
-    let signals = extract_b1000_signals(phantom.voxel_signals(vox), &b1000_scheme);
+    // The b = 0 and the 60 b = 3000 volumes.
+    let multi = multi_shell_scheme();
+    let (entries, signals): (Vec<_>, Vec<_>) = multi
+        .directions()
+        .iter()
+        .zip(phantom.voxel_signals(vox))
+        .filter(|(entry, _)| entry.weighting().seconds_per_square_millimeter() != 1_000.0)
+        .map(|(entry, signal)| (*entry, *signal))
+        .unzip();
+    let scheme = GradientScheme::new(entries, GradientFrame::Lps).unwrap();
 
-    // l_max=4 → 15 coefficients < 30 DWI directions (well-conditioned).
     let response =
-        ResponseFunction::from_tensor(1_000.0, 0.0017, 0.0003, 4).expect("valid response");
-    let config = CsdConfig::new(4, b0_threshold(), leto_ops::NnlsConfig::default())
+        ResponseFunction::from_tensor(3_000.0, 0.0017, 0.0003, 8).expect("valid response");
+    let config = CsdConfig::new(8, b0_threshold(), leto_ops::NnlsConfig::default())
         .expect("valid CSD config");
-
-    let fod = estimate_fod(&b1000_scheme, &signals, &response, &config)
+    let fod = estimate_fod(&scheme, &signals, &response, &config)
         .expect("CSD must converge on crossing fibre");
-
     let peaks = fod.find_peaks(50, 100, 0.1).expect("peak extraction");
-    assert!(
-        peaks.len() >= 2,
-        "CSD must detect ≥2 peaks in crossing region, found {}",
-        peaks.len()
-    );
-
-    // Strongest peak should be near +x (±30° is captured as dominant +x).
-    let strongest = &peaks[0];
-    let dot_x = strongest.direction[0].abs();
-    assert!(
-        dot_x > 0.6,
-        "strongest peak x = {:.4}, expected near ±x",
-        strongest.direction[0]
-    );
+    assert_eq!(peaks.len(), 2, "one peak for each fibre");
+    for fibre in &phantom.fibre_dirs_gt[vox] {
+        let cosine = |peak: &ritk_diffusion::csd::FodPeak| {
+            let product = peak.direction.iter().zip(fibre).map(|(p, f)| p * f);
+            product.sum::<f64>().abs()
+        };
+        let nearest = peaks.iter().map(cosine).fold(0.0, f64::max);
+        assert!(
+            nearest > 5.0_f64.to_radians().cos(),
+            "{nearest} to {fibre:?}"
+        );
+    }
 }
 
 #[test]
@@ -275,9 +278,13 @@ fn noddi_recover_high_ndi_in_single_fibre_voxels() {
     let noddi = estimate_noddi(&multi_scheme, phantom.voxel_signals(vox), &config)
         .expect("NODDI must converge on horizontal fibre");
 
-    let ndi = noddi.ndi();
-    assert!(ndi > 0.4, "Horizontal fibre NDI = {ndi:.4}, expected > 0.4");
-    assert!(ndi <= 1.0, "NDI = {ndi:.4} must be ≤ 1.0");
+    // The best NODDI model of this tensor, from 30 starts of SciPy's bounded solver:
+    // NDI 0.4599, no free water, and κ = 23.19.
+    let (ndi, odi) = (noddi.ndi(), noddi.odi());
+    assert!((ndi - 0.4599).abs() < 1e-3, "NDI = {ndi:.4}");
+    assert_eq!(noddi.f_iso(), 0.0);
+    let expected = (1.0_f64 / 23.188).atan() * std::f64::consts::FRAC_2_PI;
+    assert!((odi - expected).abs() < 1e-3, "ODI = {odi:.4}");
 }
 
 #[test]

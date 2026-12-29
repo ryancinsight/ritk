@@ -24,7 +24,7 @@ differentially tested against `scipy` where an equivalent exists.
 
 ```toml
 [dependencies]
-ritk-statistics = "0.8.0"
+ritk-statistics = "0.11.1"
 ```
 
 Quantile estimator choices and provider ownership are documented in

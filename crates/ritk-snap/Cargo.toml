@@ -1,6 +1,6 @@
 [package]
 name = "ritk-snap"
-version = "0.10.0"
+version = "0.17.0"
 authors.workspace = true
 repository.workspace = true
 publish = false
@@ -22,6 +22,9 @@ name = "atlas_resample"
 harness = false
 
 [dependencies]
+ocrs.workspace = true
+rten.workspace = true
+rten-imageproc.workspace = true
 ritk-nifti.workspace = true
 ritk-statistics = { workspace = true }
 aequitas.workspace = true
@@ -34,7 +37,7 @@ arrayvec = { workspace = true }
 clap = { workspace = true, features = ["derive"] }
 ritk-core = { workspace = true }
 ritk-annotation = { workspace = true }
-ritk-image = { path = "../ritk-image", version = "0.9.0" }
+ritk-image = { path = "../ritk-image", version = "0.10.1" }
 ritk-spatial = { workspace = true }
 leto = { workspace = true }
 ritk-filter = { workspace = true }
@@ -56,9 +59,8 @@ walkdir = { workspace = true }
 eunomia = { workspace = true, features = ["derive"] }
 moirai = { workspace = true }
 metis-core.workspace = true
-metis-platform = { workspace = true }
+metis-platform = { workspace = true, features = ["desktop"] }
 metis-ui-lang = { workspace = true }
-metis-web = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tempfile.workspace = true
@@ -74,6 +76,7 @@ pollster = { workspace = true }
 wgpu = { workspace = true, features = ["metal"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+metis-web.workspace = true
 wasm-bindgen = { workspace = true }
 wasm-bindgen-futures = { workspace = true }
 zip = { workspace = true }
@@ -84,10 +87,12 @@ getrandom_02 = { workspace = true, features = ["js"] }
 moirai-pal = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Win32_System_Console"] }
 wgpu = { workspace = true, features = ["dx12"] }
 ritk-registration.workspace = true
 
 [dev-dependencies]
+metis-web.workspace = true
 criterion = { workspace = true }
 ritk-dicom.workspace = true
 ritk-registration.workspace = true
@@ -97,12 +102,5 @@ ritk-core = { workspace = true, features = ["test-helpers"] }
 # through the format crate rather than hand-rolling one.
 ritk-io = { workspace = true, features = ["test-util"] }
 
-[target.'cfg(windows)'.dev-dependencies]
-windows = { workspace = true }
-
 [lints]
 workspace = true
-
-[target.'cfg(target_os = "macos")'.dependencies]
-winit.workspace = true
-softbuffer.workspace = true

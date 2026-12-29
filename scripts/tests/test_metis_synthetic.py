@@ -72,3 +72,37 @@ class Verification(unittest.TestCase):
                 check_frame(wrong, rects)
         with self.assertRaises(ValueError):
             check_frame(frame, [(0, 0, 424, 424), *rects[1:]])
+
+    def test_fusion_reference_and_one_byte_mutations(self):
+        from metis_synthetic import check_comparison
+        # Hand-computed bytes in reading order. In the third panel the left
+        # pair of columns blends two different planes, the right pair has no
+        # secondary coverage. The first blended sample rounds 85.5 up to 86.
+        cells = [
+            [82, 88, 94, 100, 58, 64, 70, 76],
+            [68, 102, 136, 170, 158, 192, 226, 34],
+            [86, 106, 94, 100, 119, 139, 70, 76],
+        ]
+        for size, pane, origin in [((1280, 800), (424, 636), 96),
+                                   ((1028, 749), (340, 510), 134)]:
+            windows = size == (1028, 749)
+            frame = Image.new("RGBA", size, "black")
+            for index, values in enumerate(cells):
+                image = Image.new("L", (4, 2))
+                image.putdata(values)
+                frame.paste(image.resize(pane, Image.Resampling.NEAREST).convert("RGBA"),
+                            (index * (pane[0] + 4), origin))
+            check_comparison(frame, windows, fused=True)
+            for panel in range(3):
+                for col in range(4):
+                    with self.subTest(size=size, panel=panel, col=col):
+                        pixel = (panel * (pane[0] + 4) + (2 * col + 1) * pane[0] // 8,
+                                 origin + pane[1] // 4)
+                        wrong = frame.copy()
+                        r, g, b, a = wrong.getpixel(pixel)
+                        wrong.putpixel(pixel, (r - 1, g, b, a))
+                        with self.assertRaises(ValueError):
+                            check_comparison(wrong, windows, fused=True)
+            with self.assertRaises(ValueError):
+                check_comparison(frame.transpose(Image.Transpose.FLIP_TOP_BOTTOM),
+                                 windows, fused=True)

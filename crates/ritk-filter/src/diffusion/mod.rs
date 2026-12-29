@@ -5,8 +5,10 @@ pub mod gradient_anisotropic;
 pub mod min_max_curvature_flow;
 pub mod perona_malik;
 pub mod srad;
+mod stability;
 mod stencil;
 
+pub use stability::StableSteps;
 pub(crate) use stencil::{central_diff, clamp_at};
 
 pub use coherence::{CoherenceConfig, CoherenceEnhancingDiffusionFilter};

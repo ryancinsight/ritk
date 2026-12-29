@@ -188,7 +188,7 @@ fn repeat_paint_noop_does_not_create_history_entry() {
 /// (0, 2, 4, 6 out of 8), label 0 otherwise.
 #[test]
 fn from_label_map_preserves_voxel_data() {
-    use ritk_annotation::{LabelMap, LabelTable};
+    use ritk_annotation::{LabelImage, LabelTable};
 
     let mut table = LabelTable::new();
     table
@@ -196,7 +196,7 @@ fn from_label_map_preserves_voxel_data() {
         .expect("infallible: validated precondition");
 
     let data: Vec<u32> = (0..8u32).map(|i| if i % 2 == 0 { 1 } else { 0 }).collect();
-    let map = LabelMap::from_data([2, 2, 2], data.clone(), table)
+    let map = LabelImage::from_data([2, 2, 2], data.clone(), table)
         .expect("infallible: validated precondition");
 
     let editor = LabelEditor::from_label_map(map);
@@ -234,7 +234,7 @@ fn imported_table_preserves_metadata_and_selects_the_smallest_foreground_id() {
                 .expect("unique IDs");
         }
         assert!(table.set_visibility(9, Visibility::Hidden));
-        LabelMap::from_data([1, 1, 4], vec![0, 9, 7, 7], table).expect("valid shape")
+        LabelImage::from_data([1, 1, 4], vec![0, 9, 7, 7], table).expect("valid shape")
     });
     let editor = tracing::info_span!("act").in_scope(|| LabelEditor::from_label_map(map));
     let _assert = tracing::info_span!("assert").entered();
@@ -262,7 +262,7 @@ fn from_label_map_empty_table_uses_default_label_id() {
                     .add_label(0, "empty", RgbaBytes([5, 4, 3, 2]))
                     .expect("empty table");
             }
-            LabelMap::new([1, 1, 1], table)
+            LabelImage::new([1, 1, 1], table)
         });
         let mut editor = tracing::info_span!("act").in_scope(|| LabelEditor::from_label_map(map));
         let _assert = tracing::info_span!("assert", background).entered();
@@ -282,13 +282,13 @@ fn from_label_map_empty_table_uses_default_label_id() {
 /// The initial map counts once and cannot be undone.
 #[test]
 fn from_label_map_starts_with_one_initial_state() {
-    use ritk_annotation::{LabelMap, LabelTable};
+    use ritk_annotation::{LabelImage, LabelTable};
 
     let mut table = LabelTable::new();
     table
         .add_label(1, "X", RgbaBytes::new(0, 255, 0, 180))
         .expect("infallible: validated precondition");
-    let map = LabelMap::new([3, 3, 3], table);
+    let map = LabelImage::new([3, 3, 3], table);
     let editor = LabelEditor::from_label_map(map);
 
     assert_eq!(
@@ -331,8 +331,8 @@ fn sparse_history_keeps_one_volume_for_a_thousand_independent_dabs() {
 fn sparse_history_restores_selection_visibility_and_branches() {
     let _trace = crate::tests::trace();
     let mut editor = tracing::info_span!("arrange").in_scope(|| {
-        let map =
-            LabelMap::from_data([1, 1, 3], vec![7, 2, 0], LabelTable::new()).expect("three labels");
+        let map = LabelImage::from_data([1, 1, 3], vec![7, 2, 0], LabelTable::new())
+            .expect("three labels");
         LabelEditor::from_label_map(map)
     });
     let act = tracing::info_span!("act").entered();

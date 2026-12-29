@@ -15,13 +15,18 @@ impl Action {
     pub(super) fn apply(self, app: &mut SnapApp) -> bool {
         let result = match self {
             Self::Clear => {
-                app.overlays = crate::app::overlays::Overlays::default();
+                app.overlays.clear_imports();
                 Ok(Some("PET and tract overlays cleared.".to_owned()))
             }
-            Self::Tracts => {
-                dialog::pick_file().and_then(|p| p.map(|path| app.attach_tracts(&path)).transpose())
-            }
-            Self::Pet => dialog::pick_folder()
+            Self::Tracts => app
+                .overlays
+                .require_source()
+                .and_then(|()| dialog::pick_file())
+                .and_then(|p| p.map(|path| app.attach_tracts(&path)).transpose()),
+            Self::Pet => app
+                .overlays
+                .require_source()
+                .and_then(|()| dialog::pick_folder())
                 .and_then(|p| p.map(|path| app.attach_pet(&path, 0.5)).transpose()),
             Self::ExportPet => dialog::pick_folder()
                 .and_then(|p| p.map(|dir| app.overlays.export_pet(&dir)).transpose()),

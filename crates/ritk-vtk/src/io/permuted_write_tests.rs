@@ -59,7 +59,8 @@ fn world_map(image: &Image<f32, SequentialBackend, 3>) -> Vec<([u64; 3], u32)> {
                 let index = [z, y, x].map(|i| {
                     f64::from(u32::try_from(i).expect("invariant: fixture index fits u32"))
                 });
-                let point = image.continuous_index_to_physical_point(&Point::new(index));
+                let point = image
+                    .continuous_index_to_physical_point(&ritk_spatial::ContinuousIndex::new(index));
                 map.push((point.to_array().map(f64::to_bits), values[flat].to_bits()));
                 flat += 1;
             }

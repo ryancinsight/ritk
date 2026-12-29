@@ -80,7 +80,7 @@ fn voxel_to_phys_identity_direction() {
 
 // ── label_map_to_rt_struct ───────────────────────────────────────────
 
-fn make_small_label_map() -> ritk_annotation::LabelMap {
+fn make_small_label_map() -> ritk_annotation::LabelImage {
     let mut table = ritk_annotation::LabelTable::new();
     table
         .add_label(1, "Tumor", ritk_annotation::RgbaBytes::new(255, 0, 0, 255))
@@ -88,7 +88,7 @@ fn make_small_label_map() -> ritk_annotation::LabelMap {
     table
         .add_label(2, "Organ", ritk_annotation::RgbaBytes::new(0, 255, 0, 255))
         .unwrap();
-    let mut lm = ritk_annotation::LabelMap::new([2, 4, 4], table);
+    let mut lm = ritk_annotation::LabelImage::new([2, 4, 4], table);
     // Label 1: voxels [z=0, y=1..2, x=1..2]
     for y in 1..3 {
         for x in 1..3 {
@@ -125,7 +125,7 @@ fn label_map_to_rt_struct_single_label() {
 #[test]
 fn label_map_to_rt_struct_zero_dim_returns_err() {
     let table = ritk_annotation::LabelTable::new();
-    let lm = ritk_annotation::LabelMap::new([0, 4, 4], table);
+    let lm = ritk_annotation::LabelImage::new([0, 4, 4], table);
     let result = label_map_to_rt_struct(
         &lm,
         [0.0; 3],
@@ -138,7 +138,7 @@ fn label_map_to_rt_struct_zero_dim_returns_err() {
 #[test]
 fn label_map_to_rt_struct_no_foreground_returns_err() {
     let table = ritk_annotation::LabelTable::new();
-    let lm = ritk_annotation::LabelMap::new([2, 4, 4], table);
+    let lm = ritk_annotation::LabelImage::new([2, 4, 4], table);
     let result = label_map_to_rt_struct(
         &lm,
         [0.0; 3],
@@ -188,7 +188,7 @@ fn label_map_to_rt_struct_contour_physical_positions() {
             ritk_annotation::RgbaBytes::new(255, 255, 255, 255),
         )
         .unwrap();
-    let mut lm = ritk_annotation::LabelMap::new([1, 3, 3], table);
+    let mut lm = ritk_annotation::LabelImage::new([1, 3, 3], table);
     // Single voxel at row=1, col=1 on slice 0
     lm.set_label_at([0, 1, 1], 1);
 
@@ -205,7 +205,7 @@ fn label_map_to_rt_struct_contour_physical_positions() {
 
 #[test]
 fn label_map_to_rt_struct_names_an_unlisted_label() {
-    let mut lm = ritk_annotation::LabelMap::new([1, 4, 4], ritk_annotation::LabelTable::new());
+    let mut lm = ritk_annotation::LabelImage::new([1, 4, 4], ritk_annotation::LabelTable::new());
     for y in 1..3 {
         for x in 1..3 {
             lm.set_label_at([0, y, x], 5);

@@ -16,6 +16,7 @@ use coeus_nn::module::Module;
 use coeus_nn::{Conv3d, GlobalAvgPool3d, InstanceNorm3d, Linear};
 use coeus_ops::{BackendOps, CpuBackend};
 use coeus_tensor::Tensor;
+use tyche_core::{Counter, Seed, SplitMix64, UserDomain};
 
 /// Number of predicted affine parameters (a flattened `3×4` matrix).
 const AFFINE_PARAMS: usize = 12;
@@ -31,11 +32,10 @@ const DILATION: usize = 1;
 const IN_CHANNELS: usize = 2;
 /// InstanceNorm numerical-stability constant.
 const NORM_EPS: f64 = 1e-5;
-/// Base seed for deterministic Kaiming initialization; the odd increment
-/// (golden-ratio constant) decorrelates successive layers' weight draws.
+/// Base seed for deterministic Kaiming initialization.
 const INIT_SEED: u64 = 0x1234_5678;
-/// Golden-ratio odd increment for per-layer seed advancement.
-const SEED_STEP: u64 = 0x9E37_79B9_7F4A_7C15;
+/// Stable Tyche stream domain separating affine layer seed derivation.
+type AffineInitDomain = UserDomain<{ u64::from_le_bytes(*b"rtkaffn1") }>;
 
 /// Row-major flattened identity of the `3×4` affine matrix `[I₃ | 0]`.
 ///
@@ -88,13 +88,15 @@ impl AffineNetworkConfig {
             "AffineNetworkConfig requires exactly five stage channel counts"
         );
         let c = &self.channels;
-        let mut seed = INIT_SEED;
+        let base_seed = Seed::new(INIT_SEED);
+        let mut layer_index = 0_u64;
         let mut make_conv = |in_ch: usize, out_ch: usize| {
             let mut layer =
                 Conv3d::<T, B>::with_params(in_ch, out_ch, KERNEL, STRIDE, PADDING, DILATION, true)
                     .expect("invariant: affine conv dims are positive");
             let fan_in = in_ch * KERNEL * KERNEL * KERNEL;
-            seed = seed.wrapping_add(SEED_STEP);
+            let seed = Counter::<AffineInitDomain, SplitMix64>::word(base_seed, layer_index, 0);
+            layer_index += 1;
             coeus_nn::init::kaiming_uniform_with_seed(&mut layer.weight, fan_in, seed)
                 .expect("invariant: affine conv fan is positive");
             layer
@@ -107,8 +109,8 @@ impl AffineNetworkConfig {
 
         // Built and then re-initialized until coeus ADR 0067 -- `Linear::new`
         // left every weight at 1.0, which made the affine head degenerate.
-        seed = seed.wrapping_add(SEED_STEP);
-        let fc = Linear::with_seed(c[4], AFFINE_PARAMS, true, seed)
+        let fc_seed = Counter::<AffineInitDomain, SplitMix64>::word(base_seed, layer_index, 0);
+        let fc = Linear::with_seed(c[4], AFFINE_PARAMS, true, fc_seed)
             .expect("invariant: affine head fan is positive");
 
         AffineNetwork {

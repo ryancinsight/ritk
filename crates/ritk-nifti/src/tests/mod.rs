@@ -257,7 +257,7 @@ fn test_oblique_nifti_round_trip_preserves_affine_and_voxels() -> Result<()> {
     assert_eq!(sample(1, 2, 3), 23.0, "logical voxel [1,2,3] must survive");
 
     // Affine transform check using native Image methods
-    let index = Point::new([1.0, 2.0, 3.0]);
+    let index = ritk_spatial::ContinuousIndex::<3, ritk_spatial::TensorOrder>::new([1.0, 2.0, 3.0]);
     let physical = loaded.continuous_index_to_physical_point(&index);
     let expected = image.continuous_index_to_physical_point(&index);
     assert!(

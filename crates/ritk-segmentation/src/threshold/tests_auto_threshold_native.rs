@@ -72,6 +72,19 @@ fn assert_algorithm_suite<A: AutoThreshold>(algorithm: &A) {
         .collect();
     let _ = assert_native_case(algorithm, bimodal, [4, 4, 4]);
 
+    // Two humps. The threshold follows the unit of intensity, down to images in
+    // SI units and up to large counts. Powers of two scale without rounding.
+    let humps: Vec<f32> = (0..400)
+        .map(|index| (index * index % 37 + if index % 3 == 0 { 90 } else { 20 }) as f32)
+        .collect();
+    let threshold = threshold_from_slice(algorithm, &humps);
+    for scale in [2.0_f32.powi(-60), 2.0_f32.powi(40)] {
+        let scaled: Vec<f32> = humps.iter().map(|value| value * scale).collect();
+        let scaled = threshold_from_slice(algorithm, &scaled);
+        let name = std::any::type_name::<A>();
+        assert_eq!(scaled, threshold * scale, "{name} at scale {scale:e}");
+    }
+
     let (constant_threshold, constant_mask) =
         assert_native_case(algorithm, vec![5.0; 8], [2, 2, 2]);
     assert_eq!(constant_threshold, 5.0);

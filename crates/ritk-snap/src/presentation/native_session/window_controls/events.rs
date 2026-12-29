@@ -27,6 +27,9 @@ impl WindowChrome {
         displayed_series: &[Option<usize>],
         active_panel: usize,
     ) -> Result<WindowChromeEvent> {
+        if let Some(preview) = &mut self.preview {
+            return Ok(preview.handle(event, width, height));
+        }
         if matches!(event, PresentationEvent::PointerCaptureLost) {
             self.cancel_pointer_capture();
             if app.cobb_location().is_some() {
@@ -46,6 +49,7 @@ impl WindowChrome {
         }
         if let Some(result) = self.edit_subject(
             event,
+            (width, height),
             workspace_layout,
             active_panel,
             displayed_series,
@@ -487,10 +491,7 @@ impl WindowChrome {
 }
 
 fn adjacent_series(browser: &SeriesBrowser, active: usize, direction: i32) -> Option<usize> {
-    let next = if direction < 0 {
-        active.checked_sub(1)?
-    } else {
-        active.checked_add(1)?
-    };
+    let step = if direction < 0 { -1 } else { 1 };
+    let next = active.checked_add_signed(step)?;
     browser.choice(next).map(|_| next)
 }

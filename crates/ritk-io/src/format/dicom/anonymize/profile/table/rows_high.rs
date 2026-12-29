@@ -7,6 +7,7 @@
 
 /// The rows of this tag range.
 pub(super) const ROWS: &[super::TableRow] = table_rows! {
+    (0x0040, 0x0007, X, LO, "Scheduled Procedure Step Description"),
     (0x0040, 0x0009, X, SH, "Scheduled Procedure Step ID"),
     (0x0040, 0x0012, X, LO, "Pre-Medication"),
     (0x0040, 0x0310, X, ST, "Comments on Radiation Dose"),

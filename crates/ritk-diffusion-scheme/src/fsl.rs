@@ -1,6 +1,6 @@
 //! FSL `.bval` and `.bvec` companion metadata.
 
-use ritk_spatial::Vector;
+use ritk_spatial::{Direction, Vector};
 
 use crate::{
     DiffusionWeighting, GradientDirection, GradientFrame, GradientScheme, GradientSchemeError,
@@ -22,6 +22,49 @@ use crate::{
 /// materially non-unit, which a caller writing or validating a sidecar needs to
 /// know rather than discover.
 pub const FSL_UNIT_ROUNDING_TOLERANCE: f64 = 1.0e-5;
+
+/// How the x axis of a `.bvec` file relates to the first voxel axis of its image.
+///
+/// FSL states b-vectors along the axes of a *radiological* image. Where the affine
+/// of a NIfTI image has a positive determinant, FSL's x axis runs opposite to the
+/// first voxel axis. Leaving that out mirrors every fibre direction along x, while
+/// anisotropy and diffusivities stay right.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FslAxes {
+    /// Components are along the voxel axes: an image whose affine has a negative
+    /// determinant, or a file that does not follow FSL's convention.
+    Voxel,
+    /// The x component is along the reversed first voxel axis.
+    ReversedX,
+}
+
+impl FslAxes {
+    /// FSL's convention for an image with this direction.
+    ///
+    /// The columns of a RITK direction belong to the depth, row and column axes,
+    /// the reverse of NIfTI's order, so its determinant has the opposite sign of
+    /// the affine's. The change between RAS and LPS keeps the sign.
+    #[must_use]
+    pub fn of_image(direction: &Direction<3>) -> Self {
+        if direction.determinant() < 0.0 {
+            Self::ReversedX
+        } else {
+            Self::Voxel
+        }
+    }
+
+    /// Convert between file and voxel components. The same change goes both ways.
+    fn convert(self, vector: Vector<3>) -> Vector<3> {
+        match self {
+            Self::Voxel => vector,
+            Self::ReversedX => {
+                let [x, y, z] = vector.to_array();
+                // Not `-0`, which a writer would print.
+                Vector::new([0.0 - x, y, z])
+            }
+        }
+    }
+}
 
 /// Parse whitespace-separated FSL b-values in s/mm².
 ///
@@ -105,7 +148,9 @@ pub fn parse_fsl_bvec(contents: &str) -> Result<Vec<Vector<3>>, GradientSchemeEr
 
 /// Parse paired FSL b-value and b-vector contents.
 ///
-/// The returned directions use [`GradientFrame::ImageAxis`].
+/// The returned directions use [`GradientFrame::ImageAxis`], which means voxel axes.
+/// `axes` says how the file relates to them: [`FslAxes::of_image`] for a file that
+/// follows FSL's convention.
 ///
 /// FSL sidecars commonly store five or six decimal places, which leaves a
 /// written direction fractionally off unit length. A weighted direction whose norm
@@ -119,10 +164,11 @@ pub fn parse_fsl_bvec(contents: &str) -> Result<Vec<Vector<3>>, GradientSchemeEr
 pub fn read_fsl_scheme(
     bval_contents: &str,
     bvec_contents: &str,
+    axes: FslAxes,
 ) -> Result<GradientScheme, GradientSchemeError> {
     let weightings = parse_fsl_bval(bval_contents)?;
     let directions = parse_fsl_bvec(bvec_contents)?;
-    from_fsl_parts(weightings, directions)
+    from_fsl_parts(weightings, directions, axes)
 }
 
 /// Construct an image-axis scheme from typed FSL-style weightings and vectors.
@@ -133,6 +179,7 @@ pub fn read_fsl_scheme(
 pub fn from_fsl_parts(
     weightings: Vec<DiffusionWeighting>,
     directions: Vec<Vector<3>>,
+    axes: FslAxes,
 ) -> Result<GradientScheme, GradientSchemeError> {
     if weightings.len() != directions.len() {
         return Err(GradientSchemeError::LengthMismatch {
@@ -145,6 +192,7 @@ pub fn from_fsl_parts(
         .zip(directions)
         .enumerate()
         .map(|(index, (weighting, direction))| {
+            let direction = axes.convert(direction);
             let norm = direction.norm();
             let direction = if !weighting.is_unweighted()
                 && norm > 0.0
@@ -163,8 +211,10 @@ pub fn from_fsl_parts(
 /// Serialise a gradient scheme to FSL `.bval` / `.bvec` companion strings.
 ///
 /// Returns `(bval, bvec)` where bval is a single line of space-separated
-/// s/mm² values and bvec is a three-line table of direction components.
-pub fn write_fsl_scheme(scheme: &GradientScheme) -> (String, String) {
+/// s/mm² values and bvec is a three-line table of direction components, stated as
+/// `axes` says. The scheme must be in [`GradientFrame::ImageAxis`]; this does not
+/// convert patient coordinates (#1196).
+pub fn write_fsl_scheme(scheme: &GradientScheme, axes: FslAxes) -> (String, String) {
     let mut bval_parts = Vec::with_capacity(scheme.len());
     let mut bvec_x = Vec::with_capacity(scheme.len());
     let mut bvec_y = Vec::with_capacity(scheme.len());
@@ -173,7 +223,7 @@ pub fn write_fsl_scheme(scheme: &GradientScheme) -> (String, String) {
     for entry in scheme.directions() {
         let b = entry.weighting().seconds_per_square_millimeter();
         bval_parts.push(format!("{b}"));
-        let [x, y, z] = entry.direction().to_array();
+        let [x, y, z] = axes.convert(entry.direction()).to_array();
         bvec_x.push(format!("{x}"));
         bvec_y.push(format!("{y}"));
         bvec_z.push(format!("{z}"));

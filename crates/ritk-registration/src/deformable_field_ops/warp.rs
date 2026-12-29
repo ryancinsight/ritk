@@ -166,7 +166,9 @@ pub(crate) fn compute_mse_inplace(fixed: &[f32], warped: &[f32]) -> f64 {
     const MSE_INPLACE_CHUNK: usize = 4096;
     let chunk = MSE_INPLACE_CHUNK;
     let n_chunks = n.div_ceil(chunk);
-    let sum = moirai::reduce_index_with::<moirai::Adaptive, _, _, _>(
+    // Chunk count is often < moirai::Adaptive's 1024 threshold (#1473) even for
+    // 128³ volumes (512 chunks of 4096 voxels), so fan out whenever >= 2 chunks.
+    let sum = moirai::reduce_index_with::<moirai::AdaptiveWithThreshold<2>, _, _, _>(
         n_chunks,
         0.0_f64,
         |ci| {
@@ -207,7 +209,9 @@ pub(crate) fn compute_mse_streaming(
     // order is preserved, so results match the sequential implementation up
     // to the associativity of the cross-slice combine (f64 accumulator).
     let slice_len = ny * nx;
-    let sum = moirai::reduce_index_with::<moirai::Adaptive, _, _, _>(
+    // Z-slice count is almost always < moirai::Adaptive's 1024 threshold (#1473),
+    // so fan out whenever there are at least 2 slices.
+    let sum = moirai::reduce_index_with::<moirai::AdaptiveWithThreshold<2>, _, _, _>(
         nz,
         0.0_f64,
         |iz| {

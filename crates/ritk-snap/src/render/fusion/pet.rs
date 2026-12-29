@@ -4,7 +4,6 @@ use super::{
     validate_selection, validate_volume, voxel_for_slice, DisplayValueTransform, FusionError,
     GrayscalePresentation, LoadedVolume, NamedColorMap, WindowLevel,
 };
-use iris::color::{ColorMap, Normalized};
 
 mod depth;
 
@@ -77,11 +76,7 @@ pub fn overlay_pet_slice(
     if alpha == 0. {
         return Ok(());
     }
-    let colors: [[u8; 4]; 256] = std::array::from_fn(|i| {
-        NamedColorMap::Hot
-            .sample(Normalized::from_u8(i as u8))
-            .to_rgba8()
-    });
+    let colors = crate::render::palette(NamedColorMap::Hot);
     let transform = DisplayValueTransform::for_volume(pet);
     // Classic activity calibration is linear. Scale the interpolated value
     // once. Enhanced PET can carry distinct calibration per source frame.

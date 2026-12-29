@@ -1,8 +1,18 @@
 # RITK execution backlog
 
-[minor] AsterSlice 0.10.0 and ritk-io 0.16.0 — [coded CT and MRI study export](backlog/RITK-SNAP-ANONYMIZATION-QUALIFICATION.md) includes an explicit report of missing or previously changed study dates and times. Qualify Windows and Safari and verify nonclinical CT and MRI imports separately on the receiving workstation. Keep [#1335](https://github.com/ryancinsight/ritk/issues/1335), [#1336](https://github.com/ryancinsight/ritk/issues/1336), [#1337](https://github.com/ryancinsight/ritk/issues/1337) and [#1339](https://github.com/ryancinsight/ritk/issues/1339) open for the remaining qualification work.
+[minor] AsterSlice 0.17.0 uses [shared desktop ownership](https://github.com/ryancinsight/ritk/issues/1813), [native picker cancellation](https://github.com/ryancinsight/ritk/issues/1814) and [a third fusion pane](https://github.com/ryancinsight/ritk/issues/1815). The [installed executable matrix](docs/ritk-stable-qualification.md#asterslice-0170-desktop-consumer) passes with platform 0.7.1. Track [remaining viewer features](https://github.com/ryancinsight/ritk/issues/1383) and [interactive fusion and SUV controls](https://github.com/ryancinsight/ritk/issues/1293) separately.
 
-[minor] AsterSlice 0.7.0 — Qualify the [desktop import workflow](backlog/RITK-SNAP-NATIVE-LOAD-001.md) on Windows 10 and 11. Hold ritk-io 0.13.0 outside automatic publication until its registry graph and release are approved.
+[minor] AsterSlice 0.16.0 — The study command creates [decoded review copies](crates/ritk-io/src/format/dicom/anonymize/coded_study/design.md#local-review-after-compression) automatically. All [503 images](docs/ritk-stable-qualification.md#asterslice-0160-desktop-preview) match the independently decoded JPEG 2000 sources in both modes. Verify Windows 10 and 11 and test approved lossless copies on the receiving workstation.
+
+[patch] [AsterSlice 0.13.1](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.13.1) uses RITK I/O 0.19.0. The [public downloads and full-volume checks](docs/ritk-stable-qualification.md#asterslice-0131-desktop-preview) passed. Repeat the desktop tests on Windows 10 and 11. Verify CT delivery and MRI planning separately on the receiving workstation.
+
+[patch] AsterSlice 0.12.1 and ritk-io 0.18.0 — Repeat the [desktop checks](backlog/RITK-SNAP-ANONYMIZATION-QUALIFICATION.md) on Windows 10 and 11 and verify image count, geometry and pixel values on the receiving system. [Local OCR and frame review](docs/manual/dicom-workflow.md#mask-burned-in-text) obscured all scored fields in [24 returned MIDI-B blocks](docs/manual/development.md#midi-b-results). Changed pixels fell 24.8% across [13 radiographs](docs/manual/dicom-workflow.md#datasets-and-validation), with overlap remaining in all 13. Before distribution, have a qualified reader check tissue, initials, isolated names, the CT index and faint, mixed-intensity or clipped lettering on independent scanner layouts.
+
+[patch] AsterSlice 0.10.1 — [Windows launch and console checks](https://github.com/ryancinsight/ritk/actions/runs/51222451554) passed on Windows Server 2025. Repeat the [portable desktop checks](https://github.com/ryancinsight/ritk/actions/runs/51235028277) on Windows 10 and 11. Keep signing in separate review.
+
+[minor] AsterSlice 0.13.0 and ritk-io 0.19.0 — [coded CT and MRI study export](backlog/RITK-SNAP-ANONYMIZATION-QUALIFICATION.md) converts nine lossless inputs and reports conversions separately from missing or previously changed study dates and times. The [desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.13.0) passed [Windows Server 2025 verification](https://github.com/ryancinsight/ritk/actions/runs/51342924330). Verify Windows 10 and 11, Safari and separate nonclinical CT and MRI imports on the receiving workstation. Keep [#1335](https://github.com/ryancinsight/ritk/issues/1335), [#1336](https://github.com/ryancinsight/ritk/issues/1336), [#1337](https://github.com/ryancinsight/ritk/issues/1337) and [#1339](https://github.com/ryancinsight/ritk/issues/1339) open for the remaining qualification work.
+
+[minor] AsterSlice 0.7.0 — Qualify the [desktop import workflow](backlog/RITK-SNAP-NATIVE-LOAD-001.md) on Windows 10 and 11.
 
 [minor] AsterSlice 0.5.0 — Verify standalone previews (#1544) and slice navigation (#1546) on each desktop. Require case-specific registration, contour and pixel privacy review. The local macOS run covers 1,224 viewer tests. Eight external-fixture tests remain unrun.
 
@@ -12,16 +22,17 @@
 
 Target: AsterSlice and RITK 1.0.0. The [sprint plan](docs/ritk-v1-sprint-plan.md) assigns repository and crate versions, dependencies and acceptance criteria. The [stable qualification record](docs/ritk-stable-qualification.md) tracks the release gates. [Executed verification](gap_audit.md#10-candidate-verification) records completed checks.
 
-[major] Hold ritk-codecs 0.9.0 and ritk-dicom 0.7.0 out of automatic publication after [#1444](https://github.com/ryancinsight/ritk/pull/1444). Verify the registry graph and obtain coordinated approval before the RITK I/O consumer release ([ADR 0072](docs/adr/0072-dicom-frame-migration.md)). Keep ritk-filter 0.7.1 and ritk-nifti 0.6.1 outside automatic publication pending registry qualification.
-
-[patch] ritk-png 0.6.1 — Keep the RGB depth correction (#1219) outside automatic publication until the package owner approves release.
+[major] [PR #1752](https://github.com/ryancinsight/ritk/pull/1752) shipped [28 aligned versions](CHANGELOG.md#ritk-libraries-for-ritk-io-0190). All [registry checks](docs/ritk-stable-qualification.md#asterslice-0130-desktop-preview-and-ritk-io-0190) passed, including the RGB and grayscale precision test for ritk-png 0.7.0 (#1219).
 
 ## Active release sequence
+
+[major] The external geometry consumer shares Spatial and Image 0.10.0 with Segmentation 0.9.0. Batch index order and remaining raw length APIs stay open in #1173 and #1174.
 
 Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately checked sprint exits, from its .0 opening gate through its .9 acceptance gate. Use .10+ for remaining required work before opening the next minor. [Patch-by-patch checklist](docs/ritk-stable-qualification.md#patch-sprint-checklist)
 
 ### Priority work
 
+- [minor] ritk-model 0.7.0 — Maintain the seeded S6 API for one migration release. Verify downstream checkpoints before its planned removal in 0.8 (#1485).
 - [x] [patch] RITK Filter 0.7.1. Correct [nearest-site selection](gap_audit.md#physical-distance-transform-patch) at ties in physical space ([#1535](https://github.com/ryancinsight/ritk/issues/1535)).
 - [major] RITK I/O 0.10.0. [Study repair](gap_audit.md#native-dataset-recovery-minor) recovers three native encodings and protects correction history. [Ordinary import](https://github.com/ryancinsight/ritk/pull/1443) follows the accepted [source framing decision](docs/adr/0073-dicom-input-framing.md). Verify strict parsing, five Windows cases, [export provenance](gap_audit.md#import-source-framing-patch) and installed viewers for [#1432](https://github.com/ryancinsight/ritk/issues/1432).
 - [patch] Extend four-cycle MRI replay to Firefox. A failed replacement must retain the last accepted frame.

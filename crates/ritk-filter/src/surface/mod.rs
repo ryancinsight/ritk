@@ -14,11 +14,11 @@
 //! let mesh: Mesh = MarchingCubesFilter::new()
 //!     .with_isovalue(0.5)
 //!     .with_spacing([1.0, 1.0, 1.0])
-//!     .extract(&label_data, [nz, ny, nx]);
+//!     .extract(&label_data, [nz, ny, nx])?;
 //! ```
 
 pub mod marching_cubes;
 pub mod mesh;
 
-pub use marching_cubes::MarchingCubesFilter;
+pub use marching_cubes::{MarchingCubesFilter, SurfaceExtractionError};
 pub use mesh::{Mesh, MeshBuilder};

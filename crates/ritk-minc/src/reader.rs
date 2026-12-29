@@ -27,10 +27,7 @@
 //! `Hdf5File::read_dataset_raw`, which runs the dataset's filter pipeline
 //! (deflate, shuffle, Fletcher-32), and is then decoded through the same
 //! window loop. The small `image-min` / `image-max` datasets are read whole
-//! through `read_dataset_raw` in either layout. consus-hdf5 0.5.0 still
-//! rejects a chunked dataset whose extents are not chunk multiples, because
-//! it expects libhdf5's full-size edge chunks at the trimmed size; that fix
-//! belongs in consus.
+//! through `read_dataset_raw` in either layout, including full-size partial edge chunks.
 //!
 //! Integer scaling follows the MINC pixel-conversion specification:
 //! <https://www.bic.mni.mcgill.ca/software/minc/prog_guide/node19.html>.

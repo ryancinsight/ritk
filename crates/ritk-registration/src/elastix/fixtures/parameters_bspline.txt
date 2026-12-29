@@ -1,0 +1,41 @@
+// B-spline registration parameter file, model-zoo style (two
+// resolutions). Fixture for the elastix parameter-map surface
+// (ritk #1859): every parameter in this file must be accounted for by
+// the fidelity report.
+(FixedInternalImagePixelType "float")
+(MovingInternalImagePixelType "float")
+(FixedImageDimension 3)
+(MovingImageDimension 3)
+(UseDirectionCosines "true")
+
+(Registration "MultiResolutionRegistration")
+(Interpolator "BSplineInterpolator")
+(ResampleInterpolator "FinalBSplineInterpolator")
+(Resampler "DefaultResampler")
+(FixedImagePyramid "FixedSmoothingImagePyramid")
+(MovingImagePyramid "MovingSmoothingImagePyramid")
+(Optimizer "AdaptiveStochasticGradientDescent")
+(Transform "BSplineTransform")
+(Metric "AdvancedMattesMutualInformation" "TransformBendingEnergyPenalty")
+
+(FinalBSplineInterpolationOrder 3)
+(HowToCombineTransforms "Compose")
+
+(NumberOfResolutions 2)
+(MaximumNumberOfIterations 500)
+(ImagePyramidSchedule 2 2 2 1 1 1)
+(FinalGridSpacingInPhysicalUnits 10.0)
+(GridSpacingSchedule 2.0 1.0)
+
+(ErodeMask "false")
+(NumberOfHistogramBins 32)
+(NumberOfSpatialSamples 2048)
+(NewSamplesEveryIteration "true")
+(ImageSampler "RandomCoordinate")
+(AutomaticParameterEstimation "true")
+(SP_a 40.0)
+
+(WriteResultImage "true")
+(ResultImageFormat "mhd")
+(CompressResultImage "false")
+(DefaultPixelValue 0)

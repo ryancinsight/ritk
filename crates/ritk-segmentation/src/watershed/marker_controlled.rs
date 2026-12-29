@@ -50,6 +50,8 @@ use ritk_image::Image;
 use ritk_tensor_ops::extract_vec_infallible;
 use std::collections::{BTreeMap, VecDeque};
 
+use crate::label_value::{is_label, MAX_EXACT_LABEL};
+
 // ── Public API ─────────────────────────────────────────────────────────────────
 
 /// Marker-controlled watershed segmentation.
@@ -206,8 +208,6 @@ impl Default for MarkerControlledWatershed {
 
 // ── Core implementation ────────────────────────────────────────────────────────
 
-const MAX_EXACT_LABEL: f32 = (1u32 << f32::MANTISSA_DIGITS) as f32;
-
 fn validate_inputs(
     gradient: &[f32],
     markers: &[f32],
@@ -242,9 +242,12 @@ fn validate_inputs(
     {
         anyhow::bail!("marker watershed gradient at flat index {index} must be finite and nonnegative, got {value}");
     }
-    if let Some((index, value)) = markers.iter().copied().enumerate().find(|(_, value)| {
-        !value.is_finite() || *value < 0.0 || value.fract() != 0.0 || *value > MAX_EXACT_LABEL
-    }) {
+    if let Some((index, value)) = markers
+        .iter()
+        .copied()
+        .enumerate()
+        .find(|&(_, value)| !is_label(value))
+    {
         anyhow::bail!("marker watershed label at flat index {index} must be a finite nonnegative integer no greater than {MAX_EXACT_LABEL}, got {value}");
     }
     Ok(())

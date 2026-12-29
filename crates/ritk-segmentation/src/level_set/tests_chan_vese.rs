@@ -11,7 +11,7 @@ type B = SequentialBackend;
 /// Delegation wrapper so tests call `compute_curvature` while production code uses
 /// `compute_curvature_into` directly.
 fn compute_curvature(phi: &[f64], dims: [usize; 3], kappa: &mut [f64]) {
-    compute_curvature_into(phi, dims, kappa);
+    compute_curvature_into(phi, Grid::unit(dims), kappa);
 }
 
 fn make_image_with_metadata(

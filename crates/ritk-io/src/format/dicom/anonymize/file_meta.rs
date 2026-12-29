@@ -19,6 +19,7 @@ use crate::format::dicom::identity::uid_is_valid;
 use ritk_dicom::dataset::{Dataset, DicomFile, DicomTag, FileMeta};
 
 const SOP_INSTANCE_UID: DicomTag = DicomTag::new(0x0008, 0x0018);
+const SOP_CLASS_UID: DicomTag = DicomTag::new(0x0008, 0x0016);
 
 fn unpadded(uid: &str) -> &str {
     uid.trim_end_matches(['\0', ' '])
@@ -86,6 +87,21 @@ pub(super) fn media_storage_uid_issue(object: &DicomFile) -> Option<VerifyIssue>
     (found != expected).then(|| VerifyIssue::UidMismatch {
         tag: "MediaStorageSOPInstanceUID".to_owned(),
         expected,
+        found: found.to_owned(),
+    })
+}
+
+/// The issue raised when Media Storage SOP Class UID (0002,0002) differs
+/// from a non-empty SOP Class UID (0008,0016) in the data set (PS3.10
+/// Table 7.1-1). Nothing is reported for an absent or empty data set value.
+pub(super) fn media_storage_class_issue(object: &DicomFile) -> Option<VerifyIssue> {
+    let element = object.element(SOP_CLASS_UID).ok()?;
+    let text = element.to_str().ok()?;
+    let expected = unpadded(&text);
+    let found = object.meta().media_storage_sop_class_uid();
+    (!expected.is_empty() && found != expected).then(|| VerifyIssue::UidMismatch {
+        tag: "MediaStorageSOPClassUID".to_owned(),
+        expected: expected.to_owned(),
         found: found.to_owned(),
     })
 }

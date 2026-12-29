@@ -98,8 +98,14 @@ fn physical_residual(
             for x in 2..nx - 2 {
                 let i = (z * ny + y) * nx + x;
                 let vv = [v[0][i] as f64, v[1][i] as f64, v[2][i] as f64];
-                let p = geom.point([z as f64, y as f64, x as f64]);
-                let c = geom.index([p[0] + vv[0], p[1] + vv[1], p[2] + vv[2]]);
+                let p = geom.point(ritk_spatial::ContinuousIndex::new([
+                    z as f64, y as f64, x as f64,
+                ]));
+                let c = geom.index(&ritk_spatial::Point::new([
+                    p[0] + vv[0],
+                    p[1] + vv[1],
+                    p[2] + vv[2],
+                ]));
                 let r: f64 = (0..3)
                     .map(|d| {
                         let s = vv[d] + super::interp_component(&ud[d], dims, c[0], c[1], c[2]);

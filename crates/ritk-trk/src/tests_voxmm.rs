@@ -55,7 +55,7 @@ fn reads_nibabel_voxmm_points_at_their_ras_position() {
 fn writes_ras_points_as_nibabel_voxmm() {
     let points = NIBABEL_RAS
         .iter()
-        .map(|p| leto::geometry::Point3::new(p[0], p[1], p[2]))
+        .map(|p| gaia::domain::core::scalar::Point3r::new(p[0], p[1], p[2]))
         .collect();
     let tractogram = TrkTractogram {
         header: nibabel_2mm_header(),

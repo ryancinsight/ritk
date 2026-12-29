@@ -2,7 +2,9 @@ use anyhow::{ensure, Result};
 use eunomia::FloatElement;
 use ritk_registration::classical::spatial::transform_point;
 use ritk_registration::AffineTransform;
-use ritk_spatial::{CartesianGridGeometry, CoordinateMap, Direction, Point, Spacing};
+use ritk_spatial::{
+    CartesianGridGeometry, ContinuousIndex, CoordinateMap, Direction, Point, Spacing,
+};
 
 use crate::LoadedVolume;
 
@@ -17,15 +19,22 @@ pub(super) fn physical_initialization(
     let fixed_grid = grid_basis(fixed)?;
     let moving_grid = grid_basis(moving)?;
     let origin_offset = std::array::from_fn(|axis| fixed.origin[axis] - moving.origin[axis]);
-    let translation = moving_grid.index(origin_offset);
+    let translation = moving_grid
+        .index(&Point::new(origin_offset))
+        .to_innermost_first();
     let mut map = AffineTransform::IDENTITY;
     for col in 0..3 {
         let mut step = [0.0; 3];
-        step[2 - col] = 1.0;
-        let moving_step = moving_grid.index(fixed_grid.point(step));
+        step[col] = 1.0;
+        let moving_step =
+            moving_grid
+                .index(&fixed_grid.point(ContinuousIndex::from_innermost_first(
+                    ContinuousIndex::new(step),
+                )))
+                .to_innermost_first();
         for row in 0..3 {
-            map.0[4 * row + col] = moving_step[2 - row];
-            map.0[4 * row + 3] = translation[2 - row];
+            map.0[4 * row + col] = moving_step[row];
+            map.0[4 * row + 3] = translation[row];
         }
     }
     ensure!(

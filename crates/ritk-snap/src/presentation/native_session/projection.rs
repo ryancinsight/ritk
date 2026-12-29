@@ -1,5 +1,8 @@
 //! RITK projection rendering for the optional native Métis layout.
 
+#[cfg(any(windows, all(test, not(target_arch = "wasm32"))))]
+mod gpu;
+
 use crate::app::SnapApp;
 use crate::presentation::{PresentationFrame, PresentationSpacing};
 use crate::render::mip_vr::DEFAULT_VR_ALPHA;
@@ -23,8 +26,10 @@ pub(super) struct RenderedProjection {
 }
 
 /// Caller-owned storage for scalar projection reduction and display mapping.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub(super) struct ProjectionRenderScratch {
+    #[cfg(any(windows, all(test, not(target_arch = "wasm32"))))]
+    pub(super) gpu: gpu::Lane,
     pub(super) pixels: Vec<f32>,
     pub(super) rgba: Vec<u8>,
 }
@@ -73,7 +78,38 @@ pub(super) fn render_projection_with_opacity(
         bail!("native Métis projection requires a scalar RITK volume");
     }
     let window_level = window_level_for_app(app);
-    let [width, height] = match kind {
+    let [width, height] = render_pixels(app, kind, scratch, opacity, volume, window_level)?;
+    let [_, row_spacing, column_spacing] = volume.spacing;
+    let width = u32::try_from(width).map_err(|_| anyhow!("native projection width exceeds u32"))?;
+    let height =
+        u32::try_from(height).map_err(|_| anyhow!("native projection height exceeds u32"))?;
+    let spacing = PresentationSpacing::try_new(row_spacing, column_spacing)
+        .context("validate native projection display spacing")?;
+    projection
+        .frame
+        .replace_rgba_storage(width, height, spacing, &mut scratch.rgba)
+        .context("replace native projection presentation storage")?;
+    projection.kind = kind;
+    projection.registered_surface = false;
+    Ok(())
+}
+
+fn render_pixels(
+    app: &SnapApp,
+    kind: ProjectionKind,
+    scratch: &mut ProjectionRenderScratch,
+    opacity: f32,
+    volume: &crate::LoadedVolume,
+    window_level: crate::render::WindowLevel,
+) -> Result<[usize; 2]> {
+    #[cfg(any(windows, all(test, not(target_arch = "wasm32"))))]
+    if let Some(size) = scratch
+        .gpu
+        .render(app, kind, opacity, Some(&mut scratch.rgba))
+    {
+        return Ok(size);
+    }
+    Ok(match kind {
         ProjectionKind::Slab(ProjectionStatistic::Maximum) => {
             render_mip_axial_rgba_into(&mut scratch.rgba, volume, window_level, app.colormap)
         }
@@ -87,20 +123,7 @@ pub(super) fn render_projection_with_opacity(
             app.colormap,
             opacity,
         ),
-    };
-    let width = u32::try_from(width).map_err(|_| anyhow!("native projection width exceeds u32"))?;
-    let height =
-        u32::try_from(height).map_err(|_| anyhow!("native projection height exceeds u32"))?;
-    let [_, row_spacing, column_spacing] = volume.spacing;
-    let spacing = PresentationSpacing::try_new(row_spacing, column_spacing)
-        .context("validate native projection display spacing")?;
-    projection
-        .frame
-        .replace_rgba_storage(width, height, spacing, &mut scratch.rgba)
-        .context("replace native projection presentation storage")?;
-    projection.kind = kind;
-    projection.registered_surface = false;
-    Ok(())
+    })
 }
 
 fn render_slab_projection_into(
@@ -142,7 +165,7 @@ mod tests {
     use arrayvec::ArrayString;
     use std::sync::Arc;
 
-    fn scalar_volume() -> crate::LoadedVolume {
+    pub(super) fn scalar_volume() -> crate::LoadedVolume {
         crate::LoadedVolume {
             data: Arc::new(vec![0.0, 50.0, 100.0, 200.0, 300.0, 400.0]),
             shape: [3, 1, 2],
@@ -401,3 +424,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod interactive_tests;

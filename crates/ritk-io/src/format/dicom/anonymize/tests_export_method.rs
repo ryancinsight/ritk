@@ -11,6 +11,15 @@ const CODES: DicomTag = DicomTag::new(0x0012, 0x0064);
 const SOP: DicomTag = DicomTag::new(0x0008, 0x0018);
 const PIXELS: DicomTag = DicomTag::new(0x7fe0, 0x0010);
 const REF_IMAGE: DicomTag = DicomTag::new(0x0008, 0x1140);
+const PATIENT_NAME: DicomTag = DicomTag::new(0x0010, 0x0010);
+// Independent of the production table. PS3.15 2026e Table E.1-1 marks
+// each of these X, including occurrences in retained sequence items.
+const DESCRIPTIONS: [(DicomTag, VR); 4] = [
+    (DicomTag::new(0x0008, 0x1030), VR::LO),
+    (DicomTag::new(0x0008, 0x103E), VR::LO),
+    (DicomTag::new(0x0008, 0x2111), VR::ST),
+    (DicomTag::new(0x0040, 0x0007), VR::LO),
+];
 const PATIENT_ID: DicomTag = DicomTag::new(0x0010, 0x0020);
 const INSTANCE: &str = "2.25.7890123";
 const OLD_METHOD: &str = "SYNTHETIC_SOURCE_METHOD";
@@ -23,6 +32,12 @@ fn input(syntax: &str) -> Result<Vec<u8>> {
     object.put_value(IDENTITY, VR::CS, "YES");
     object.put_value(METHOD, VR::LO, OLD_METHOD);
     let mut nested = Dataset::new();
+    object.put_value(PATIENT_NAME, VR::PN, "Fixture^Name");
+    nested.put_value(PATIENT_NAME, VR::PN, "Nested^Name");
+    for (tag, vr) in DESCRIPTIONS {
+        object.put_value(tag, vr, "Synthetic description");
+        nested.put_value(tag, vr, "Nested description");
+    }
     nested.put_value(METHOD, VR::LO, "NESTED_SOURCE_METHOD");
     object.put(DataElement::new(
         REF_IMAGE,
@@ -102,6 +117,15 @@ fn default_basic_exports_do_not_claim_dicom_conformance() -> Result<()> {
                 anyhow::bail!("retained sequence must be readable");
             };
             assert_eq!(items.items().len(), 1);
+            for dataset in [&*object, &items.items()[0]] {
+                for (tag, _) in DESCRIPTIONS {
+                    assert!(dataset.get(tag).is_none(), "retained {tag}");
+                }
+                // Z permits a VR-compatible dummy (Table E.1-1a).
+                let name = dataset.element(PATIENT_NAME)?;
+                assert_eq!(name.vr(), VR::PN);
+                assert_eq!(name.to_str()?.trim_end(), "ANONYMOUS");
+            }
             assert_eq!(
                 object.element(PIXELS)?.to_bytes()?.as_ref(),
                 [0, 0, 1, 0, 2, 0, 3, 0]

@@ -9,8 +9,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use ritk_diffusion::maps::{fit_diffusion_maps, DiffusionMaps, DiffusionMapsConfig};
-use ritk_diffusion_scheme::read_fsl_scheme;
+use ritk_diffusion_scheme::{read_fsl_scheme, FslAxes};
 use ritk_image::Image;
+use ritk_spatial::Direction;
 use tracing::info;
 
 use super::{write_image_inferred, Backend};
@@ -41,6 +42,24 @@ pub struct DiagnoseDkiArgs {
     pub bvec: PathBuf,
 }
 
+/// Axes along which a `bvec` file states its vectors, as a command-line value.
+#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BvecAxes {
+    /// FSL's convention, which depends on the orientation of the image.
+    Fsl,
+    /// The voxel axes, whatever the orientation of the image.
+    Voxel,
+}
+
+impl BvecAxes {
+    pub(super) fn of_image(self, direction: &Direction<3>) -> FslAxes {
+        match self {
+            Self::Fsl => FslAxes::of_image(direction),
+            Self::Voxel => FslAxes::Voxel,
+        }
+    }
+}
+
 /// Fit diffusion tensors and write the requested scalar maps.
 ///
 /// At least one output must be requested; fitting a volume and writing nothing
@@ -55,9 +74,15 @@ pub struct TensorArgs {
     #[arg(long)]
     pub bval: PathBuf,
 
-    /// FSL `bvec` file: three rows of gradient components, in image-axis order.
+    /// FSL `bvec` file: three rows of gradient components.
     #[arg(long)]
     pub bvec: PathBuf,
+
+    /// Axes of the `bvec` file. FSL reverses x for an image whose affine has a
+    /// positive determinant; pass `voxel` for a file that does not follow that rule,
+    /// and for a NIfTI image whose qform and sform codes are both 0.
+    #[arg(long, value_enum, default_value_t = BvecAxes::Fsl)]
+    pub bvec_axes: BvecAxes,
 
     /// Write fractional anisotropy here.
     #[arg(long)]
@@ -108,7 +133,8 @@ pub fn run(args: DwiArgs) -> Result<()> {
 
 /// Execute the acquisition diagnostic without reading image data.
 fn diagnose_dki(args: DiagnoseDkiArgs) -> Result<()> {
-    let scheme = read_scheme(&args.bval, &args.bvec)?;
+    // Rank and conditioning do not change when an axis is reversed.
+    let scheme = read_scheme(&args.bval, &args.bvec, FslAxes::Voxel)?;
     let report = ritk_diffusion::dki::diagnose_dki_scheme(
         &scheme,
         ritk_diffusion::dki::KtiConfig::default().b0_threshold(),
@@ -139,7 +165,6 @@ fn tensor(args: TensorArgs) -> Result<()> {
         args.bvec.display()
     );
 
-    let scheme = read_scheme(&args.bval, &args.bvec)?;
     let series = ritk_io::read_image_series_native(&args.dwi)
         .with_context(|| format!("reading {}", args.dwi.display()))?;
 
@@ -147,6 +172,8 @@ fn tensor(args: TensorArgs) -> Result<()> {
         .first()
         .context("the series contains no volumes")?
         .clone();
+    let axes = args.bvec_axes.of_image(reference.direction());
+    let scheme = read_scheme(&args.bval, &args.bvec, axes)?;
     anyhow::ensure!(
         series.len() == scheme.len(),
         "series has {} volumes but the scheme declares {}",
@@ -203,12 +230,13 @@ fn tensor(args: TensorArgs) -> Result<()> {
 pub(super) fn read_scheme(
     bval: &Path,
     bvec: &Path,
+    axes: FslAxes,
 ) -> Result<ritk_diffusion_scheme::GradientScheme> {
     let bval_contents =
         std::fs::read_to_string(bval).with_context(|| format!("reading {}", bval.display()))?;
     let bvec_contents =
         std::fs::read_to_string(bvec).with_context(|| format!("reading {}", bvec.display()))?;
-    read_fsl_scheme(&bval_contents, &bvec_contents)
+    read_fsl_scheme(&bval_contents, &bvec_contents, axes)
         .context("building the gradient scheme from its FSL sidecars")
 }
 

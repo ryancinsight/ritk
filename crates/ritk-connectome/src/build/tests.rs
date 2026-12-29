@@ -1,6 +1,6 @@
 use super::*;
 
-use leto::geometry::Point3;
+use gaia::domain::core::scalar::Point3r;
 use ritk_parcellation::ParcellationGrid;
 
 const TOLERANCE: f64 = 1.0e-12;
@@ -28,8 +28,8 @@ fn strip() -> Parcellation {
 
 fn line(from: [f64; 3], to: [f64; 3]) -> Polyline<f64> {
     Polyline::new(vec![
-        Point3::new(from[0], from[1], from[2]),
-        Point3::new(to[0], to[1], to[2]),
+        Point3r::new(from[0], from[1], from[2]),
+        Point3r::new(to[0], to[1], to[2]),
     ])
     .expect("valid polyline")
 }
@@ -219,9 +219,9 @@ fn inverse_length_makes_a_longer_pathway_contribute_less() {
     // The same endpoints, but one route detours through y and so is longer.
     let direct = line([0.0, 0.0, 0.0], [7.0, 0.0, 0.0]);
     let detour = Polyline::new(vec![
-        Point3::new(0.0, 0.0, 0.0),
-        Point3::new(3.5, 6.0, 0.0),
-        Point3::new(7.0, 0.0, 0.0),
+        Point3r::new(0.0, 0.0, 0.0),
+        Point3r::new(3.5, 6.0, 0.0),
+        Point3r::new(7.0, 0.0, 0.0),
     ])
     .expect("valid polyline");
 

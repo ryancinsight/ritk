@@ -2,8 +2,8 @@
 use super::*;
 use std::collections::HashMap;
 
+use gaia::domain::core::scalar::Point3r;
 use gaia::Polyline;
-use leto::geometry::Point3;
 
 /// Build a minimal header with float32 dtype.
 fn header_f32(nb_streamlines: u64, nb_points: u64) -> TrxHeader {
@@ -104,11 +104,14 @@ fn read_float64_streamlines() {
 fn write_read_round_trip_f32() {
     let header = TrxHeader::default(); // float32
     let points1 = vec![
-        Point3::new(1.0, 2.0, 3.0),
-        Point3::new(4.0, 5.0, 6.0),
-        Point3::new(7.0, 8.0, 9.0),
+        Point3r::new(1.0, 2.0, 3.0),
+        Point3r::new(4.0, 5.0, 6.0),
+        Point3r::new(7.0, 8.0, 9.0),
     ];
-    let points2 = vec![Point3::new(10.0, 20.0, 30.0), Point3::new(40.0, 50.0, 60.0)];
+    let points2 = vec![
+        Point3r::new(10.0, 20.0, 30.0),
+        Point3r::new(40.0, 50.0, 60.0),
+    ];
 
     let tractogram = TrxTractogram {
         header: header.clone(),
@@ -145,7 +148,7 @@ fn write_read_round_trip_f64() {
         dtype: "float64".into(),
         ..TrxHeader::default()
     };
-    let points = vec![Point3::new(1.0, 2.0, 3.0), Point3::new(4.0, 5.0, 6.0)];
+    let points = vec![Point3r::new(1.0, 2.0, 3.0), Point3r::new(4.0, 5.0, 6.0)];
 
     let tractogram = TrxTractogram {
         header,
@@ -278,7 +281,7 @@ fn dpv_round_trips_through_write_dir_and_read_dir() {
         },
     );
 
-    let points = vec![Point3::new(1.0, 2.0, 3.0), Point3::new(4.0, 5.0, 6.0)];
+    let points = vec![Point3r::new(1.0, 2.0, 3.0), Point3r::new(4.0, 5.0, 6.0)];
     let tractogram = TrxTractogram {
         header,
         streamlines: vec![Polyline::new(points).unwrap()],

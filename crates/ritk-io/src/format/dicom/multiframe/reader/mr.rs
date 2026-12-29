@@ -96,7 +96,12 @@ fn decode(
         .iter()
         .map(|&local| FrameAddress { source: 0, local })
         .collect();
-    decode_spatial_frames(&[source], budget, Some(&frames))
+    decode_spatial_frames(
+        &[source],
+        budget,
+        Some(&frames),
+        &crate::CtStackPolicy::default(),
+    )
 }
 
 fn inspect<T>(

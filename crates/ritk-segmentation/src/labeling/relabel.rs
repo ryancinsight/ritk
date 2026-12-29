@@ -168,12 +168,11 @@ pub(crate) fn relabel_values(
     min_size: usize,
 ) -> anyhow::Result<(Vec<f32>, Vec<RelabelStatistics>)> {
     // Step 1 — Count voxels per label.
-    const MAX_EXACT_LABEL: f32 = 16_777_216.0;
     let mut counts: std::collections::HashMap<u32, usize> =
         std::collections::HashMap::with_capacity(flat.len() / 4 + 1);
     for &v in flat {
         anyhow::ensure!(
-            v.is_finite() && v >= 0.0 && v.fract() == 0.0 && v <= MAX_EXACT_LABEL,
+            crate::label_value::is_label(v),
             "label values must be finite non-negative integers exactly representable as f32, got {v}"
         );
         let label = v as u32;

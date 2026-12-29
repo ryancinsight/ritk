@@ -53,12 +53,8 @@ pub(super) struct ChromeLayout {
 }
 
 impl ChromeLayout {
-    pub(super) fn mark_display_links(
-        &mut self,
-        mode: super::super::synchronization::PositionSync,
-        navigation: bool,
-        window: bool,
-    ) {
+    pub(super) fn mark_settings(&mut self, settings: &super::WindowChrome) {
+        let mode = settings.position_sync;
         use super::super::synchronization::PositionSync;
         for control in &mut self.controls {
             match control.action {
@@ -73,8 +69,20 @@ impl ChromeLayout {
                     }
                 }
                 WindowAction::AlignCurrentSlices => control.active = mode == PositionSync::Manual,
-                WindowAction::ToggleNavigationLink => control.active = navigation,
-                WindowAction::ToggleWindowLink => control.active = window,
+                WindowAction::ToggleNavigationLink => control.active = settings.link_navigation,
+                WindowAction::ToggleWindowLink => control.active = settings.link_window,
+                WindowAction::ToggleMaskReview => {
+                    control.active = settings.review_masks;
+                    if control.active {
+                        control.label = "Review masks: On";
+                    }
+                }
+                WindowAction::ToggleBurnedText => {
+                    control.active = settings.mask_burned_text;
+                    if control.active {
+                        control.label = "Mask burned-in text: On";
+                    }
+                }
                 _ => {}
             }
         }

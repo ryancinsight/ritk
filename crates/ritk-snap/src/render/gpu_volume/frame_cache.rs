@@ -9,7 +9,7 @@
 //! - `params_buf` — 32-byte uniform updated each frame via `queue.write_buffer`
 //!   (no re-allocation).
 //! - `lut_buf` — 256-entry × 4-channel f32 RGBA LUT (4 096 bytes); updated
-//!   each frame via `queue.write_buffer`.
+//!   on first use and when the colormap changes.
 //!
 //! All four buffers are reallocated only when viewport dimensions change
 //! (typical case: stable viewport → zero GPU allocation per frame after
@@ -21,7 +21,7 @@
 //! Callers track in-flight state via [`super::PendingReadback`] and only
 //! resubmit once the receiver fires `Ok(())`.
 
-use crate::render::RgbaImage;
+use crate::render::{NamedColorMap, RgbaImage};
 use wgpu::BufferUsages;
 
 /// Cached GPU buffers for one render pass at a fixed output resolution.
@@ -44,9 +44,28 @@ pub(super) struct GpuFrameCache {
     /// Layout: `lut[i*4 + c]` = channel `c` ∈ `[0, 1]` for LUT entry `i`.
     /// Size: 256 × 4 × 4 = 4 096 bytes.
     pub lut_buf: wgpu::Buffer,
+    /// Palette resident in this particular storage buffer.
+    palette: Option<NamedColorMap>,
+    #[cfg(test)]
+    pub(super) palette_uploads: usize,
 }
 
 impl GpuFrameCache {
+    /// Queue the palette before the corresponding dispatch. Each pass owns
+    /// its own buffer, so switching passes cannot invalidate the other key.
+    pub(super) fn prepare_palette(&mut self, queue: &wgpu::Queue, map: NamedColorMap) {
+        if self.palette == Some(map) {
+            return;
+        }
+        let data = super::build_colormap_lut(map);
+        queue.write_buffer(&self.lut_buf, 0, eunomia::layout::cast_slice(&data));
+        self.palette = Some(map);
+        #[cfg(test)]
+        {
+            self.palette_uploads += 1;
+        }
+    }
+
     /// Read the completed staging buffer at the resolution it was allocated for.
     ///
     /// Both volume passes write premultiplied RGBA: VR composites
@@ -109,6 +128,9 @@ impl GpuFrameCache {
             staging_buf,
             params_buf,
             lut_buf,
+            palette: None,
+            #[cfg(test)]
+            palette_uploads: 0,
         }
     }
 }

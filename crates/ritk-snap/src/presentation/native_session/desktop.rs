@@ -11,7 +11,9 @@ use super::*;
 /// The Métis host owns the visible window, finite event wait, framebuffer
 /// presentation and terminal cleanup. When `capture` is supplied, the window
 /// is hidden and the session closes after its first idle event batch, then
-/// writes the final composed RITK framebuffer. macOS uses AppKit for interactive windows. Non-Windows captures use a bounded offscreen surface.
+/// writes the final composed RITK framebuffer. Non-Windows
+/// captures use a bounded offscreen surface. Interactive sessions use
+/// Win32, AppKit, Wayland or X11 through Métis.
 ///
 /// # Errors
 /// Returns a DICOM load, frame conversion, native-host, or capture error. A
@@ -119,10 +121,10 @@ pub(super) fn present(
     comparison_series_uid: Option<&str>,
     review: Option<super::review::Review>,
 ) -> Result<NativeViewerOutcome> {
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     anyhow::ensure!(
         capture.is_some(),
-        "interactive Métis host requires Windows or macOS; supply a capture destination"
+        "interactive Métis host requires Windows, macOS or Linux, supply a capture destination"
     );
     let observation = Arc::new(NativeViewerObservation::default());
     // Only ordinary interactive folders can select the first ready set.
@@ -159,7 +161,7 @@ pub fn run_native_patient_viewer(
     database: &Path,
     capture: Option<&Path>,
 ) -> Result<NativeViewerOutcome> {
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     anyhow::ensure!(
         capture.is_some(),
         "this host requires a capture destination"
@@ -180,34 +182,45 @@ pub fn run_native_patient_viewer(
     present_session(session, capture, &observation)
 }
 
-fn present_session(
+pub(super) fn present_session(
     session: NativeViewerSession,
     capture: Option<&Path>,
     observation: &NativeViewerObservation,
 ) -> Result<NativeViewerOutcome> {
     #[cfg(windows)]
-    {
-        let config = WindowConfig::with_visibility(
-            PRODUCT_NAME,
-            INITIAL_WIDTH,
-            INITIAL_HEIGHT,
-            if capture.is_some() {
-                WindowVisibility::Hidden
-            } else {
-                WindowVisibility::Visible
-            },
-        )?;
+    let config = WindowConfig::with_visibility(
+        PRODUCT_NAME,
+        INITIAL_WIDTH,
+        INITIAL_HEIGHT,
+        if capture.is_some() {
+            WindowVisibility::Hidden
+        } else {
+            WindowVisibility::Visible
+        },
+    )?;
+    #[cfg(windows)]
+    run_native_application(&config, session, EVENT_WAIT)
+        .map_err(|error| anyhow!("Métis native viewer host failed: {error}"))?;
 
-        run_native_application(&config, session, EVENT_WAIT)
-            .map_err(|error| anyhow!("Métis native viewer host failed: {error}"))?;
-    }
-    #[cfg(not(any(windows, target_os = "macos")))]
-    super::headless::run(session)?;
-    #[cfg(target_os = "macos")]
+    #[cfg(not(windows))]
     if capture.is_some() {
         super::headless::run(session)?;
     } else {
-        super::macos::run(session)?;
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        {
+            #[cfg(target_os = "linux")]
+            anyhow::ensure!(
+                ["DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET"]
+                    .iter()
+                    .any(|key| std::env::var_os(key).is_some_and(|value| !value.is_empty())),
+                "AsterSlice needs a Wayland or X11 session. Start from a desktop terminal or use --capture."
+            );
+            let config = WindowConfig::new(PRODUCT_NAME, INITIAL_WIDTH, INITIAL_HEIGHT)?;
+            run_native_application(&config, session, EVENT_WAIT)
+                .map_err(|error| anyhow!("Métis native viewer host failed: {error}"))?;
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        anyhow::bail!("no interactive Métis host on this target, supply a capture destination");
     }
 
     let final_frame = observation

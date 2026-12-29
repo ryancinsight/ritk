@@ -124,13 +124,16 @@ impl IndexMap {
             &cartesian,
         )
         .ok()?;
-        let nifti = |internal: [f64; 3]| [internal[2], internal[1], internal[0]];
-        let offset = nifti(source.index(written.point([0.0; 3])));
+        let source_index = |tensor_index| {
+            let point = written.point(ritk_spatial::ContinuousIndex::new(tensor_index));
+            source.index(&point).to_innermost_first().to_array()
+        };
+        let offset = source_index([0.0; 3]);
         let mut linear = [[0.0; 3]; 3];
         for axis in 0..3 {
             let mut unit = [0.0; 3];
             unit[2 - axis] = 1.0;
-            let step = nifti(source.index(written.point(unit)));
+            let step = source_index(unit);
             for (row, (&to, &from)) in linear.iter_mut().zip(step.iter().zip(&offset)) {
                 row[axis] = to - from;
             }

@@ -15,16 +15,15 @@
 //! giving 4× smaller staging buffers than the previous 4×f32 layout and
 //! eliminating the O(n_pixels) CPU conversion loop.
 //!
-//! # Per-frame zero-allocation
+//! # Buffer reuse
 //!
-//! `params_buf` and `lut_buf` are updated via `queue.write_buffer`; only
-//! the bind group is allocated per render call.
+//! Uniforms are written for each dispatch. The frame cache uploads the
+//! palette on first use and when the selected map changes.
 
 use std::sync::mpsc;
 
 use crate::render::{GrayscalePresentation, NamedColorMap, WindowLevel};
 
-use super::build_colormap_lut;
 use super::context::GpuContext;
 use super::frame_cache::GpuFrameCache;
 use super::params::VrParams;
@@ -53,7 +52,7 @@ pub(super) fn submit_vr_async(
     pipeline: &wgpu::ComputePipeline,
     bgl: &wgpu::BindGroupLayout,
     vol_buf: &wgpu::Buffer,
-    cache: &GpuFrameCache,
+    cache: &mut GpuFrameCache,
     vol_shape: [usize; 3],
     wl: WindowLevel,
     presentation: GrayscalePresentation,
@@ -81,9 +80,7 @@ pub(super) fn submit_vr_async(
     // Update cached uniform and LUT buffers without re-allocation.
     ctx.queue
         .write_buffer(&cache.params_buf, 0, eunomia::layout::bytes_of(&params));
-    let lut_data = build_colormap_lut(colormap);
-    ctx.queue
-        .write_buffer(&cache.lut_buf, 0, eunomia::layout::cast_slice(&lut_data));
+    cache.prepare_palette(&ctx.queue, colormap);
 
     let bg = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("gpu_vr_bg"),

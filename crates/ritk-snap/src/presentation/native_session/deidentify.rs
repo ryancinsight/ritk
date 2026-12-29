@@ -2,8 +2,9 @@
 //!
 //! The viewer never rewrites the study it displays: the copy goes to a folder
 //! the reader picks, and RITK refuses a folder that overlaps the source or
-//! already holds files. Pixel data is copied as stored, so text burned into
-//! the image survives; the status line says so after every completed export.
+//! already holds files. Text masking is opt-in and applies to the copy alone.
+mod masking;
+pub(super) use masking::MaskJob;
 
 use super::dialog::pick_folder;
 use super::series_browser::{SeriesBrowser, SeriesChoice};
@@ -68,6 +69,10 @@ impl NativeViewerSession {
         scope: AnonymizationScope,
         level: Deidentification,
     ) -> Result<bool> {
+        if self.mask_job.is_some() {
+            self.active_app_mut().status_message = "Masking in progress. Esc cancels.".into();
+            return Ok(true);
+        }
         self.end_held_gestures();
         if self.anonymization_selection().is_none() {
             self.active_app_mut().status_message =
@@ -89,6 +94,7 @@ impl NativeViewerSession {
         scope: AnonymizationScope,
         level: Deidentification,
     ) -> Result<()> {
+        anyhow::ensure!(self.mask_job.is_none(), "Text masking in progress.");
         self.exported_copy = None;
         let (path, browser, choice) = self
             .anonymization_selection()
@@ -113,7 +119,19 @@ impl NativeViewerSession {
             }
             AnonymizationScope::Series => ("Active series", selected_paths([choice])),
         };
-        let (report, clock) = match level.profile() {
+        if self.window_chrome.mask_burned_text {
+            self.mask_job = Some(MaskJob::start(
+                source.to_owned(),
+                instances.into_iter().map(Path::to_owned).collect(),
+                output,
+                level,
+                self.window_chrome.review_masks,
+            ));
+            self.active_app_mut().status_message =
+                "Scanning for burned-in text... Esc cancels.".into();
+            return Ok(());
+        }
+        let (report, coded) = match level.profile() {
             ExportPolicy::General(profile) => {
                 let options = AnonymizeOptions::with_fresh_salt(profile)
                     .context("draw a UID salt from the operating system")?;
@@ -123,20 +141,25 @@ impl NativeViewerSession {
                 )
             }
             ExportPolicy::Coded(profile) => {
-                let coded = profile.export_selection(source, &instances, output)?;
-                (coded.output, Some(coded.clock))
+                let coded = profile.export_selection_report(source, &instances, output)?;
+                let summary = super::export_profile::StudySummary::from_report(&coded);
+                (coded.export.output, Some(summary))
             }
         };
         self.exported_copy = Some(output.to_owned());
-        if let Some(clock) = clock {
+        if let Some(summary) = coded {
             self.window_chrome.subject_report(
-                Some(clock),
-                format!(
-                    "{} images exported. {} presentations omitted.",
-                    report.instances_written, report.presentations_omitted
+                Some(summary),
+                super::export_profile::export_detail(
+                    report.instances_written,
+                    report.presentations_omitted,
+                    summary.converted,
+                    "exported",
                 ),
+                None,
             );
-            self.active_app_mut().status_message = super::export_profile::clock_warning(clock)
+            self.active_app_mut().status_message = summary
+                .warning()
                 .unwrap_or("Study copy written. Review pixels before transfer.")
                 .into();
             return Ok(());

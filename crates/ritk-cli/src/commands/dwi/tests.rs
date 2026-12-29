@@ -92,6 +92,7 @@ fn args(dir: &Path, paths: &(PathBuf, PathBuf, PathBuf)) -> TensorArgs {
         dwi: paths.0.clone(),
         bval: paths.1.clone(),
         bvec: paths.2.clone(),
+        bvec_axes: BvecAxes::Fsl,
         fa: Some(dir.join("fa.nii")),
         md: Some(dir.join("md.nii")),
         ad: Some(dir.join("ad.nii")),
@@ -336,7 +337,13 @@ fn beam_grid_nrrd_scalar_and_vector_roundtrip() -> anyhow::Result<()> {
     let scalar = dir.path().join("map.nrrd");
     let vector = dir.path().join("vector.nrrd");
     let map = CoordinateMap::CurvilinearArray(
-        CurvilinearArray::centred(0.0005, 0.06, 0.02, 5).expect("fan"),
+        CurvilinearArray::centred(
+            ritk_spatial::length_millimetres(0.0005),
+            ritk_spatial::length_millimetres(0.06),
+            ritk_spatial::angle_radians(0.02),
+            5,
+        )
+        .expect("fan"),
     );
     let src = Image::from_flat_on(
         vec![0.0; 80],
@@ -358,7 +365,7 @@ fn beam_grid_nrrd_scalar_and_vector_roundtrip() -> anyhow::Result<()> {
     let mut images = ritk_io::read_image_series_native(&vector)?;
     assert_eq!(images.len(), 3);
     images.push(ritk_io::read_image_native(&scalar)?);
-    let i = Point::new([1.0, 4.0, 7.0]);
+    let i = ritk_spatial::ContinuousIndex::<3, ritk_spatial::TensorOrder>::new([1.0, 4.0, 7.0]);
     for (out, value) in images.iter().zip([0.0, 1.0, 0.0, 0.25]) {
         assert_eq!(out.coordinate_map(), src.coordinate_map());
         assert_eq!(
@@ -368,4 +375,79 @@ fn beam_grid_nrrd_scalar_and_vector_roundtrip() -> anyhow::Result<()> {
         assert_eq!(values(out), vec![value; 80]);
     }
     Ok(())
+}
+
+/// FSL reverses x where the affine has a positive determinant. The determinant is
+/// read back from the NIfTI header, so the test does not rest on RITK's own order
+/// of axes (#1796).
+#[test]
+fn a_fibre_keeps_its_direction_in_both_orientations() {
+    // Along (1, 1, 0)/√2 of the column, row and depth axes.
+    let signal = |[x, y, _]: [f64; 3]| {
+        let along = (x + y) * DIAGONAL;
+        1000.0 * (-B_VALUE * (3.0e-4 + 1.4e-3 * along * along)).exp()
+    };
+    for (column_axis, reversed) in [([-1.0, 0.0, 0.0], true), ([1.0, 0.0, 0.0], false)] {
+        let dir = tempdir().expect("tempdir");
+        let file = |name: &str| dir.path().join(name);
+        let direction = Direction::from_columns([
+            ritk_spatial::Vector::new([0.0, 0.0, 1.0]),
+            ritk_spatial::Vector::new([0.0, -1.0, 0.0]),
+            ritk_spatial::Vector::new(column_axis),
+        ]);
+        let volume = |value: f64| {
+            #[expect(clippy::cast_possible_truncation, reason = "signals are within f32")]
+            let voxels = vec![value as f32; 8];
+            Image::from_flat_on(
+                voxels,
+                SHAPE,
+                Point::new([0.0; 3]),
+                Spacing::new(SPACING),
+                direction,
+                &Backend::default(),
+            )
+            .expect("valid volume")
+        };
+        let mut volumes = vec![volume(1000.0)];
+        volumes.extend(DIRECTIONS.map(|gradient| volume(signal(gradient))));
+        ritk_nifti::write_nifti_series(file("dwi.nii"), &volumes, &Backend::default())
+            .expect("write series");
+
+        let header = std::fs::read(file("dwi.nii")).expect("header");
+        let affine: [[f64; 3]; 3] = std::array::from_fn(|row| {
+            std::array::from_fn(|column| {
+                let at = 280 + 16 * row + 4 * column;
+                f64::from(f32::from_le_bytes(
+                    header[at..at + 4].try_into().expect("4"),
+                ))
+            })
+        });
+        let [a, b, c] = affine;
+        let determinant = a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
+            + a[2] * (b[0] * c[1] - b[1] * c[0]);
+        assert_eq!(determinant > 0.0, reversed);
+
+        let sign = if reversed { -1.0 } else { 1.0 };
+        for (axes, x_sign) in [(BvecAxes::Fsl, sign), (BvecAxes::Voxel, 1.0)] {
+            let rows = [0, 1, 2].map(|axis| {
+                let factor = if axis == 0 { x_sign } else { 1.0 };
+                let row = DIRECTIONS.map(|gradient| format!(" {}", factor * gradient[axis]));
+                format!("0{}\n", row.concat())
+            });
+            std::fs::write(file("bvec"), rows.concat()).expect("write bvec");
+            std::fs::write(file("bval"), "0 1000 1000 1000 1000 1000 1000").expect("write bval");
+            let paths = (file("dwi.nii"), file("bval"), file("bvec"));
+            let mut arguments = args(dir.path(), &paths);
+            arguments.bvec_axes = axes;
+            arguments.pev = Some(file("pev.nii"));
+            tensor(arguments).expect("fit");
+            let field = ritk_io::read_image_series_native(file("pev.nii")).expect("field");
+            let component = |axis: usize| field[axis].data_slice().expect("host")[0];
+            assert!(
+                (component(0) * component(1) - 0.5).abs() < 1e-3 && component(2).abs() < 1e-3,
+                "{axes:?}, reversed {reversed}: {:?}",
+                [0, 1, 2].map(component)
+            );
+        }
+    }
 }

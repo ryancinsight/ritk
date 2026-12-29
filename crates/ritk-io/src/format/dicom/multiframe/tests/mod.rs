@@ -6,6 +6,8 @@ mod pixel_encoding;
 #[cfg(test)]
 mod reader;
 #[cfg(test)]
+mod rectified_ct;
+#[cfg(test)]
 mod roundtrip;
 #[cfg(test)]
 mod spatial_geometry;

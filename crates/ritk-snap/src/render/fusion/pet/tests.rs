@@ -1,5 +1,6 @@
 use super::*;
 use aequitas::systems::si::{quantities::Length, units::Millimeter};
+use iris::color::{ColorMap, Normalized};
 use ritk_io::{
     DicomObjectNode, DicomReadMetadata, DicomSliceMetadata, DicomTag, StoredPaddingMask,
 };

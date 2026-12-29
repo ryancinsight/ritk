@@ -9,7 +9,7 @@ use super::super::{
     FractionalCoding, FractionalType, SegEncoding,
 };
 use super::fixtures::{build_seg_obj, make_per_frame_item, make_segment_item, write_seg_file};
-use ritk_annotation::{LabelId, LabelMap, LabelTable, RgbaBytes};
+use ritk_annotation::{LabelId, LabelImage, LabelTable, RgbaBytes};
 use ritk_dicom::dataset::{Dataset, DicomFile, DicomTag, VR};
 
 const IDENTITY: [f64; 9] = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
@@ -28,7 +28,7 @@ fn fractional_save_and_load_round_trips_coding_and_labels() {
             )
             .unwrap();
     }
-    let original = LabelMap::from_data([2, 1, 3], vec![1, 0, 3, 3, 1, 0], table).unwrap();
+    let original = LabelImage::from_data([2, 1, 3], vec![1, 0, 3, 3, 1, 0], table).unwrap();
     for kind in [FractionalType::Probability, FractionalType::Occupancy] {
         for maximum in [255u8, 100] {
             let coding = FractionalCoding::new(kind, maximum).unwrap();

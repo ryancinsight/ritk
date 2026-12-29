@@ -16,7 +16,7 @@ use std::path::PathBuf;
 
 use ritk_diffusion_scheme::{
     read_fsl_scheme, read_mrtrix_scheme, write_fsl_scheme, write_mrtrix_scheme, DiffusionWeighting,
-    GradientDirection, GradientFrame, GradientScheme,
+    FslAxes, GradientDirection, GradientFrame, GradientScheme,
 };
 use ritk_spatial::Vector;
 
@@ -80,8 +80,8 @@ fn cross_codec_round_trip_all(scheme: &GradientScheme) -> [GradientScheme; 4] {
 // ── FSL round-trip ───────────────────────────────────────────────────────
 
 fn fsl_round_trip(scheme: &GradientScheme) -> GradientScheme {
-    let (bval, bvec) = write_fsl_scheme(scheme);
-    read_fsl_scheme(&bval, &bvec).expect("FSL round-trip parse")
+    let (bval, bvec) = write_fsl_scheme(scheme, FslAxes::Voxel);
+    read_fsl_scheme(&bval, &bvec, FslAxes::Voxel).expect("FSL round-trip parse")
 }
 
 // ── MRtrix round-trip ────────────────────────────────────────────────────
@@ -275,7 +275,7 @@ fn load_scheme_from_fsl(
     }
     let bval = std::fs::read_to_string(bval_path).ok()?;
     let bvec = std::fs::read_to_string(bvec_path).ok()?;
-    let scheme = read_fsl_scheme(&bval, &bvec).ok()?;
+    let scheme = read_fsl_scheme(&bval, &bvec, FslAxes::Voxel).ok()?;
     normalise_scheme(scheme)
 }
 

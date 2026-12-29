@@ -2,6 +2,11 @@
 //!
 //! Launches AsterSlice with the selected desktop host.
 
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+#[cfg(windows)]
+mod windows_console;
+
 // Mnemosyne as the process-wide allocator. Not applicable on WASM where
 // the runtime provides its own allocator.
 #[cfg(not(target_arch = "wasm32"))]
@@ -57,6 +62,10 @@ impl CliNativeLayout {
 #[derive(Debug, Parser)]
 #[command(name = "asterslice", bin_name = "asterslice", author, version, about)]
 struct Args {
+    /// Open a diagnostic console or reuse the terminal that launched AsterSlice.
+    #[cfg(windows)]
+    #[arg(long)]
+    console: bool,
     /// Export the reconstructed DICOM series under an existing folder. Retains identifiers.
     #[arg(long, value_name="PARENT", requires="initial_path", conflicts_with_all=["review","study_plan","capture","comparison_series_uid","validate_browser_trace","metis_native","native_presentation_mode"])]
     export_corrected: Option<PathBuf>,
@@ -83,13 +92,16 @@ struct Args {
         requires_all = ["initial_path", "initial_series_uid"]
     )]
     comparison_series_uid: Option<String>,
+    /// Add a 50% fusion pane for spatially aligned DICOM series. No registration is performed.
+    #[arg(long, requires = "comparison_series_uid")]
+    fusion: bool,
     /// Save the rendered application frame as PNG and exit.
     #[arg(long, value_name = "PNG")]
     capture: Option<PathBuf>,
     /// Include the bounded RITK application overlay in a Métis capture.
     #[arg(long, requires = "capture")]
     capture_application: bool,
-    /// Use the Métis native host (default on Windows and macOS). Without PATH, open an
+    /// Use the Métis native host (default on Windows, macOS and Linux). Without PATH, open an
     /// empty viewer. Choose File > Open Study or press Ctrl+O to add images.
     #[arg(long)]
     metis_native: bool,
@@ -136,7 +148,27 @@ struct Args {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> anyhow::Result<()> {
-    let args = Args::parse();
+    #[cfg(windows)]
+    windows_console::install_panic_reporter();
+    let args = Args::try_parse().unwrap_or_else(|error| {
+        #[cfg(windows)]
+        windows_console::show_if_detached(&error.to_string(), error.use_stderr());
+        error.exit()
+    });
+    let result = run(args);
+    #[cfg(windows)]
+    if let Err(error) = &result {
+        windows_console::show_if_detached(&format!("{error:#}"), true);
+    }
+    result
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn run(args: Args) -> anyhow::Result<()> {
+    #[cfg(windows)]
+    if args.console {
+        windows_console::enable_diagnostics()?;
+    }
     if let Some(parent) = args.export_corrected {
         use ritk_snap::dicom::loader::{load_volume_from_path, load_volume_from_series_uid};
         let path = args
@@ -187,7 +219,7 @@ fn main() -> anyhow::Result<()> {
         return Ok(());
     }
 
-    let metis_native = args.metis_native || cfg!(any(windows, target_os = "macos"));
+    let metis_native = args.metis_native || ritk_snap::AppLaunchOptions::default().metis_native;
     if args.capture_application && !metis_native {
         anyhow::bail!("--capture-application requires the Métis native shell");
     }
@@ -201,7 +233,12 @@ fn main() -> anyhow::Result<()> {
         if matches!(args.native_presentation_mode, CliNativeLayout::Responsive) {
             anyhow::bail!("series comparison currently requires a fixed native layout");
         }
-        return ritk_snap::run_app_with_series_comparison(
+        let launch = if args.fusion {
+            ritk_snap::presentation::run_native_fusion_viewer
+        } else {
+            ritk_snap::run_app_with_series_comparison
+        };
+        return launch(
             ritk_snap::AppLaunchOptions {
                 initial_path: args.initial_path,
                 initial_series_uid: args.initial_series_uid,
@@ -279,6 +316,13 @@ mod tests {
         .expect("parse the two-series launch");
         assert_eq!(args.initial_series_uid.as_deref(), Some("2.25.1"));
         assert_eq!(args.comparison_series_uid.as_deref(), Some("2.25.2"));
+        assert!(!args.fusion);
+        let error = Args::try_parse_from(["asterslice", "study", "--fusion"])
+            .expect_err("fusion requires two selected series");
+        assert_eq!(
+            error.kind(),
+            clap::error::ErrorKind::MissingRequiredArgument
+        );
 
         let error = Args::try_parse_from([
             "asterslice",

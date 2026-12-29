@@ -190,7 +190,7 @@ fn rebuild_preserves_beam_space_coordinate_map() {
     assert_eq!(native.coordinate_map(), src.coordinate_map());
 
     for index in [[0.0, 0.0], [16.0, 32.0], [32.0, 63.0]] {
-        let probe = Point::new(index);
+        let probe = ritk_spatial::ContinuousIndex::new(index);
         let want = src.continuous_index_to_physical_point(&probe);
         for (name, image) in [("rebuild", &out), ("rebuild_image", &native)] {
             let got = image.continuous_index_to_physical_point(&probe);

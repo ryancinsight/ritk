@@ -15,7 +15,7 @@ pub enum SegEncoding {
     Fractional(FractionalCoding),
 }
 
-/// Convert a `ritk_core` `LabelMap` with spatial metadata to a `DicomSegmentation`.
+/// Convert a [`ritk_annotation::LabelImage`] with spatial metadata to a `DicomSegmentation`.
 ///
 /// # Mathematical Specification
 ///
@@ -36,7 +36,7 @@ pub enum SegEncoding {
 /// - `label_map.shape` has zero dimension.
 /// - No foreground labels exist, or more than 65 535 do.
 pub fn label_map_to_dicom_seg(
-    label_map: &ritk_annotation::LabelMap,
+    label_map: &ritk_annotation::LabelImage,
     origin: [f64; 3],
     spacing: [f64; 3],
     direction: [f64; 9],
@@ -148,7 +148,7 @@ pub fn label_map_to_dicom_seg(
     })
 }
 
-/// Convert a [`DicomSegmentation`] into a dense `ritk_core` `LabelMap`.
+/// Convert a [`DicomSegmentation`] into a dense [`ritk_annotation::LabelImage`].
 ///
 /// # Mathematical specification
 ///
@@ -169,7 +169,7 @@ pub fn label_map_to_dicom_seg(
 /// - `pixel_data.len() == n_frames` and each frame length is `rows * cols`.
 /// - Every frame must reference a defined segment.
 /// - Restored label IDs are nonzero and unique.
-pub fn dicom_seg_to_label_map(seg: &DicomSegmentation) -> Result<ritk_annotation::LabelMap> {
+pub fn dicom_seg_to_label_map(seg: &DicomSegmentation) -> Result<ritk_annotation::LabelImage> {
     if seg.rows == 0 || seg.cols == 0 {
         bail!(
             "DICOM-SEG has invalid frame geometry: rows={}, cols={}",
@@ -376,6 +376,6 @@ pub fn dicom_seg_to_label_map(seg: &DicomSegmentation) -> Result<ritk_annotation
         }
     }
 
-    ritk_annotation::LabelMap::from_data([nz, seg.rows, seg.cols], data, table)
-        .map_err(|e| anyhow::anyhow!("failed to build LabelMap from DICOM-SEG: {e}"))
+    ritk_annotation::LabelImage::from_data([nz, seg.rows, seg.cols], data, table)
+        .map_err(|e| anyhow::anyhow!("failed to build LabelImage from DICOM-SEG: {e}"))
 }

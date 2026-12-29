@@ -6,6 +6,10 @@ on:
       - 'crates/ritk-dicom/src/**'
       - 'crates/ritk-io/src/format/dicom/**'
       - 'crates/ritk-snap/src/dicom/**'
+      - 'crates/ritk-snap/src/main.rs'
+      - 'crates/ritk-snap/src/windows_console.rs'
+      - 'crates/ritk-snap/Cargo.toml'
+      - 'scripts/windows/check_aster_launch.py'
       - 'crates/ritk-snap/src/app/volume_state.rs'
       - 'crates/ritk-snap/src/volume/image_order_tests.rs'
       - 'crates/ritk-snap/src/render/slice_render.rs'
@@ -33,7 +37,7 @@ on:
       - '.github/workflows/asterslice-registration.yml'
       - 'Cargo.toml'
       - 'Cargo.lock'
-  # Main writes the one cache that pull requests restore (#1556).
+  # Main writes the caches that pull requests restore (#1556).
   push:
     branches: [main]
     paths: *asterslice-registration-paths
@@ -43,18 +47,37 @@ permissions:
   contents: read
 
 jobs:
-  windows:
+  # Feature resolution differs between standalone registration and the GUI.
+  # A cold run spent 19m44s compiling the standalone suites before rebuilding
+  # codecs, I/O and registration for the viewer and reaching the 35m limit.
+  # Give each feature set a separate target cache and run both suites together.
+  registration-and-codecs:
     runs-on: windows-latest
-    # A cold main run takes 27-31 min with the cache save; give main room so
-    # the one cache pull requests restore is always written (#1556).
     timeout-minutes: ${{ github.event_name == 'push' && 50 || 35 }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - &checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - &toolchain
+        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
         with:
           toolchain: 1.97.0
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          shared-key: asterslice-windows-physical-codecs
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Test physical registration without viewer dependencies
+        run: cargo test --locked --release -p ritk-registration --lib physical::tests
+      - name: Test DICOM pixel codecs
+        run: cargo test --locked --release -p ritk-codecs --lib
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: ${{ github.event_name == 'push' && 50 || 35 }}
+    steps:
+      - *checkout
+      - *toolchain
       # A pull request can read caches from main but not from another pull
       # request. When only pull requests ran, 34 of 40 runs started cold
       # (16-29 min compile) and each saved a ~1 GB target archive that only a
@@ -65,10 +88,6 @@ jobs:
         with:
           shared-key: asterslice-windows-registration
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Test physical registration without viewer dependencies
-        run: cargo test --locked --release -p ritk-registration --lib physical::tests
-      - name: Test DICOM pixel codecs
-        run: cargo test --locked --release -p ritk-codecs --lib
       - name: Test scalar pixel import and windowing
         run: cargo test --locked --release -p ritk-snap --lib scalar_precision
       - name: Test native MR stack selection and reload
@@ -199,15 +218,14 @@ jobs:
           }
       - name: Build AsterSlice
         run: cargo build --locked --release -p ritk-snap --bin asterslice
+      - name: Test desktop launch and opt-in console
+        run: python scripts/windows/check_aster_launch.py target/release/asterslice.exe
       - name: Verify the executable against the desktop manifest
         shell: pwsh
         run: |
           $expected = (Get-Content metis.json -Raw | ConvertFrom-Json).version
-          $actual = & .\target\release\asterslice.exe --version
-          if ($LASTEXITCODE -ne 0 -or $actual -cne "asterslice $expected") {
-            throw "Unexpected AsterSlice version: $actual (expected $expected)"
-          }
-          Write-Output $actual
+          python scripts/windows/check_aster_launch.py target/release/asterslice.exe --expect-version $expected
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-FileHash .\target\release\asterslice.exe -Algorithm SHA256 | Format-List
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

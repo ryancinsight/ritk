@@ -3,8 +3,8 @@
 
 use std::io::{Read, Write};
 
+use gaia::domain::core::scalar::Point3r;
 use gaia::Polyline;
-use leto::geometry::Point3;
 
 use crate::parse::{
     detect_byte_order, encode_header, invert_affine, parse_header, read_exact, read_exact_or_end,
@@ -338,7 +338,7 @@ fn read_in<E: ByteOrder>(
                 });
             }
             let (px, py, pz) = voxmm_to_ras(&header.vox_to_ras, voxel_size, [x, y, z]);
-            points.push(Point3::new(px, py, pz));
+            points.push(Point3r::new(px, py, pz));
         }
 
         if n_properties > 0 {

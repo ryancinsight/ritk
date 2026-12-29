@@ -185,7 +185,10 @@ impl InvertDisplacementField {
         let mut vy = vec![0.0f64; n];
         let mut vz = vec![0.0f64; n];
 
-        let interp = |c: [f64; 3], ud: &[f64]| interp_component(ud, dims, c[0], c[1], c[2]);
+        let interp = |c: ritk_spatial::ContinuousIndex<3, ritk_spatial::TensorOrder>,
+                      ud: &[f64]| {
+            interp_component(ud, dims, c[0], c[1], c[2])
+        };
 
         let mut max_err = f64::MAX;
         let mut mean_err = f64::MAX;
@@ -209,8 +212,14 @@ impl InvertDisplacementField {
                         let i = (z * ny + y) * nx + x;
                         // Physical point p + v → continuous index S⁻¹D⁻¹(p + v − o),
                         // returned in tensor order [cz, cy, cx].
-                        let p = geometry.point([z as f64, y as f64, x as f64]);
-                        let ci = geometry.index([p[0] + vx[i], p[1] + vy[i], p[2] + vz[i]]);
+                        let p = geometry.point(ritk_spatial::ContinuousIndex::new([
+                            z as f64, y as f64, x as f64,
+                        ]));
+                        let ci = geometry.index(&ritk_spatial::Point::new([
+                            p[0] + vx[i],
+                            p[1] + vy[i],
+                            p[2] + vz[i],
+                        ]));
                         let cdx = vx[i] + interp(ci, &uxd);
                         let cdy = vy[i] + interp(ci, &uyd);
                         let cdz = vz[i] + interp(ci, &uzd);

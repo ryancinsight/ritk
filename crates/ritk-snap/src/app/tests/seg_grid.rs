@@ -5,7 +5,7 @@ use super::{
 };
 use crate::tools::interaction::ImagePoint;
 use crate::tools::kind::ToolKind;
-use ritk_annotation::LabelMap;
+use ritk_annotation::LabelImage;
 use ritk_dicom::dataset::VR;
 use std::path::Path;
 
@@ -61,7 +61,7 @@ fn labels() -> Vec<u32> {
 }
 
 fn dicom() -> anyhow::Result<ritk_io::DicomSegmentation> {
-    let map = LabelMap::from_data(SHAPE, labels(), crate::label::default_label_table())
+    let map = LabelImage::from_data(SHAPE, labels(), crate::label::default_label_table())
         .map_err(anyhow::Error::msg)?;
     ritk_io::label_map_to_dicom_seg(
         &map,

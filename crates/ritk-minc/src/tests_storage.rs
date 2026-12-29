@@ -117,15 +117,8 @@ fn read_minc_decodes_chunked_deflate_image_like_contiguous_twin() {
     assert_matches_contiguous_twin("chunked-deflate.mnc", ALIGNED, &[DEFLATE_FILTER]);
 }
 
-/// libhdf5 stores every chunk at the full chunk size, edge chunks included
-/// (HDF5 User's Guide, "Chunking in HDF5": a partial edge chunk is still
-/// allocated and written whole). consus-hdf5 0.5.0 expects a v1 B-tree edge
-/// chunk to decode to the trimmed extent and rejects the file with "decoded
-/// chunk byte length does not match edge chunk shape". Most libminc volumes
-/// have extents that are not multiples of the chunk size, so this stays the
-/// acceptance test for the consus fix.
+/// A partial edge chunk is stored at full size by libhdf5.
 #[test]
-#[ignore = "consus-hdf5 0.5.0 rejects full-size HDF5 edge chunks; needs a consus fix"]
 fn read_minc_decodes_libhdf5_edge_chunks_like_contiguous_twin() {
     assert_matches_contiguous_twin("chunked-deflate-edge.mnc", EDGE, &[DEFLATE_FILTER]);
 }

@@ -9,10 +9,10 @@
 //! taken from the machine-readable Table E.1-1 of the innolitics
 //! dicom-standard project (`standard/confidentiality_profile_attributes.json`,
 //! key `rtnLongFullDatesOpt`, 657 rows), which also matches every Basic code
-//! here. The rows are those the hand-maintained lists in `profile.rs` did not
-//! act on (issues #1362, #1363 and #1364); the attributes those lists already
-//! cover stay there until the whole table, with all its option columns, is
-//! generated from the standard (#1365).
+//! here. Alongside the original rows (#1362–1364), the four description
+//! rows migrated in #1810 use PS3.15 2026e Table E.1-1 and PS3.6 Table 6-1.
+//! No profile selects Clean Descriptors. Generation of the complete table
+//! and its option columns remains tracked in #1365.
 //!
 //! # Action codes (PS3.15 E.1.1)
 //! X removes, Z empties or replaces with a dummy, D replaces with a non-empty

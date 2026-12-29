@@ -84,7 +84,11 @@ pub enum TransformDescription {
         components: Vec<Vec<f64>>,
     },
 
-    /// B-spline: control-point displacements on a regular lattice.
+    /// Cubic B-spline control coefficients, with no image prefilter.
+    /// Dimensions, spacing and component planes are tensor ordered (z,y,x).
+    /// The origin is the physical (x,y,z) position of coefficient zero.
+    /// The legacy record implies x-fastest axes. Supply an explicit direction
+    /// through `LiveComposite::with_directions` for oriented grids.
     BSpline {
         /// Control-point grid dimensions.
         grid_dims: Vec<usize>,

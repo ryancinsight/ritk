@@ -227,7 +227,7 @@ fn load_external_rsna_dido_liver_dicom_seg_into_snap_app() {
 }
 
 // Independent pydicom counts after resolving overlaps in frame order.
-fn check_counts(map: &ritk_annotation::LabelMap, expected: &[usize]) {
+fn check_counts(map: &ritk_annotation::LabelImage, expected: &[usize]) {
     for (i, &count) in expected.iter().enumerate() {
         assert_eq!(
             map.count_label(u32::try_from(i + 1).expect("segment number")),

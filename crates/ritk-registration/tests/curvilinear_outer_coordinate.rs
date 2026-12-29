@@ -42,11 +42,17 @@ fn public_curvilinear_paths() -> anyhow::Result<()> {
             direction,
         )?
         .with_coordinate_map(CoordinateMap::CurvilinearArray(
-            CurvilinearArray::try_new(0.5, 40., std::f64::consts::FRAC_PI_6, 0.)?,
+            CurvilinearArray::try_new(
+                ritk_spatial::length_millimetres(0.5),
+                ritk_spatial::length_millimetres(40.),
+                ritk_spatial::angle_radians(std::f64::consts::FRAC_PI_6),
+                ritk_spatial::angle_radians(0.),
+            )?,
         ))?;
         let world = image.index_to_world_native(&index)?;
         let roundtrip = image.world_to_index_native(&world)?;
-        let scalar = image.continuous_index_to_physical_point(&Point::new([3., 0., 2.]));
+        let scalar = image
+            .continuous_index_to_physical_point(&ritk_spatial::ContinuousIndex::new([3., 0., 2.]));
         let inverse =
             image.physical_point_to_continuous_index(&Point::new(expected.map(f64::from)))?;
         let output = warp_label_map(&image, &identity, &image)?;
@@ -97,16 +103,18 @@ fn public_curvilinear_paths() -> anyhow::Result<()> {
 #[test]
 fn singular_outer_direction_rejected_without_panic() -> anyhow::Result<()> {
     let dev = Default::default();
-    let img =
-        Image::new(
-            Tensor::<f32, B>::from_slice_on([4, 2, 3], &[0.; 24], &dev)?,
-            Point::new([10., 0., 0.]),
-            Spacing::new([2., 1., 1.]),
-            Direction::from_row_major([0., -1., 0., 1., 0., 0., 0., 0., 1.]),
-        )?
-        .with_coordinate_map(CoordinateMap::CurvilinearArray(
-            CurvilinearArray::try_new(0.5, 40., std::f64::consts::FRAC_PI_6, 0.)?,
-        ))?;
+    let img = Image::new(
+        Tensor::<f32, B>::from_slice_on([4, 2, 3], &[0.; 24], &dev)?,
+        Point::new([10., 0., 0.]),
+        Spacing::new([2., 1., 1.]),
+        Direction::from_row_major([0., -1., 0., 1., 0., 0., 0., 0., 1.]),
+    )?
+    .with_coordinate_map(CoordinateMap::CurvilinearArray(CurvilinearArray::try_new(
+        ritk_spatial::length_millimetres(0.5),
+        ritk_spatial::length_millimetres(40.),
+        ritk_spatial::angle_radians(std::f64::consts::FRAC_PI_6),
+        ritk_spatial::angle_radians(0.),
+    )?))?;
     let points = Tensor::<f32, B>::from_slice_on([1, 3], &[10., 41., 0.], &dev)?;
     assert!(img
         .world_to_index_native(&points)

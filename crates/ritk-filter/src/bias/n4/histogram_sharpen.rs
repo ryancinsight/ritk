@@ -136,7 +136,10 @@ pub(crate) fn histogram_sharpen(
         return Ok(());
     }
 
-    let bin_width = range / n_bins as f64;
+    let grid = ritk_statistics::BinGrid::<ritk_statistics::ClampOutOfRange>::uniform(
+        w_min, w_max, n_bins,
+    )?;
+    let bin_width = grid.width();
     let w_min_wide = w_min as f64;
 
     let n_dft = next_pow2(n_bins.max(2));
@@ -147,13 +150,13 @@ pub(crate) fn histogram_sharpen(
         scratch.g.resize(n_dft, 0.0);
     }
 
-    // ── 1. Histogram (raw counts) ─────────────────────────────────────────
+    // ── 1. Histogram (raw counts via ritk_statistics::BinGrid) ────────────
     let h = &mut scratch.h[..n_bins];
     h.fill(0.0);
     for &wi in w {
-        let b = (((wi - w_min) as f64 / bin_width).floor() as isize).clamp(0, n_bins as isize - 1)
-            as usize;
-        h[b] += 1.0;
+        if let Some(b) = grid.index(wi) {
+            h[b] += 1.0;
+        }
     }
 
     // ── 2. Circular Gaussian G (ITK normalisation) ────────────────────────

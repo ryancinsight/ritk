@@ -8,13 +8,13 @@ use ritk_core::rejection::assert_rejects;
 
 #[test]
 fn test_dicom_seg_to_label_map_roundtrip_single_label() {
-    use ritk_annotation::{LabelMap, LabelTable};
+    use ritk_annotation::{LabelImage, LabelTable};
 
     let mut table = LabelTable::new();
     table
         .add_label(1, "Label 1", [255, 0, 0, 255].into())
         .unwrap();
-    let original = LabelMap::from_data([2, 2, 2], vec![1u32; 8], table).unwrap();
+    let original = LabelImage::from_data([2, 2, 2], vec![1u32; 8], table).unwrap();
 
     let seg = label_map_to_dicom_seg(
         &original,
@@ -36,7 +36,7 @@ fn test_dicom_seg_to_label_map_roundtrip_single_label() {
 
 #[test]
 fn test_dicom_seg_to_label_map_roundtrip_multi_label() {
-    use ritk_annotation::{LabelMap, LabelTable};
+    use ritk_annotation::{LabelImage, LabelTable};
 
     let mut table = LabelTable::new();
     table
@@ -45,7 +45,7 @@ fn test_dicom_seg_to_label_map_roundtrip_multi_label() {
     table
         .add_label(2, "B", RgbaBytes::new(0, 255, 0, 255))
         .unwrap();
-    let original = LabelMap::from_data([2, 2, 2], vec![1, 1, 0, 2, 2, 0, 1, 2], table).unwrap();
+    let original = LabelImage::from_data([2, 2, 2], vec![1, 1, 0, 2, 2, 0, 1, 2], table).unwrap();
 
     let seg = label_map_to_dicom_seg(
         &original,
@@ -182,7 +182,7 @@ fn test_dicom_seg_to_label_map_sorts_frames_by_physical_position() {
 
 #[test]
 fn test_label_map_dicom_seg_file_roundtrip_identity() {
-    use ritk_annotation::{LabelMap, LabelTable};
+    use ritk_annotation::{LabelImage, LabelTable};
 
     let mut table = LabelTable::new();
     table
@@ -192,7 +192,7 @@ fn test_label_map_dicom_seg_file_roundtrip_identity() {
         .add_label(2, "B", RgbaBytes::new(0, 255, 0, 255))
         .unwrap();
     let original =
-        LabelMap::from_data([2, 3, 2], vec![1, 0, 2, 0, 1, 2, 2, 1, 0, 1, 0, 2], table).unwrap();
+        LabelImage::from_data([2, 3, 2], vec![1, 0, 2, 0, 1, 2, 2, 1, 0, 1, 0, 2], table).unwrap();
 
     let seg = label_map_to_dicom_seg(
         &original,

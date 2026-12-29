@@ -92,7 +92,7 @@ fn analyze_pair_header(pixdim: [f32; 3], originator: [i16; 3]) -> [u8; 348] {
 
 fn assert_frame(name: &str, image: &Image<f32, SequentialBackend, 3>) {
     assert_eq!(
-        image.continuous_index_to_physical_point(&Point::new(VOXEL)),
+        image.continuous_index_to_physical_point(&ritk_spatial::ContinuousIndex::new(VOXEL)),
         Point::new(VOXEL_LPS),
         "{name}: voxel (1, 3, 4)"
     );

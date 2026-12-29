@@ -10,7 +10,7 @@ use coeus_core::{ComputeBackend, Scalar};
 use coeus_tensor::Tensor;
 
 use crate::{transform::point::GridRef, Image};
-use ritk_spatial::{CoordinateMap, Direction, Point, Spacing};
+use ritk_spatial::{ContinuousIndex, CoordinateMap, Direction, Point, Spacing, TensorOrder};
 
 /// 3-D multi-component image volume.
 ///
@@ -176,12 +176,20 @@ where
 
     /// Map a spatial index without treating channels as coordinates.
     #[must_use]
-    pub fn continuous_index_to_physical_point(&self, index: &Point<3>) -> Point<3> {
+    pub fn continuous_index_to_physical_point(
+        &self,
+        index: &ContinuousIndex<3, TensorOrder>,
+    ) -> Point<3> {
         self.grid_ref().continuous_index_to_physical_point(index)
     }
 
     /// Invert the spatial map for an in-domain point.
-    pub fn physical_point_to_continuous_index(&self, point: &Point<3>) -> Result<Point<3>> {
+    ///
+    /// The index is tensor-order (shape-axis order), not a physical point.
+    pub fn physical_point_to_continuous_index(
+        &self,
+        point: &Point<3>,
+    ) -> Result<ContinuousIndex<3, TensorOrder>> {
         self.grid_ref().physical_point_to_continuous_index(point)
     }
 
@@ -534,7 +542,7 @@ mod grid_tests {
         assert_eq!(back.coordinate_map(), src.coordinate_map());
         type V = ColorVolume<f32, MoiraiBackend, 2>;
         let vol = V::from_flat_like_on(vec![1.0; 2 * n], &src, &MoiraiBackend)?;
-        let i = Point::new([3.0, 2.0, 4.0]);
+        let i = ContinuousIndex::<3, TensorOrder>::new([3.0, 2.0, 4.0]);
         let p = vol.continuous_index_to_physical_point(&i);
         assert_eq!(p, src.continuous_index_to_physical_point(&i));
         assert!((p[0] - 0.0103).abs() < 1e-12);
@@ -569,7 +577,7 @@ mod grid_tests {
             &src,
             &SequentialBackend,
         )?;
-        let p = Point::new([1.0, 0.0, 0.0]);
+        let p = ContinuousIndex::<3, TensorOrder>::new([1.0, 0.0, 0.0]);
         assert_eq!(
             rgb.continuous_index_to_physical_point(&p),
             Point::new([5.5, 6.0, -12.5])
