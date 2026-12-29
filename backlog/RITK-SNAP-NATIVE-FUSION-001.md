@@ -7,9 +7,9 @@ M-viewer-advanced builds on the [comparison controls](../docs/manual/comparison-
 - [x] [minor] [Open either source order](https://github.com/ryancinsight/ritk/issues/1876) from View. Set opacity, palette, threshold, secondary level and width. Restore file windows and VOI tables.
 - [x] [minor] Measure [source and fused PET](https://github.com/ryancinsight/ritk/issues/1877) using Part 10 pointer tests for coverage and missing calibration. Verify [phase transitions](https://github.com/ryancinsight/ritk/issues/1884).
 - [x] [patch] Preserve [edits during series selection](https://github.com/ryancinsight/ritk/issues/1890) and [complete measurement labels](https://github.com/ryancinsight/ritk/issues/1887) in narrow panes.
-- [ ] [minor] Verify [installed controls](https://github.com/ryancinsight/ritk/issues/1878) and [CI package delivery](https://github.com/ryancinsight/ritk/issues/1880) on the integrated revision.
+- [x] [minor] Verify [installed controls](https://github.com/ryancinsight/ritk/issues/1878), [CI publication](https://github.com/ryancinsight/ritk/actions/runs/52525796196) and [fresh downloads](../docs/ritk-stable-qualification.md#asterslice-0180-interactive-fusion) of 0.18.0 at `ab92ce433`.
 - [ ] [minor] Qualify [Enhanced PET fusion](https://github.com/ryancinsight/ritk/issues/1896) from selected frames and [publish the reader](https://github.com/ryancinsight/ritk/issues/1899) with the next library cohort.
 - [ ] [patch] Check [routing after reversal](https://github.com/ryancinsight/ritk/issues/1897) and [label placement around obstacles](https://github.com/ryancinsight/ritk/issues/1898).
 - [ ] [minor] Normalize [distinct valid frame references](https://github.com/ryancinsight/ritk/issues/1879) before spatial interpolation.
 - [ ] [minor] Qualify quantitative regions for the separate [PET-folder overlay](https://github.com/ryancinsight/ritk/issues/1881).
-- [ ] [minor] Recompute statistics when [moving or resizing regions](https://github.com/ryancinsight/ritk/issues/1882).
+- [x] [minor] Recompute statistics when [moving or resizing regions](https://github.com/ryancinsight/ritk/issues/1882) in [0.19.0 source](../docs/ritk-stable-qualification.md#asterslice-0190-region-editing).
