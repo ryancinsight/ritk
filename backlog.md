@@ -28,6 +28,8 @@ Target: AsterSlice and RITK 1.0.0. The [sprint plan](docs/ritk-v1-sprint-plan.md
 
 [patch] [Shared colormaps](gap_audit.md#scalar-display-range) preserve finite endpoint contrast. Follow [#1875](https://github.com/ryancinsight/ritk/issues/1875) for the separate geometry and codec work.
 
+[patch] For ritk-registration 0.61.1 and ritk-spatial 0.10.1, repeat the [rigid comparison](docs/ritk-stable-qualification.md#rigid-registration) on the integrated release. Track the remaining geometry providers in [#1868](https://github.com/ryancinsight/ritk/issues/1868).
+
 ## Active release sequence
 
 [major] The external geometry consumer shares Spatial and Image 0.10.0 with Segmentation 0.9.0. Batch index order and remaining raw length APIs stay open in #1173 and #1174.

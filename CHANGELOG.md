@@ -84,6 +84,12 @@
   for whole-number intensities, several vertices now share its position.
 - [patch] A surface beside a voxel that is NaN has finite vertices. They were NaN.
 
+## ritk-registration 0.61.1 and ritk-spatial 0.10.1 (unreleased)
+
+### Changed
+- [patch] Borrow landmark triples and retained matches for rigid fits. Share Leto's checked pose operations while preserving the direction of each transform and rejecting ambiguous half-turn averages.
+- [patch] Reject camera fits without two independent directions.
+
 ## ritk-photogrammetry 0.2.0 (unreleased)
 
 ### Breaking
