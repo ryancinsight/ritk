@@ -291,7 +291,10 @@ fn retained_pet_selection_budgets_the_mask_and_preserves_stored_membership() -> 
         let invalid = phase.select(1).is_none();
         drop(act);
         let _assert = tracing::info_span!("assert").entered();
-        assert!(format!("{rejected:#}").contains("decoded"), "{rejected:#}");
+        assert!(
+            format!("{rejected:#}").contains("decoded volume exceeds budget"),
+            "{rejected:#}"
+        );
         assert!(invalid);
         assert_eq!(phase.selected_index(), 0);
         let padding = phase.selected_padding();

@@ -227,20 +227,15 @@ pub(super) fn decode_spatial_frames(
     let decoded_elements = actual_n
         .checked_mul(frame_pixels)
         .context("DICOM multiframe decoded element count overflows usize")?;
-    let decoded_bytes = decoded_elements
-        .checked_mul(std::mem::size_of::<f32>())
-        .context("DICOM multiframe decoded byte count overflows usize")?;
-    // Stored-value Pixel Padding (0028,0120/0121), classified per frame by the
-    // same decoder as classic slices, then carried through rectification and
-    // resampling below. It allocates only on the first marked sample.
-    let mut padding = StoredPaddingMask::new(decoded_elements);
+    let quantitative = info.bits_allocated == 16
+        && super::super::pet_dimensions::is_enhanced_pet(
+            &first_source.obj.meta().media_storage_sop_class_uid,
+        );
+    // Preflight all coexisting output carriers before reserving samples.
     budget
-        .checked_decoded_bytes(
-            decoded_bytes
-                .checked_add(padding.capacity_bytes())
-                .context("DICOM multiframe decoded byte count overflows usize")?,
-        )
+        .checked_decoded_bytes(output_bytes(decoded_elements, quantitative)?)
         .context("DICOM multiframe decoded volume exceeds budget")?;
+    let mut padding = StoredPaddingMask::new(decoded_elements);
     // Cap the speculative reservation: `n_frames` and `frame_pixels` are
     // header-derived, so a hostile file could otherwise abort on a huge
     // `Vec::with_capacity`. The buffer still grows to its true size as frames
@@ -250,19 +245,6 @@ pub(super) fn decode_spatial_frames(
         std::mem::size_of::<f32>(),
     ));
 
-    let quantitative = info.bits_allocated == 16
-        && super::super::pet_dimensions::is_enhanced_pet(
-            &first_source.obj.meta().media_storage_sop_class_uid,
-        );
-    if quantitative {
-        budget
-            .checked_decoded_bytes(
-                decoded_bytes
-                    .checked_mul(2)
-                    .context("DICOM PET quantitative byte count overflows usize")?,
-            )
-            .context("DICOM PET quantitative volume exceeds budget")?;
-    }
     let mut suv = quantitative.then(Vec::new);
     let selected_frames = || (0..actual_n).map(address);
     for frame in selected_frames() {
@@ -400,26 +382,22 @@ pub(super) fn decode_spatial_frames(
                 &src_positions,
                 report.nominal_spacing,
             );
-            let resampled_bytes = new_n
+            let samples = new_n
                 .checked_mul(frame_pixels)
-                .and_then(|count| count.checked_mul(std::mem::size_of::<f32>()))
-                .and_then(|count| count.checked_mul(if suv.is_some() { 2 } else { 1 }))
-                .and_then(|count| {
-                    count.checked_add(new_n.checked_mul(size_of::<SliceProvenance>())?)
-                })
+                .context("DICOM multiframe resampled count overflows usize")?;
+            let payload = output_bytes(samples, suv.is_some())?;
+            let resampled_bytes = new_n
+                .checked_mul(size_of::<SliceProvenance>())
+                .and_then(|records| records.checked_add(payload))
                 .context("DICOM multiframe resampling byte count overflows usize")?;
             budget
                 .checked_decoded_bytes(resampled_bytes)
                 .context("DICOM multiframe resampled volume exceeds budget")?;
             let mut provenance = Vec::with_capacity(new_n);
             if let Some(records) = rectified_sources.as_mut() {
-                let samples = new_n
-                    .checked_mul(frame_pixels)
-                    .context("CT resampled size overflow")?;
                 let peak = resampled_bytes
                     .checked_add(size_of_val(floats.as_slice()))
                     .and_then(|n| n.checked_add(padding.capacity_bytes()))
-                    .and_then(|n| n.checked_add(StoredPaddingMask::new(samples).capacity_bytes()))
                     .and_then(|n| {
                         n.checked_add(new_n.checked_mul(size_of::<crate::SliceSource>())?)
                     })
@@ -495,4 +473,13 @@ pub(super) fn decode_spatial_frames(
         spacing,
         direction,
     })
+}
+
+/// Each spatial output stores a modality value, an optional quantitative
+/// value and at most one packed padding bit per sample, rounded to words.
+fn output_bytes(samples: usize, quantitative: bool) -> Result<usize> {
+    samples
+        .checked_mul(size_of::<f32>() * (1 + usize::from(quantitative)))
+        .and_then(|bytes| bytes.checked_add(StoredPaddingMask::new(samples).capacity_bytes()))
+        .context("DICOM multiframe decoded byte count overflows usize")
 }

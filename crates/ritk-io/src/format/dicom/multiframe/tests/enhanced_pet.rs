@@ -395,7 +395,27 @@ fn enhanced_pet_interpolates_a_spatial_gap_between_complete_members() {
         second
     });
     let reconstructions = tracing::info_span!("act").in_scope(|| {
-        crate::load_enhanced_pet_volumes(selected).expect("load the reconstructed spatial volume")
+        // Five reconstructed voxels carry two sample planes, one provenance
+        // record per slice and a packed exclusion word, even at a single gate.
+        let bytes =
+            5 * (2 * size_of::<f32>() + size_of::<crate::SliceProvenance>()) + size_of::<u64>();
+        let scan = crate::scan_dicom_path(&selected).expect("scan both members");
+        let decode = |limit| {
+            let b = crate::DicomReadBudget::DEFAULT;
+            let budget = crate::DicomReadBudget::try_new(b.parser(), b.max_retained_bytes(), limit)
+                .expect("valid spatial output budget");
+            crate::load_enhanced_pet_volumes_from_instances(&scan.metadata.slices, &budget)
+        };
+        let error = decode(bytes - 1).expect_err("resampled output is one byte too large");
+        assert!(
+            format!("{error:#}").contains("resampled volume exceeds budget"),
+            "{error:#}"
+        );
+        let exact = decode(bytes).expect("admit the exact reconstructed output");
+        let reference = crate::load_enhanced_pet_volumes(selected)
+            .expect("load the reconstructed spatial volume");
+        assert_eq!(exact, reference);
+        reference
     });
     let _assert = tracing::info_span!("assert").entered();
     let [volume] = reconstructions.as_slice() else {
