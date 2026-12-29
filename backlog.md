@@ -1,5 +1,7 @@
 # RITK execution backlog
 
+[patch] AsterSlice 0.18.1 — Verify [direct file selection](gap_audit.md#direct-dicom-member-selection) against catalog membership before desktop packaging.
+
 [minor] AsterSlice 0.18.0 — [Fuse two series and read PET regions](docs/manual/viewer.md#fuse-two-series-and-read-pet-uptake). Protect phase changes, active gestures and stored exclusions. Qualify the [desktop preview](docs/ritk-stable-qualification.md#asterslice-0180-interactive-fusion) from one integrated revision and verify both public downloads.
 
 [minor] AsterSlice 0.17.0 uses [shared desktop ownership](https://github.com/ryancinsight/ritk/issues/1813), [native picker cancellation](https://github.com/ryancinsight/ritk/issues/1814) and [a third fusion pane](https://github.com/ryancinsight/ritk/issues/1815). The [installed executable matrix](docs/ritk-stable-qualification.md#asterslice-0170-desktop-consumer) passes with platform 0.7.1. See [remaining viewer features](https://github.com/ryancinsight/ritk/issues/1383).
@@ -24,11 +26,15 @@
 
 [minor] ritk-io 0.11.0 — Manual inspection is still required for embedded text. Track wider confidentiality work in #1338 and #1363.
 
+[patch] ritk-nifti — Use the [stored-series trace](gap_audit.md#stored-series-deadline) to identify the active file and operation if the 60-second deadline recurs.
+
 [Atlas v1 dependency backlog and release checklist](docs/atlas-v1-handoffs.md)
 
 Target: AsterSlice and RITK 1.0.0. The [sprint plan](docs/ritk-v1-sprint-plan.md) assigns repository and crate versions, dependencies and acceptance criteria. The [stable qualification record](docs/ritk-stable-qualification.md) tracks the release gates. [Executed verification](gap_audit.md#10-candidate-verification) records completed checks.
 
 [major] [PR #1752](https://github.com/ryancinsight/ritk/pull/1752) shipped [28 aligned versions](CHANGELOG.md#ritk-libraries-for-ritk-io-0190). All [registry checks](docs/ritk-stable-qualification.md#asterslice-0130-desktop-preview-and-ritk-io-0190) passed, including the RGB and grayscale precision test for ritk-png 0.7.0 (#1219).
+
+[patch] [Shared colormaps](gap_audit.md#scalar-display-range) preserve finite endpoint contrast. Follow [#1875](https://github.com/ryancinsight/ritk/issues/1875) for the separate geometry and codec work.
 
 ## Active release sequence
 
@@ -36,9 +42,12 @@ Target: AsterSlice and RITK 1.0.0. The [sprint plan](docs/ritk-v1-sprint-plan.md
 
 Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately checked sprint exits, from its .0 opening gate through its .9 acceptance gate. Use .10+ for remaining required work before opening the next minor. [Patch-by-patch checklist](docs/ritk-stable-qualification.md#patch-sprint-checklist)
 
+[minor] ritk-photogrammetry 0.2.0 — [Optical estimates](docs/adr/0075-capture-priors.md) use published Consus Raster and the merged Theia camera revision. Qualify the Theia registry version before packaging the consumer.
+
 ### Priority work
 
 - [minor] ritk-model 0.7.0 — Maintain the seeded S6 API for one migration release. Verify downstream checkpoints before its planned removal in 0.8 (#1485).
+- [minor] ritk-morphology 0.3.0 — [Qualify binary closing](gap_audit.md#binary-closing) before coordinated publication to the registry and verification of the filter and core consumers.
 - [x] [patch] RITK Filter 0.7.1. Correct [nearest-site selection](gap_audit.md#physical-distance-transform-patch) at ties in physical space ([#1535](https://github.com/ryancinsight/ritk/issues/1535)).
 - [major] RITK I/O 0.10.0. [Study repair](gap_audit.md#native-dataset-recovery-minor) recovers three native encodings and protects correction history. [Ordinary import](https://github.com/ryancinsight/ritk/pull/1443) follows the accepted [source framing decision](docs/adr/0073-dicom-input-framing.md). Verify strict parsing, five Windows cases, [export provenance](gap_audit.md#import-source-framing-patch) and installed viewers for [#1432](https://github.com/ryancinsight/ritk/issues/1432).
 - [patch] Extend four-cycle MRI replay to Firefox. A failed replacement must retain the last accepted frame.

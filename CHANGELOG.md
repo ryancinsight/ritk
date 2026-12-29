@@ -8,6 +8,12 @@
 
 # CHANGELOG
 
+## AsterSlice 0.18.1 (unreleased)
+
+### Fixed
+
+- [patch] Direct DICOM file loads respect the stack selected by the file, including a localizer or MR reformat sharing a series identifier. Geometry and exact-member checks still apply.
+
 ## AsterSlice 0.18.0
 
 ### Added
@@ -71,6 +77,7 @@
 
 ### Changed
 
+- [patch] Use Tyche counters for spatial sampling and support-plane fits. The private sample sequences change. Use Iris grayscale intensity for all four scalar color maps, with nonfinite pixels excluded from the range and displayed in black. Preserve contrast when the finite difference overflows.
 - [minor] Gaia extracts the surfaces of `MarchingCubesFilter` (#1678). The triangles are
   the same, in the same order, and the ball of 136 000 triangles used to compare them
   takes 30 ms instead of 91 ms. Vertices now have normals.
@@ -82,6 +89,12 @@
   with voxels below about a micrometre. Where a voxel equals the isovalue, as is common
   for whole-number intensities, several vertices now share its position.
 - [patch] A surface beside a voxel that is NaN has finite vertices. They were NaN.
+
+## ritk-photogrammetry 0.2.0 (unreleased)
+
+### Breaking
+
+- [major] A model name no longer implies a 6.4 mm active width. To reproduce that calibration when independently known, call `focal_estimate_with_sensor(Some(Length::from_unit::<Millimeter>(6.4)))` using the length types from `theia_camera`. Otherwise `focal_estimate()` uses the 35 mm equivalent or the image-size estimate. See [ADR 0075](docs/adr/0075-capture-priors.md).
 
 ## RITK libraries for ritk-io 0.20.0
 
@@ -156,6 +169,12 @@ labels, label shape statistics, untrained network weights and FSL gradient direc
 - [minor] **Behaviour change:** `joint_label_fusion`, and with it `ritk parcellate` with joint fusion, weighs atlases by how their errors coincide and spreads each voxel's weights over its patch, as Wang et al. 2013 define it. It added the two sums of squares instead, which says nothing about shared errors and gave nearly all the weight to the single closest atlas. Fused labels and confidences change. In the book example's control, three interchangeable atlases now fuse to a Dice of 1.00 on every structure, up from 0.88, 0.95 and 0.91 (#1178).
 - [patch] With normalized patches, ties in `joint_label_fusion` go to the smallest label whatever the atlas order. Rounding in the solve used to decide them (#1178).
 - [patch] `parcellate_with_atlas_set` refuses unusable joint-fusion settings before it registers any atlas, through the new `LabelFusionConfig::validate` (#1178).
+
+## ritk-nifti tests (unreleased)
+
+### Changed
+
+- [patch] Include per-file phase timings in nextest output for the repository stored-series round trip.
 
 ## ritk-nifti 0.10.0
 
@@ -266,6 +285,12 @@ labels, label shape statistics, untrained network weights and FSL gradient direc
 
 - [patch] `compute_label_shape_statistics_extended_from_slices`, `LabelMap::shape_attributes` and `LabelMap::intensity_attributes` measure labels in parallel from two labels up. They compared the label count with a threshold of 1024, so nearly every label image ran on one thread (#1473).
 - [minor] `BinGrid` gains `uniform_f64`, `with_width_f64` and `index_f64`. The Li, Huang and Kittler thresholds and the Chan–Vese initial threshold use it. Chan–Vese now splits the range into 256 bins instead of 255, like the other thresholds, so its initial contour can shift slightly (#1468).
+
+## ritk-morphology 0.3.0 (unreleased)
+
+### Added
+
+- [minor] Choose the Moirai execution policy for binary closing with `close_ball_with`. The default parallel feature reuses scratch within each shard. The original `close_ball` entry point also works without default features. Browser Wasm runs inline.
 
 ## ritk-registration 0.61.0
 

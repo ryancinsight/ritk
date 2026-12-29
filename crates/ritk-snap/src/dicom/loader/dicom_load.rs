@@ -403,7 +403,8 @@ fn loaded_volume_from_color_flat(
 
 /// Load an unambiguous DICOM directory, indexed DICOMDIR, or explicitly selected file.
 ///
-/// The provider scans once and applies series identity before pixel decoding.
+/// A selected file uses the same display partition as the series browser.
+/// Revalidate its exact members, series identity and geometry before decoding.
 /// Unsupported or ambiguous inputs return the provider error without a color-probe fallback.
 ///
 /// # Errors
@@ -411,41 +412,32 @@ fn loaded_volume_from_color_flat(
 pub fn load_dicom_volume<P: AsRef<Path>>(path: P) -> Result<LoadedVolume> {
     let path = path.as_ref();
     info!("loading DICOM volume");
-    let mut volume = match ritk_io::scan_dicom_path(path) {
-        Ok(series) => load_volume_from_scanned_series(series)?,
-        Err(error) => standalone_selection(path)
-            .ok_or(error)
-            .context("failed to scan DICOM input")??,
+    let mut volume = if path.is_file() && !super::scan::is_index(path) {
+        selection::load_selected_file(path)?
+    } else {
+        match ritk_io::scan_dicom_path(path) {
+            Ok(series) => load_volume_from_scanned_series(series)?,
+            Err(error) => standalone_selection(path)
+                .ok_or(error)
+                .context("failed to scan DICOM input")??,
+        }
     };
     volume.source = Some(path.to_path_buf());
     Ok(volume)
 }
 
-/// Only fall back for an explicit file or an unambiguous directory. An
-/// authoritative index must never be bypassed by a direct file read.
+/// An ambiguous directory or an authoritative index cannot be replaced
+/// with a directly read standalone file.
 fn standalone_selection(path: &Path) -> Option<Result<LoadedVolume>> {
-    if path.is_dir() {
-        let entries = ritk_io::DicomStudyCatalog::display_entries(path).ok()?;
-        let [entry] = entries.as_slice() else {
-            return None;
-        };
-        return entry
-            .series_instance_uid()
-            .is_empty()
-            .then(|| load_volume_from_series_info(entry));
-    }
-    if !path.is_file() || path.is_symlink() || super::scan::is_index(path) {
+    if !path.is_dir() {
         return None;
     }
-    let root = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    for entry in std::fs::read_dir(root).ok()? {
-        if super::scan::is_index(&entry.ok()?.path()) {
-            return None;
-        }
-    }
-    let image = StandaloneCt::open(path, ritk_io::DicomReadBudget::DEFAULT).ok()?;
-    Some(load_standalone(image))
+    let entries = ritk_io::DicomStudyCatalog::display_entries(path).ok()?;
+    let [entry] = entries.as_slice() else {
+        return None;
+    };
+    entry
+        .series_instance_uid()
+        .is_empty()
+        .then(|| load_volume_from_series_info(entry))
 }

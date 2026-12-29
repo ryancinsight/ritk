@@ -79,7 +79,7 @@ pub fn largest_26(input: &[u8], dims: [usize; 3], label: u8) -> Option<Vec<u8>> 
     Some(out)
 }
 
-// In-place separable 1D squared Euclidean distance transform (Felzenszwalb &
+// Separable 1D squared Euclidean distance transform (Felzenszwalb &
 // Huttenlocher parabolic lower envelope). Exact for all values < 255; values
 // saturated at 255 stay >= 255 because `square <= 225 < 255` for radius <= 15.
 fn edt_1d_sat(f: &[u8], out: &mut [u8], v: &mut [usize], z: &mut [f64]) {
@@ -143,34 +143,52 @@ fn edt_1d_sat(f: &[u8], out: &mut [u8], v: &mut [usize], z: &mut [f64]) {
     }
 }
 
-fn within(mut d: Vec<u8>, dims: [usize; 3], _radius: usize, square: u8) -> Vec<u8> {
-    let [nx, ny, nz] = dims;
-    let stride_x = ny * nz;
-    let max_n = nx.max(ny).max(nz);
-    let n_workers = if d.len() >= 131_072 {
-        std::thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(1)
-            .min(nx.max(1))
-    } else {
-        1
-    };
+// Both passes start from binary costs (zero or infinity). The first axis
+// needs only the nearest seed in each direction. Saturating distances above
+// 255 cannot affect any result because the largest supported radius is 15.
+fn binary_line(row: &mut [u8]) {
+    let mut distance = u8::MAX;
+    for value in row.iter_mut() {
+        distance = if *value == 0 {
+            0
+        } else {
+            distance.saturating_add(1)
+        };
+        *value = distance;
+    }
+    distance = u8::MAX;
+    for value in row.iter_mut().rev() {
+        distance = (*value).min(distance.saturating_add(1));
+        *value = distance.saturating_mul(distance);
+    }
+}
 
-    // Z and Y passes are completely independent per X-plane: parallelize across
-    // disjoint X-plane chunks with per-worker reusable scratch buffers.
-    let process_plane = |plane: &mut [u8],
-                         line_in: &mut [u8],
-                         line_out: &mut [u8],
-                         v: &mut [usize],
-                         z: &mut [f64]| {
+// Only the strided Y axis needs per-shard heap scratch.
+struct Scratch {
+    lines: Vec<u8>,
+    sites: Vec<usize>,
+    breaks: Vec<f64>,
+}
+
+impl Scratch {
+    fn new(n: usize) -> Self {
+        Self {
+            lines: vec![0; 2 * n],
+            sites: vec![0; n],
+            breaks: vec![0.0; n + 1],
+        }
+    }
+
+    fn plane(&mut self, plane: &mut [u8], ny: usize, nz: usize) {
+        let (line_in, line_out) = self.lines.split_at_mut(ny);
+        let v = self.sites.as_mut_slice();
+        let z = self.breaks.as_mut_slice();
         // Z axis (contiguous rows)
         for row in plane.chunks_exact_mut(nz) {
             if row.iter().all(|&x| x == u8::MAX) {
                 continue;
             }
-            line_in[..nz].copy_from_slice(row);
-            edt_1d_sat(&line_in[..nz], &mut line_out[..nz], v, z);
-            row.copy_from_slice(&line_out[..nz]);
+            binary_line(row);
         }
         // Y axis (stride nz)
         for k in 0..nz {
@@ -190,80 +208,70 @@ fn within(mut d: Vec<u8>, dims: [usize; 3], _radius: usize, square: u8) -> Vec<u
                 plane[j * nz + k] = line_out[j];
             }
         }
-    };
+    }
+}
 
-    if n_workers <= 1 {
-        let mut line_in = vec![0u8; max_n];
-        let mut line_out = vec![0u8; max_n];
-        let mut v = vec![0usize; max_n];
-        let mut z = vec![0.0f64; max_n + 1];
-        for plane in d.chunks_exact_mut(stride_x) {
-            process_plane(plane, &mut line_in, &mut line_out, &mut v, &mut z);
-        }
-    } else {
-        let planes_per_worker = nx.div_ceil(n_workers);
-        std::thread::scope(|scope| {
-            for chunk in d.chunks_mut(planes_per_worker * stride_x) {
-                scope.spawn(move || {
-                    let mut line_in = vec![0u8; ny.max(nz)];
-                    let mut line_out = vec![0u8; ny.max(nz)];
-                    let mut v = vec![0usize; ny.max(nz)];
-                    let mut z = vec![0.0f64; ny.max(nz) + 1];
-                    for plane in chunk.chunks_exact_mut(stride_x) {
-                        process_plane(plane, &mut line_in, &mut line_out, &mut v, &mut z);
-                    }
-                });
-            }
-        });
+type PlanePass = fn(&mut [u8], usize, usize);
+
+#[cfg(not(feature = "parallel"))]
+fn serial_planes(data: &mut [u8], ny: usize, nz: usize) {
+    let mut scratch = Scratch::new(ny);
+    for plane in data.chunks_exact_mut(ny * nz) {
+        scratch.plane(plane, ny, nz);
+    }
+}
+
+#[cfg(feature = "parallel")]
+fn planes_with<P: moirai_parallel::ExecutionPolicy>(data: &mut [u8], ny: usize, nz: usize) {
+    moirai_parallel::for_each_chunk_mut_with_state::<P, _, _, _, _>(
+        data,
+        ny * nz,
+        || Scratch::new(ny),
+        |state, plane| state.plane(plane, ny, nz),
+    );
+}
+
+// Each YZ cost c covers the interval |dx|² <= square - c on the last
+// axis. Store reach plus one so zero denotes an empty interval. A forward
+// sweep marks hits in bit 7 and keeps the local reach (at most 16) below it
+// for the reverse sweep. No X-line transposes or volume-sized hit mask.
+fn finish_x(data: &mut [u8], stride: usize, square: u8, hit: u8, miss: u8) {
+    const TILE: usize = 2048;
+    const HIT: u8 = 0x80;
+    let mut reach = [0u8; 256];
+    for dx in 0..=15u8 {
+        let Some(limit) = square.checked_sub(dx * dx) else {
+            break;
+        };
+        reach[..=usize::from(limit)].fill(dx + 1);
     }
 
-    let mut line_in = vec![0u8; nx];
-    let mut line_out = vec![0u8; nx];
-    let mut v = vec![0usize; nx];
-    let mut z = vec![0.0f64; nx + 1];
-
-    // X axis (stride ny * nz) in cache-friendly strips
-    const STRIP: usize = 32;
-    let mut strip_in = vec![0u8; nx * STRIP];
-    let mut strip_out = vec![0u8; nx * STRIP];
-    let mut yz = 0usize;
-    while yz < stride_x {
-        let w = (stride_x - yz).min(STRIP);
-        for i in 0..nx {
-            let src = &d[i * stride_x + yz..][..w];
-            strip_in[i * w..(i + 1) * w].copy_from_slice(src);
-        }
-        for c in 0..w {
-            let mut any = false;
-            for i in 0..nx {
-                let val = strip_in[i * w + c];
-                line_in[i] = val;
-                if val != u8::MAX {
-                    any = true;
-                }
-            }
-            if !any {
-                for i in 0..nx {
-                    strip_out[i * w + c] = u8::MAX;
-                }
-                continue;
-            }
-            edt_1d_sat(&line_in[..nx], &mut line_out[..nx], &mut v, &mut z);
-            for i in 0..nx {
-                strip_out[i * w + c] = line_out[i];
+    // Adjacent columns share cache lines. Each tile reuses this bounded
+    // array, independent of the number of X planes.
+    let mut carry = [0u8; TILE];
+    for start in (0..stride).step_by(TILE) {
+        let width = TILE.min(stride - start);
+        let active = &mut carry[..width];
+        active.fill(0);
+        for plane in data.chunks_exact_mut(stride) {
+            for (state, cost) in active.iter_mut().zip(&mut plane[start..][..width]) {
+                let local = reach[usize::from(*cost)];
+                *state = state.saturating_sub(1).max(local);
+                *cost = local | (u8::from(*state != 0) << 7);
             }
         }
-        for i in 0..nx {
-            let dst = &mut d[i * stride_x + yz..][..w];
-            dst.copy_from_slice(&strip_out[i * w..(i + 1) * w]);
+        active.fill(0);
+        for plane in data.chunks_exact_mut(stride).rev() {
+            for (state, cost) in active.iter_mut().zip(&mut plane[start..][..width]) {
+                *state = state.saturating_sub(1).max(*cost & !HIT);
+                *cost = if (*cost & HIT) | *state != 0 {
+                    hit
+                } else {
+                    miss
+                };
+            }
         }
-        yz += w;
     }
-
-    for x in &mut d {
-        *x = u8::from(*x <= square);
-    }
-    d
 }
 
 /// Padded spherical closing. An open erosion ball excludes points *exactly*
@@ -274,6 +282,49 @@ pub fn close_ball(
     dims: [usize; 3],
     radius: usize,
     open_erosion: bool,
+) -> Option<Vec<u8>> {
+    #[cfg(feature = "parallel")]
+    {
+        // Keep the existing crossover in padded voxels for legacy callers.
+        close_ball_with::<moirai_parallel::AdaptiveWithThreshold<131_072>>(
+            input,
+            dims,
+            radius,
+            open_erosion,
+        )
+    }
+    #[cfg(not(feature = "parallel"))]
+    {
+        close_ball_impl(input, dims, radius, open_erosion, serial_planes)
+    }
+}
+
+/// Like [`close_ball`], with a caller-selected Moirai policy for the Y/Z passes.
+///
+/// Enabled by the default `parallel` feature. Use `moirai_parallel::Sequential`
+/// to avoid nested dispatch in an already parallel batch. Browser Wasm always
+/// executes inline, even if the requested policy would start workers.
+#[cfg(feature = "parallel")]
+pub fn close_ball_with<P: moirai_parallel::ExecutionPolicy>(
+    input: &[u8],
+    dims: [usize; 3],
+    radius: usize,
+    open_erosion: bool,
+) -> Option<Vec<u8>> {
+    let planes: PlanePass = if cfg!(all(target_family = "wasm", target_os = "unknown")) {
+        planes_with::<moirai_parallel::Sequential>
+    } else {
+        planes_with::<P>
+    };
+    close_ball_impl(input, dims, radius, open_erosion, planes)
+}
+
+fn close_ball_impl(
+    input: &[u8],
+    dims: [usize; 3],
+    radius: usize,
+    open_erosion: bool,
+    planes: PlanePass,
 ) -> Option<Vec<u8>> {
     if !(1..=15).contains(&radius) || count(dims)? != input.len() {
         return None;
@@ -294,128 +345,25 @@ pub fn close_ball(
         }
     }
     let sq = (radius * radius) as u8;
-    let mut expanded = within(d, padded, radius, sq);
-    for v in &mut expanded {
-        *v = if *v == 0 { 0 } else { 255 };
-    }
-    let border = within(expanded, padded, radius, sq - u8::from(open_erosion));
-    let mut output = Vec::with_capacity(input.len());
+    let [_, ny, nz] = padded;
+    // Each synchronous plane pass joins before X reads across planes.
+    // Dilation hits become infinite costs for the background transform.
+    planes(&mut d, ny, nz);
+    finish_x(&mut d, ny * nz, sq, 255, 0);
+    planes(&mut d, ny, nz);
+    let erosion = sq - u8::from(open_erosion);
+    finish_x(&mut d, ny * nz, erosion, 0, 1);
+
+    // Each destination ends before the next source row. Compact in place
+    // and release the halo, especially for thin inputs with large radii.
     for i in 0..x * y {
-        output.extend(border[row(i)..][..z].iter().map(|v| 1 - v));
+        let start = row(i);
+        d.copy_within(start..start + z, i * z);
     }
-    Some(output)
+    d.truncate(input.len());
+    d.shrink_to_fit();
+    Some(d)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn runs_connect_diagonals_but_do_not_wrap() {
-        let mut input = vec![0; 64];
-        for i in [0, 21, 42, 43, 15] {
-            input[i] = 1;
-        }
-        let out = largest_26(&input, [4, 4, 4], 1).expect("valid dimensions");
-        assert_eq!(out.iter().sum::<u8>(), 4);
-        assert_eq!(out[15], 0);
-        assert!(largest_26(&input, [4, 4, 5], 1).is_none());
-    }
-    #[test]
-    fn ball_closes_holes_without_losing_cropped_planes() {
-        let mut m = vec![1; 7 * 7 * 7];
-        m[171] = 0;
-        let out = close_ball(&m, [7; 3], 2, false).expect("valid radius");
-        assert!(out.iter().all(|&v| v == 1));
-        m.fill(0);
-        m[171] = 1;
-        assert_eq!(close_ball(&m, [7; 3], 2, false).expect("valid radius"), m);
-        assert!(close_ball(&m, [7; 3], 16, true).is_none());
-        assert_eq!(
-            close_ball(&m, [7; 3], 1, true)
-                .expect("valid radius")
-                .iter()
-                .sum::<u8>(),
-            7
-        );
-    }
-
-    fn within_ref(mut d: Vec<u8>, dims: [usize; 3], radius: usize, square: u8) -> Vec<u8> {
-        let mut next = vec![255; d.len()];
-        let mut stride = 1;
-        for n in dims.into_iter().rev() {
-            let block = n * stride;
-            next.copy_from_slice(&d);
-            for k in 1..=radius.min(n - 1) {
-                let cost = (k * k) as u8;
-                for (src, dst) in d.chunks_exact(block).zip(next.chunks_exact_mut(block)) {
-                    let shift = k * stride;
-                    let length = block - shift;
-                    for (s, t) in src[shift..].iter().zip(&mut dst[..length]) {
-                        *t = (*t).min(s.saturating_add(cost));
-                    }
-                    for (s, t) in src[..length].iter().zip(&mut dst[shift..]) {
-                        *t = (*t).min(s.saturating_add(cost));
-                    }
-                }
-            }
-            core::mem::swap(&mut d, &mut next);
-            stride = block;
-        }
-        for x in &mut d {
-            *x = u8::from(*x <= square);
-        }
-        d
-    }
-
-    fn close_ball_ref(
-        input: &[u8],
-        dims: [usize; 3],
-        radius: usize,
-        open_erosion: bool,
-    ) -> Vec<u8> {
-        let [x, y, z] = dims;
-        let padded = [x + 2 * radius, y + 2 * radius, z + 2 * radius];
-        let mut d = vec![255; padded[0] * padded[1] * padded[2]];
-        let row = |i: usize| ((i / y + radius) * padded[1] + (i % y + radius)) * padded[2] + radius;
-        for (i, line) in input.chunks_exact(z).enumerate() {
-            for (&val, dist) in line.iter().zip(&mut d[row(i)..][..z]) {
-                if val != 0 {
-                    *dist = 0;
-                }
-            }
-        }
-        let sq = (radius * radius) as u8;
-        let mut expanded = within_ref(d, padded, radius, sq);
-        for v in &mut expanded {
-            *v = if *v == 0 { 0 } else { 255 };
-        }
-        let border = within_ref(expanded, padded, radius, sq - u8::from(open_erosion));
-        let mut output = Vec::with_capacity(input.len());
-        for i in 0..x * y {
-            output.extend(border[row(i)..][..z].iter().map(|v| 1 - v));
-        }
-        output
-    }
-
-    #[test]
-    fn edt_close_ball_matches_reference_all_radii() {
-        let dims = [9, 11, 13];
-        let mut seed = 0x1234_5678_9abc_def0u64;
-        let input: Vec<u8> = (0..dims[0] * dims[1] * dims[2])
-            .map(|_| {
-                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
-                u8::from((seed >> 60) < 3)
-            })
-            .collect();
-        for radius in 1..=15 {
-            for open_erosion in [false, true] {
-                let got = close_ball(&input, dims, radius, open_erosion).expect("valid radius");
-                let exp = close_ball_ref(&input, dims, radius, open_erosion);
-                assert_eq!(
-                    got, exp,
-                    "mismatch for radius={radius} open_erosion={open_erosion}"
-                );
-            }
-        }
-    }
-}
+mod tests;

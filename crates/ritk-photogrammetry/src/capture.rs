@@ -3,6 +3,7 @@ use crate::raster::RgbImage;
 use consus_raster::exif::Orientation;
 use consus_raster::{jpeg, DecodeLimits, PixelFormat};
 use std::path::Path;
+use theia_camera::{FocalPrior, Length, Millimeter};
 
 const MAX_ENCODED_BYTES: usize = 64 * 1024 * 1024;
 const JPEG_LIMITS: DecodeLimits = DecodeLimits {
@@ -24,113 +25,6 @@ pub struct Photo {
     pub model: Option<String>,
 }
 
-/// Extract the first APP1 (`0xFFE1`) `Exif\0\0` payload from a JPEG byte slice.
-fn extract_exif_app1(bytes: &[u8]) -> Option<&[u8]> {
-    if bytes.len() < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8 {
-        return None;
-    }
-    let mut pos = 2usize;
-    while pos + 1 < bytes.len() {
-        while pos < bytes.len() && bytes[pos] == 0xFF {
-            pos += 1;
-        }
-        if pos >= bytes.len() {
-            return None;
-        }
-        let marker = bytes[pos];
-        pos += 1;
-        if marker == 0xDA || marker == 0xD9 {
-            return None;
-        }
-        if marker == 0x00 || (0xD0..=0xD8).contains(&marker) || marker == 0x01 {
-            continue;
-        }
-        if pos + 2 > bytes.len() {
-            return None;
-        }
-        let seg_len = u16::from_be_bytes([bytes[pos], bytes[pos + 1]]) as usize;
-        if seg_len < 2 || pos + seg_len > bytes.len() {
-            return None;
-        }
-        let payload = &bytes[pos + 2..pos + seg_len];
-        if marker == 0xE1 && payload.starts_with(b"Exif\0\0") {
-            return Some(payload);
-        }
-        pos += seg_len;
-    }
-    None
-}
-
-/// EXIF/TIFF offsets are relative to the byte-order marker. Restrict traversal
-/// to IFD0 and its single EXIF subdirectory, never follow thumbnail chains.
-fn optics(bytes: &[u8]) -> Option<(Option<f64>, Option<f64>, Option<String>)> {
-    let b = bytes.strip_prefix(b"Exif\0\0").unwrap_or(bytes);
-    let le = match b.get(..2)? {
-        b"II" => true,
-        b"MM" => false,
-        _ => return None,
-    };
-    let word = |i: usize| -> Option<u16> {
-        let x = b.get(i..i.checked_add(2)?)?.try_into().ok()?;
-        Some(if le {
-            u16::from_le_bytes(x)
-        } else {
-            u16::from_be_bytes(x)
-        })
-    };
-    let long = |i: usize| -> Option<u32> {
-        let x = b.get(i..i.checked_add(4)?)?.try_into().ok()?;
-        Some(if le {
-            u32::from_le_bytes(x)
-        } else {
-            u32::from_be_bytes(x)
-        })
-    };
-    if word(2)? != 42 {
-        return None;
-    }
-    let tag = |offset: usize, id: u16| -> Option<usize> {
-        let n = word(offset)? as usize;
-        let p = offset.checked_add(2)?;
-        if p.checked_add(n * 12)? > b.len() {
-            return None;
-        }
-        (0..n).map(|i| p + i * 12).find(|&i| word(i) == Some(id))
-    };
-    let root = long(4)? as usize;
-    let model = tag(root, 272).and_then(|i| {
-        let count = long(i + 4)? as usize;
-        if word(i + 2)? != 2 || count > 128 {
-            return None;
-        }
-        let start = if count > 4 {
-            long(i + 8)? as usize
-        } else {
-            i + 8
-        };
-        Some(
-            std::str::from_utf8(b.get(start..start.checked_add(count)?)?)
-                .ok()?
-                .trim_end_matches('\0')
-                .to_owned(),
-        )
-    });
-    let exif = long(tag(root, 34665)? + 8)? as usize;
-    let focal = tag(exif, 37386).and_then(|i| {
-        if word(i + 2)? != 5 || long(i + 4)? != 1 {
-            return None;
-        }
-        let p = long(i + 8)? as usize;
-        let f = long(p)? as f64 / long(p.checked_add(4)?)? as f64;
-        (0.1..2000.).contains(&f).then_some(f)
-    });
-    let equiv = tag(exif, 41989)
-        .and_then(|i| word(i + 8))
-        .filter(|&v| v > 0)
-        .map(f64::from);
-    Some((focal, equiv, model))
-}
-
 type DecodedRgbMeta = (
     RgbImage,
     Orientation,
@@ -139,16 +33,25 @@ type DecodedRgbMeta = (
     Option<String>,
 );
 
-fn decode_rgb_with_meta(path: &Path) -> Result<DecodedRgbMeta, String> {
+fn decode_rgb_with_meta(path: &Path, want_optics: bool) -> Result<DecodedRgbMeta, String> {
     let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
     if !meta.is_file() || meta.len() > MAX_ENCODED_BYTES as u64 {
         return Err("Unsupported image file size".into());
     }
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    let (focal_mm, equivalent_mm, model) = extract_exif_app1(&bytes)
-        .and_then(optics)
-        .unwrap_or_default();
-    let decoded = jpeg::decode(&bytes, JPEG_LIMITS).map_err(|e| e.to_string())?;
+    let (decoded, tags) = if want_optics {
+        jpeg::decode_with_optics(&bytes, JPEG_LIMITS).map_err(|e| e.to_string())?
+    } else {
+        let image = jpeg::decode(&bytes, JPEG_LIMITS).map_err(|e| e.to_string())?;
+        (image, theia_camera::OpticalView::default())
+    };
+    let prior = FocalPrior::from(tags);
+    let focal_mm = prior
+        .focal
+        .map(|f| f.in_unit::<Millimeter>())
+        .filter(|f| (0.1..2000.0).contains(f));
+    let equivalent_mm = prior.equivalent.map(|f| f.in_unit::<Millimeter>());
+    let model = tags.model.map(str::to_owned);
     let w = decoded.width();
     let h = decoded.height();
     let orient = decoded.orientation();
@@ -176,7 +79,7 @@ fn decode_rgb_with_meta(path: &Path) -> Result<DecodedRgbMeta, String> {
 impl Photo {
     /// Read, orient, and downscale a JPEG photograph to the requested width.
     pub fn read(path: &Path, width: u32) -> Result<Self, String> {
-        let (rgb, orient, focal_mm, equivalent_mm, model) = decode_rgb_with_meta(path)?;
+        let (rgb, orient, focal_mm, equivalent_mm, model) = decode_rgb_with_meta(path, true)?;
         let (w, h) = rgb.dimensions();
         if w.min(h) < 64
             || w.max(h) > w.min(h).saturating_mul(3)
@@ -211,7 +114,7 @@ impl Photo {
         min_width: u32,
         min_height: u32,
     ) -> Result<RgbImage, String> {
-        let (rgb, orient, _, _, _) = decode_rgb_with_meta(path)?;
+        let (rgb, orient, _, _, _) = decode_rgb_with_meta(path, false)?;
         let oriented = rgb.apply_orientation(orient);
         let (ow, oh) = oriented.dimensions();
         let target_w = max_width.min(ow).max(min_width);
@@ -224,16 +127,19 @@ impl Photo {
         })
     }
 
-    /// Estimate pinhole focal length in pixels from EXIF metadata or image size.
+    /// Estimate from equivalent focal length or image size without assuming a device.
     pub fn focal_estimate(&self) -> f64 {
-        let side = self.rgb.width().max(self.rgb.height()) as f64;
-        if let Some(f) = self
-            .focal_mm
-            .filter(|_| self.model.as_deref() == Some("Pixel 10a"))
-        {
-            return side * f / 6.4;
-        }
-        self.equivalent_mm.map_or(side * 0.8, |f| side * f / 36.)
+        self.focal_estimate_with_sensor(None)
+    }
+
+    /// Estimate with an optional active long-axis width supplied by the application.
+    pub fn focal_estimate_with_sensor(&self, sensor: Option<Length>) -> f64 {
+        let prior = FocalPrior {
+            focal: self.focal_mm.map(Length::from_unit::<Millimeter>),
+            equivalent: self.equivalent_mm.map(Length::from_unit::<Millimeter>),
+        };
+        let (w, h) = self.rgb.dimensions();
+        prior.estimate(w, h, sensor).unwrap_or(0.0)
     }
 }
 
@@ -242,10 +148,43 @@ mod tests {
     use super::*;
 
     #[test]
-    fn corrupt_directory() {
-        assert!(optics(b"II*\0\xff\xff\xff\xff").is_none());
-        assert!(optics(&[]).is_none());
-        assert!(extract_exif_app1(&[]).is_none());
+    fn model_without_exif_directory() {
+        let _trace = tracing::subscriber::set_default(
+            tracing_subscriber::fmt()
+                .with_span_events(tracing_subscriber::fmt::format::FmtSpan::FULL)
+                .with_test_writer()
+                .finish(),
+        );
+        let arrange = tracing::info_span!("arrange").entered();
+        let pixels = vec![128; 256 * 192];
+        let jpeg = jpeg::encode_gray(&pixels, 256, 192, 95).expect("encode fixture");
+        let mut bytes = vec![255, 216, 255, 225, 0, 34];
+        bytes.extend_from_slice(b"Exif\0\0II*\0\x08\0\0\0\x01\0");
+        bytes.extend_from_slice(b"\x10\x01\x02\0\x04\0\0\0Z12\0\0\0\0\0");
+        bytes.extend_from_slice(&jpeg[2..]);
+        let path = std::env::temp_dir().join(format!("ritk_root_{}.jpg", std::process::id()));
+        let mut file = std::fs::File::create_new(&path).expect("create fixture");
+        std::io::Write::write_all(&mut file, &bytes).expect("write fixture");
+        drop(file);
+        drop(arrange);
+        let result = tracing::info_span!("act").in_scope(|| Photo::read(&path, 128));
+        let _ = std::fs::remove_file(path);
+        let _assert = tracing::info_span!("assert").entered();
+        let mut photo = result.expect("read model-only JPEG");
+        assert_eq!(photo.model.as_deref(), Some("Z12"));
+        assert!(photo.focal_mm.is_none() && photo.equivalent_mm.is_none());
+        photo.focal_mm = Some(4.0);
+        photo.equivalent_mm = Some(27.0);
+        // Both fractions are exactly representable: 27/36 and 4/8.
+        assert_eq!(photo.focal_estimate(), 96.0);
+        photo.model = Some("Pixel 10a".into());
+        assert_eq!(photo.focal_estimate(), 96.0);
+        let span = Length::from_unit::<Millimeter>(8.0);
+        assert_eq!(photo.focal_estimate_with_sensor(Some(span)), 64.0);
+        for width in [0.0, -8.0, f64::NAN, f64::INFINITY] {
+            let invalid = Length::from_unit::<Millimeter>(width);
+            assert_eq!(photo.focal_estimate_with_sensor(Some(invalid)), 96.0);
+        }
     }
 
     #[test]

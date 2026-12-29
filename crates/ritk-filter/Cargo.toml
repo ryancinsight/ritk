@@ -17,7 +17,7 @@ coeus-spatial.workspace = true
 ritk-core = { path = "../ritk-core", version = "0.16.0" }
 ritk-image = { path = "../ritk-image", features = ["test-helpers"], version = "0.10.1" }
 ritk-wgpu-compat = { path = "../ritk-wgpu-compat", version = "0.2.1" }
-ritk-morphology = { path = "../ritk-morphology", version = "0.2.2" }
+ritk-morphology = { path = "../ritk-morphology", version = "0.3.0" }
 ritk-annotation = { workspace = true }
 ritk-tensor-ops = { path = "../ritk-tensor-ops", version = "0.8.0" }
 ritk-statistics = { path = "../ritk-statistics", version = "0.11.1" }
@@ -29,6 +29,7 @@ apollo-fft = { workspace = true }
 eunomia = { workspace = true }
 gaia = { workspace = true }
 gaia-cartesian = { workspace = true }
+iris = { workspace = true }
 rand = { workspace = true }
 mnemosyne = { workspace = true }
 moirai = { workspace = true }

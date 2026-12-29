@@ -141,32 +141,59 @@ fn nifti_files(dir: &Path, files: &mut Vec<PathBuf>) {
 /// `scl_slope = 0` (dcm2niix's unscaled OpenNeuro T1w) and samples.
 #[test]
 fn every_repository_file_round_trips_byte_identical_through_stored_series() {
-    let mut files = Vec::new();
-    nifti_files(&repository(""), &mut files);
-    files.sort();
+    // Nextest terminates the process at the deadline. Emit each span before
+    // doing the work and write directly to the captured subprocess stream.
+    let _trace = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_span_events(tracing_subscriber::fmt::format::FmtSpan::FULL)
+            .with_writer(std::io::stderr)
+            .with_ansi(false)
+            .finish(),
+    );
+    let files = tracing::info_span!("arrange").in_scope(|| {
+        let mut files = Vec::new();
+        nifti_files(&repository(""), &mut files);
+        files.sort();
+        files
+    });
     let mut unsupported = Vec::new();
     let mut round_tripped = 0;
     for path in &files {
         let name = path.strip_prefix(repository("")).expect("under test_data");
-        let Ok(document) = NiftiDocument::read(path) else {
-            unsupported.push(name.to_path_buf());
-            continue;
+        let _fixture = tracing::info_span!("fixture", path = %name.display()).entered();
+        let document =
+            tracing::info_span!("act", phase = "decode").in_scope(|| NiftiDocument::read(path));
+        let document = match document {
+            Ok(document) => document,
+            Err(error) => {
+                tracing::info!(%error, "unsupported input");
+                unsupported.push(name.to_path_buf());
+                continue;
+            }
         };
-        let series = document.to_stored_series().expect("stored read");
-        let written = NiftiDocument::from_stored_series_with_metadata(
-            "nifti",
-            &series,
-            document.metadata(),
-            [],
-        )
-        .expect("stored write");
-        assert!(
-            written.uncompressed_bytes() == document.uncompressed_bytes(),
-            "{} differs after a stored round trip",
-            name.display()
-        );
+        let _source =
+            tracing::info_span!("source", bytes = document.uncompressed_bytes().len()).entered();
+        let series = tracing::info_span!("act", phase = "materialize")
+            .in_scope(|| document.to_stored_series().expect("stored read"));
+        let written = tracing::info_span!("act", phase = "reconstruct").in_scope(|| {
+            NiftiDocument::from_stored_series_with_metadata(
+                "nifti",
+                &series,
+                document.metadata(),
+                [],
+            )
+            .expect("stored write")
+        });
+        tracing::info_span!("assert", phase = "compare").in_scope(|| {
+            assert!(
+                written.uncompressed_bytes() == document.uncompressed_bytes(),
+                "{} differs after a stored round trip",
+                name.display()
+            );
+        });
         round_tripped += 1;
     }
+    let _assert = tracing::info_span!("assert", phase = "inventory").entered();
     // RGB24 (datatype 128) is not a scalar sample type.
     assert_eq!(
         unsupported,

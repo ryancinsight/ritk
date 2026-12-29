@@ -21,7 +21,7 @@ test-helpers = []
 [dependencies]
 ritk-spatial = { workspace = true }
 ritk-image = { path = "../ritk-image", version = "0.10.0" }
-ritk-morphology = { path = "../ritk-morphology", version = "0.2.1" }
+ritk-morphology = { path = "../ritk-morphology", version = "0.3.0" }
 ritk-annotation = { workspace = true }
 ritk-tensor-ops = { path = "../ritk-tensor-ops", version = "0.8.0" }
 ritk-statistics = { path = "../ritk-statistics", version = "0.11.0" }

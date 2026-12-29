@@ -1,5 +1,10 @@
 # RITK stable-release qualification record
 
+### AsterSlice 0.18.1 direct member selection
+
+- [x] [patch] Open both CT grid variants and the MR reformat by file. Verify the selected paths, volumes and every pixel. Reject mixed widths within the same ordinary stack and ambiguous UID-only requests.
+- [ ] [patch] Check integrated viewer and I/O suites on Windows and repeat package verification before an updated preview.
+
 ### AsterSlice 0.18.0 interactive fusion
 
 - [x] [minor] Reproduce the missing View action and unchanged 50% blend on `062399e85`. Compare both [series orders and controls](../crates/ritk-snap/src/presentation/native_session/fusion/tests/controls.rs) with known pixels. Test hidden and closed panes, an edited grid, one-batch input, a prior user window and file table restoration.
@@ -105,6 +110,10 @@ Forcing a minor comparison with default features found one change in ritk-io,
 - [ ] [patch] Verify the macOS system folder picker with an early switch. Windows passed in 0.7.0. Follow [the import checklist](../backlog/RITK-SNAP-NATIVE-LOAD-001.md).
 - [x] [minor] Verify the combined changes in the 0.19.0 registry consumer on a fresh resolution.
 
+### Scalar color mapping
+
+- [x] [patch] Compare all four channel layouts at both finite extremes and at the smallest subnormal magnitudes. Check the values bracketing the first truncated display code and the all-invalid case. See the [range analysis](../gap_audit.md#scalar-display-range).
+
 ### Previous candidates
 
 - [x] [minor] AsterSlice 0.5.0 — Add a macOS Métis surface, local study plans and reproducible review. Render standalone images in the series bar at their physical aspect ratio (#1544). Scale the cyan slice handle with display density and separate it from the grayscale ramp, orientation letters and histogram (#1546). Report both contour volumes in cm³. Validate rectified CT geometry, correct superior orientation for NIfTI and previews, and check physical margins against the distance field. Both directions of the RIRE fixture pass all eight fiducial corners within one CT slice.
@@ -119,6 +128,8 @@ The board item [RITK-STABLE-QUALIFICATION](../backlog/ritk-stable-qualification.
 - [ ] [minor] Repeat [transform interchange](../scripts/qualify_itk/verify.py) and native and browser subject checks on the combined transform revision.
 - [ ] [minor] ritk-transform 0.8.0 — Check the [ITK golden cases](../crates/ritk-transform/tests/itk.rs) and paired CPU timings on Linux, Windows NVIDIA and macOS before merging #1607. The Windows runner belongs to Atlas. Push a reviewed Atlas branch named `qualification/ritk-transform-<full SHA>` with `.github/workflows/ritk-transform.yml` calling `ryancinsight/ritk/.github/workflows/transform-qualification.yml@<full SHA>` and that same SHA as `revision`. The [evidence check](../scripts/verify_transform_host.py) requires the matching workflow revision and successful NVIDIA discovery, release tests and 60 paired timings. Keep the transform crate outside automatic publication until the next coordinated consumer release.
 - [x] [minor] ritk-model 0.7.0 — Keep the [seeded consumer](../crates/ritk-model/tests/seeded_state_space.rs) running alongside the [scan comparison](../crates/ritk-model/src/ssmmorph/state_space/scan_tests.rs) throughout 0.7.x.
+
+- [x] [patch] For [capture optics](../gap_audit.md#capture-optics), verify a root-only JPEG model, 96 px equivalent estimate, 64 px explicit projection and rejection of invalid spans.
 
 ### Historical evidence and follow-ups
 
@@ -145,6 +156,8 @@ The board item [RITK-STABLE-QUALIFICATION](../backlog/ritk-stable-qualification.
 - [x] [major] Coordinate provider release approval for ritk-codecs 0.9.0 and ritk-dicom 0.7.0. Merging [#1505](https://github.com/ryancinsight/ritk/pull/1505) approved the cohort, and both versions reached crates.io on 2026-12-13. The clean registry consumer check stays open under 0.4.0.
 
 - [x] [major] #1627 — Verify tensor-order indices, millimetre beam coordinates, NIfTI axis mapping and registered workspace labels. See [spatial validation](../gap_audit.md#spatial-validation-major).
+
+- [x] [patch] Trace all 61 [stored-series phases](../gap_audit.md#stored-series-deadline) on macOS. Compare every decoded byte after 15 scalar round trips and retain the exact unsupported path and 60-second test limit.
 
 ## Patch sprint checklist
 
@@ -198,6 +211,8 @@ The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-ch
 - [ ] **0.4.9 — Accept the baseline.** Publish the syntax/host matrix, confirm the wheel and I/O candidate identities and close the candidate regressions before 0.5.0.
 
 <a id="sprint-0-5"></a>
+
+- [x] [minor] Check [binary closing](../gap_audit.md#binary-closing) with the serial feature set and compare sequential, parallel and adaptive execution with lattice membership. Keep 0.3.0 outside automatic publication until qualified.
 
 ### 0.5 · Stabilize geometry, calibration and resource contracts
 

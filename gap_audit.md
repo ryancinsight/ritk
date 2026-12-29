@@ -20,6 +20,10 @@
 
 [minor] Keep [#1337](https://github.com/ryancinsight/ritk/issues/1337) open for nonclinical receiver tests. Confirm CT delivery, MRI use and timing separately. Repeat the portable checks on Windows 10 and 11 and the browser download on Safari.
 
+## Direct DICOM member selection
+
+A selected CT file could fail the library load after the desktop had opened the same stack. Grouping only by UID also merged same-grid scouts. [Mixed-view tests](crates/ritk-snap/src/presentation/native_session/tests/streaming/mixed_views.rs) now select every member and compare every pixel. A wrong width inside an ordinary stack still fails.
+
 ## AsterSlice 0.12.1 desktop qualification
 [patch] The Windows menu test checked an unfinished export after five seconds. Wait on the job under the existing 60-second limit and check the resulting path and stored samples. The [Windows verifier](scripts/qualify_study/coded.py) checks the new dialog geometry, masking default and each frame prompt.
 
@@ -243,6 +247,10 @@ Add a macOS Métis surface, local study plans and reproducible review. Render st
 
 Remove Scheduled Procedure Step ID and verify its original value across files and buffers. Enhanced selection exports count and skip known protocol images, secondary captures and documents. They reject positive or unreadable burned-in flags. All 754 I/O library tests pass. Manual inspection is still required for embedded text. Track wider confidentiality work in #1338 and #1363.
 
+## Stored-series deadline
+
+The [Linux timeout](https://github.com/ryancinsight/ritk/actions/runs/51217177813/job/158202624690) did not identify a fixture. The stored-series round trip now emits each relative fixture path and the start and end of decode, materialization, reconstruction and byte comparison. A killed process leaves the last open span in nextest output. On macOS, 16 reads and 15 complete round trips finished within the original limit. The one rejected input is RGB24. The historical cause remains unknown.
+
 ## ritk-nifti 0.6.1 [patch]
 
 Decode unsigned 16-bit intensities with calibration and labels without scaling (#1536). Keep these versions outside the automatic publication cohort pending registry qualification.
@@ -443,6 +451,10 @@ With the same locked Métis revision and release WebAssembly bundles, the [#1233
 ## DICOM provider migration [major]
 
 Comparing the [#1444 decoder update](https://github.com/ryancinsight/ritk/pull/1444) to published ritk-dicom 0.6.0 under an explicit minor compatibility check flags fields added to constructible structs and variants added to an exhaustive enum. Both definitions are unchanged from main `64c9986bf`. Comparing the same candidate to that source passes 196 checks with 57 skipped. The default pre-1.0 version comparison runs no checks. The owner approved [ADR 0072](docs/adr/0072-dicom-frame-migration.md) and a publication hold for both providers. The planner rejected the stale ritk-codecs 0.8.0 entry. Excluding the two approved providers preserves every other enrolled version and all validation steps. Package release remains a separate decision.
+
+## Scalar display range
+
+[PR #1907](https://github.com/ryancinsight/ritk/pull/1907) mapped the middle of a symmetric full-range ramp to black. The unscaled difference overflowed. Scale both differences by the same power of two only when required. The [public filter regression](crates/ritk-filter/tests/native_colormap.rs) also checks the smallest subnormal limits, invalid samples and adjacent inputs at the first quantization boundary.
 
 ## Spatial validation [major]
 
@@ -686,6 +698,12 @@ through a temporary output. Coverage includes the four supported scalar types,
 nonzero DOF, an unset RAS flag, padding, acquisition footer, corrupt trailers,
 and the exact expanded-byte boundary.
 
+## Capture optics
+
+[patch] Use Consus Compression 0.6.2 for both the JPEG and HDF5 consumers. Combining their locks otherwise left the JPEG consumer pointing at a missing 0.6.1. Verify the integrated lock with `cargo metadata --locked --format-version 1`.
+
+A model-only JPEG lost its camera name without a nested EXIF directory. [The capture test](crates/ritk-photogrammetry/src/capture.rs) reads that case and checks the focal estimate with known and invalid sensor widths. Regenerating the merged lock selects Aequitas 0.14.2 for the memory provider.
+
 ## FreeSurfer volume geometry
 
 The MGH 0.6.0 reader and writer use the same displaced center and therefore pass a mutual round trip. The independent viewer fixture, hand-built header and emitted-header regressions all fail on `533f2e077`. Version 0.6.1 corrects both transforms. The [inventory](docs/book/mgh_format.md#conversion-inventory) identifies the remaining stored-sample and metadata work.
@@ -745,6 +763,10 @@ frame timing.
 Classic series with distinct frame-scale factors retain activity display
 and need frame-specific normalization before interpolation to support
 quantitative SUV. See [the qualification record](docs/ritk-stable-qualification.md#asterslice-0180-interactive-fusion).
+
+## Binary closing
+
+The new [direct lattice test](crates/ritk-morphology/tests/closing.rs) uses the inclusive ball for dilation and checks strict and inclusive erosion independently. It enumerates all 256 two-cube masks at radii 1 and 2 and checks radii 1 through 15 on a thin domain. The [native and Chromium comparison](https://github.com/ryancinsight/ritk/actions/runs/52441050006) at `4e58ed403` used the original lock. Repeat on the integrated dependency graph.
 
 ## DICOM multiframe geometry
 
@@ -913,37 +935,14 @@ viewer alongside the Part 10 quantification regression. The temporal and gated r
 
 ## Temporal and gated Enhanced PET [major]
 
-The volume-set reader groups explicit nonspatial DICOM indices and keeps
-the original frame identity for quantitative mapping. A Part 10 fixture
-interleaves time, separate cardiac and respiratory gates, and slice position. It verifies
-per-frame decay, lookup tables, patient origin, and the decoded-byte limit.
-The eframe selector and the Windows native View menu use the shared
-selection operation. Metal tests verify the reader and eframe viewer. The
-Windows cross-check requires SDK headers for ring. DICOM concatenations
-that span several SOP instances remain a separate loading contract.
-
-Locked all-target compilation passes on macOS with the eframe shell enabled.
-The combined I/O and viewer gate passes 1,482 cases on Metal.
+The reader groups nonspatial DICOM indices and retains source frame identity. The Part 10 regression interleaves time, cardiac and respiratory gates and position, checking decay, lookup tables, origin and the decoded-byte limit. The eframe and Windows View selectors share the selection operation.
+The Mac all-target build and 1,482 Metal checks passed. The Windows ring build requires SDK headers. See the [original platform record](https://github.com/ryancinsight/ritk/blob/7a282c087924c75385c9d1fa197523ec2909a681/gap_audit.md#temporal-and-gated-enhanced-pet-major).
 
 ## Enhanced PET concatenations [minor]
 
-Select a concatenation by its UID when opening one of its files. The
-volume-set reader reconstructs time points and gates across members and
-preserves source-local calibration and patient geometry. A fixture compares
-a complete object with a shuffled two-member concatenation and verifies
-display samples and SUV. It also rejects frame overlap, a missing first
-member, and aggregate budget overruns. Retained bytes remain decodable after
-source files change. A missing final member is detectable when the DICOM
-objects declare the total.
+Selecting one member resolves its concatenation UID. Shuffled members preserve time, gates, local calibration, patient geometry, display samples and SUV. Reject overlap, missing first members and aggregate budget overruns. A declared total makes a missing final member detectable. Retained bytes remain decodable after source changes.
 
-The macOS reader and viewer suite passes 1,483 cases, including eight separately rerun Metal projection cases. The Windows 2025 runner uses its installed SDK and builds the default Métis viewer. The first native capture reached the Windows client area at 1028 × 749. The request was 1280 × 800. The test now compares the PNG with the actual client area.
-
-[Windows CI](https://github.com/ryancinsight/ritk/actions/runs/44623546473)
-builds candidate `a14251cd8123119ded76ff72bbacca65b19579fe` with Windows SDK
-10.0.26100.0 and executes four reader tests and two viewer tests. The native
-test opens the two-instance PET study, verifies the captured client size
-and overlay, then checks the selected gate's samples and body-weight SUV.
-The executable reports version 0.2.0.
+The Mac suite passed 1,483 tests including eight Metal reruns. [Windows CI](https://github.com/ryancinsight/ritk/actions/runs/44623546473) ran four reader and two viewer tests at `a14251cd8123119ded76ff72bbacca65b19579fe` with SDK 10.0.26100.0. The Métis 0.2.0 capture checked the actual 1028 × 749 client area for a 1280 × 800 request, overlay, selected gate values and body-weight SUV.
 
 ## Published providers and spatial PET slice gaps [patch]
 
