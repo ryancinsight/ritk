@@ -1265,7 +1265,7 @@ version = "0.6.3"
 source = "git+https://github.com/ryancinsight/consus.git?rev=097498418654d24cf32787e6db11fd7b60f8855c#097498418654d24cf32787e6db11fd7b60f8855c"
 dependencies = [
  "aequitas 0.14.2",
- "apollo-dctdst-core 0.18.1",
+ "apollo-dctdst-core 0.18.0",
  "consus-compression 0.6.2",
  "jpeg-encoder",
 ]
