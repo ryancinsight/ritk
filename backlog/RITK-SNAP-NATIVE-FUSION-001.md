@@ -10,6 +10,8 @@ M-viewer-advanced builds on the [comparison controls](../docs/manual/comparison-
 - [x] [minor] Measure [source and fused PET](https://github.com/ryancinsight/ritk/issues/1877) with explicit coverage and calibration. Verify [phase transitions](https://github.com/ryancinsight/ritk/issues/1884).
 - [x] [patch] Preserve [edits during series selection](https://github.com/ryancinsight/ritk/issues/1890) and [complete measurement labels](https://github.com/ryancinsight/ritk/issues/1887) in narrow panes.
 - [ ] [minor] Verify [installed controls](https://github.com/ryancinsight/ritk/issues/1878) and [CI package delivery](https://github.com/ryancinsight/ritk/issues/1880) on the integrated revision.
+- [ ] [minor] Qualify [Enhanced PET fusion](https://github.com/ryancinsight/ritk/issues/1896) from selected frames and [publish the reader](https://github.com/ryancinsight/ritk/issues/1899) with the next library cohort.
+- [ ] [patch] Check [routing after reversal](https://github.com/ryancinsight/ritk/issues/1897) and [label placement around obstacles](https://github.com/ryancinsight/ritk/issues/1898).
 - [ ] [minor] Normalize [distinct valid frame references](https://github.com/ryancinsight/ritk/issues/1879) before spatial interpolation.
 - [ ] [minor] Qualify quantitative regions for the separate [PET-folder overlay](https://github.com/ryancinsight/ritk/issues/1881).
 - [ ] [minor] Recompute statistics when [moving or resizing regions](https://github.com/ryancinsight/ritk/issues/1882).

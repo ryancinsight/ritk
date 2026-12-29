@@ -285,6 +285,7 @@ so a coarse PET voxel can contribute more than once. Padding and missing
 samples are excluded. Opacity, palette, threshold and contrast do not
 select the measurement population. **Unavailable** means the viewer
 cannot report a calibrated result. Never interpret that state as zero.
+Maximize the pane if a measurement has too little clear space to fit.
 
 ### Register two series on macOS or Windows
 
