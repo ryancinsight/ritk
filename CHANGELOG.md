@@ -8,6 +8,12 @@
 
 # CHANGELOG
 
+## AsterSlice 0.18.1 (unreleased)
+
+### Fixed
+
+- [patch] Direct DICOM file loads respect the stack selected by the file, including a localizer or MR reformat sharing a series identifier. Geometry and exact-member checks still apply.
+
 ## AsterSlice 0.18.0
 
 ### Added

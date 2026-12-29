@@ -13,6 +13,10 @@
 
 [minor] Keep [#1337](https://github.com/ryancinsight/ritk/issues/1337) open for nonclinical receiver tests. Confirm CT delivery, MRI use and timing separately. Repeat the portable checks on Windows 10 and 11 and the browser download on Safari.
 
+## Direct DICOM member selection
+
+A selected CT file could fail the library load after the desktop had opened the same stack. Grouping only by UID also merged same-grid scouts. [Mixed-view tests](crates/ritk-snap/src/presentation/native_session/tests/streaming/mixed_views.rs) now select every member and compare every pixel. A wrong width inside an ordinary stack still fails.
+
 ## AsterSlice 0.12.1 desktop qualification
 [patch] The Windows menu test checked an unfinished export after five seconds. Wait on the job under the existing 60-second limit and check the resulting path and stored samples. The [Windows verifier](scripts/qualify_study/coded.py) checks the new dialog geometry, masking default and each frame prompt.
 
