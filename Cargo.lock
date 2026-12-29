@@ -6255,6 +6255,7 @@ dependencies = [
  "gaia-cartesian 0.6.1",
  "gaia-mesh",
  "image",
+ "iris-viz 0.3.0",
  "leto 0.55.2",
  "leto-ops 0.56.1",
  "mnemosyne-memory 0.11.0 (registry+https://github.com/rust-lang/crates.io-index)",
@@ -6570,6 +6571,7 @@ dependencies = [
  "leto 0.55.2",
  "moirai-parallel 0.14.0",
  "ritk-spatial",
+ "tyche-core",
 ]
 
 [[package]]
@@ -6760,6 +6762,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
+ "tyche-core",
 ]
 
 [[package]]

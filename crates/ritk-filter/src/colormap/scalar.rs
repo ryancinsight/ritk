@@ -1,9 +1,40 @@
 use anyhow::{bail, Result};
+use iris::color::{map::Grayscale, ColorMap, Normalized, Rgba};
 
-/// Linear-LUT colormaps (those expressible without a piecewise table).
+#[derive(Clone, Copy)]
+struct RedRamp;
+
+impl ColorMap for RedRamp {
+    fn sample(self, value: Normalized) -> Rgba {
+        Rgba::new([value.get(), 0.0, 0.0, 1.0])
+            .unwrap_or_else(|_| Grayscale.sample(Normalized::from_u8(0)))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct GreenRamp;
+
+impl ColorMap for GreenRamp {
+    fn sample(self, value: Normalized) -> Rgba {
+        Rgba::new([0.0, value.get(), 0.0, 1.0])
+            .unwrap_or_else(|_| Grayscale.sample(Normalized::from_u8(0)))
+    }
+}
+
+#[derive(Clone, Copy)]
+struct BlueRamp;
+
+impl ColorMap for BlueRamp {
+    fn sample(self, value: Normalized) -> Rgba {
+        Rgba::new([0.0, 0.0, value.get(), 1.0])
+            .unwrap_or_else(|_| Grayscale.sample(Normalized::from_u8(0)))
+    }
+}
+
+/// Linear-LUT colormaps (delegated to `iris::color::ColorMap`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Colormap {
-    /// Greyscale — `(s, s, s)`. ITK default.
+    /// Greyscale — delegated to `iris::color::map::Grayscale`. ITK default.
     Grey,
     /// Red ramp — `(s, 0, 0)`.
     Red,
@@ -29,13 +60,19 @@ impl Colormap {
     }
 
     #[inline]
-    fn rgb(self, s: f32) -> [f32; 3] {
-        match self {
-            Self::Grey => [s, s, s],
-            Self::Red => [s, 0.0, 0.0],
-            Self::Green => [0.0, s, 0.0],
-            Self::Blue => [0.0, 0.0, s],
-        }
+    fn sample_rgb(self, norm: Normalized) -> [f32; 3] {
+        let rgba = match self {
+            Self::Grey => Grayscale.sample(norm),
+            Self::Red => RedRamp.sample(norm),
+            Self::Green => GreenRamp.sample(norm),
+            Self::Blue => BlueRamp.sample(norm),
+        };
+        let &[r, g, b, _] = rgba.channels();
+        [
+            (r * 255.0).floor(),
+            (g * 255.0).floor(),
+            (b * 255.0).floor(),
+        ]
     }
 }
 
@@ -71,27 +108,18 @@ impl ScalarToRGBColormapFilter {
         let range = max - min;
 
         let n = vals.len();
-        let mut r = vec![0.0f32; n];
-        let mut g = vec![0.0f32; n];
-        let mut b = vec![0.0f32; n];
+        let mut interleaved = vec![0.0f32; n * 3];
         for (i, &v) in vals.iter().enumerate() {
-            let t = if range > 0.0 {
+            let t = if range > 0.0 && v.is_finite() {
                 ((v - min) / range).clamp(0.0, 1.0)
             } else {
                 0.0
             };
-            let s = (t * 255.0).floor();
-            let [cr, cg, cb] = self.colormap.rgb(s);
-            r[i] = cr;
-            g[i] = cg;
-            b[i] = cb;
-        }
-
-        let mut interleaved = vec![0.0f32; n * 3];
-        for i in 0..n {
-            interleaved[3 * i] = r[i];
-            interleaved[3 * i + 1] = g[i];
-            interleaved[3 * i + 2] = b[i];
+            let norm = Normalized::new(t).unwrap_or_else(|_| Normalized::from_u8(0));
+            let [cr, cg, cb] = self.colormap.sample_rgb(norm);
+            interleaved[3 * i] = cr;
+            interleaved[3 * i + 1] = cg;
+            interleaved[3 * i + 2] = cb;
         }
 
         ritk_image::ColorVolume::<f32, B, 3>::from_flat_like_on(interleaved, image, backend)

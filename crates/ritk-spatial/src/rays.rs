@@ -160,11 +160,12 @@ fn select_deterministic_indices(n: usize, cap: usize) -> Vec<usize> {
         picked.insert(0);
     }
 
+    let seed = tyche_core::Seed::new(0x5241_5953_5041_4952);
     let mut step = 1u64;
     while picked.len() < cap {
-        let mixed = ((step.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (step >> 30))
-            .wrapping_mul(0xBF58_476D_1CE4_E5B9))
-            >> 32;
+        let mixed = tyche_core::Counter::<tyche_core::UserDomain<2>, tyche_core::SplitMix64>::word(
+            seed, step, 0,
+        ) >> 32;
         let mut idx = (mixed as usize) % n;
         while !picked.insert(idx) {
             idx = (idx + 1) % n;

@@ -45,10 +45,14 @@ pub fn support_plane(m: &Dense, sol: &Solution) -> Option<SupportPlane> {
     if lower.len() < 64 {
         return None;
     }
-    let mut state = 39u64;
+    let seed = tyche_core::Seed::new(39);
+    let mut step = 0_u64;
     let mut sample = || {
-        state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
-        lower[(state >> 32) as usize % lower.len()]
+        let word = tyche_core::Counter::<tyche_core::UserDomain<1>, tyche_core::SplitMix64>::word(
+            seed, step, 0,
+        );
+        step = step.wrapping_add(1);
+        lower[(word >> 32) as usize % lower.len()]
     };
     let mut best = None;
     let mut score = 0;
