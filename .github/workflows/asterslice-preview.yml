@@ -117,14 +117,24 @@ jobs:
           release=$(gh api --method POST "$api/releases" -f "tag_name=$tag" -f "target_commitish=$REVISION" \
             -f "name=AsterSlice $VERSION desktop preview" -f "body=$notes" -F draft=true -F prerelease=true --jq '.id')
           [[ "$release" =~ ^[0-9]+$ ]]
+          expected='[]'
           for file in "${files[@]}" SHA256SUMS; do
             digest=$(sha256sum "$file" | cut -d' ' -f1)
+            bytes=$(stat -c %s "$file")
+            expected=$(jq -c --arg name "$file" --arg digest "sha256:$digest" --argjson size "$bytes" \
+              '. + [{$name,$digest,$size,state:"uploaded"}]' <<< "$expected")
             curl --fail-with-body --silent --show-error -H "Authorization: Bearer $GH_TOKEN" \
               -H 'Content-Type: application/octet-stream' --data-binary "@$file" \
               "https://uploads.github.com/$api/releases/$release/assets?name=$file" |
               jq -e --arg file "$file" --arg hash "sha256:$digest" \
                 '.name == $file and .state == "uploaded" and .digest == $hash' >/dev/null
           done
+          # The upload responses establish each write separately. Re-read
+          # the draft to reject a changed tag or any extra or missing asset.
+          gh api "$api/releases/$release" |
+            jq -e --arg tag "$tag" --argjson files "$expected" --argjson release "$release" '
+              .id == $release and .tag_name == $tag and .draft and .prerelease and
+              ((.assets | map({name,digest,size,state}) | sort_by(.name)) == ($files | sort_by(.name)))'
           [[ $(gh api "$api/git/ref/tags/$tag" --jq '.object.sha') == "$REVISION" ]]
           gh api --method PATCH "$api/releases/$release" -F draft=false -F prerelease=true -f make_latest=false |
             jq -e --arg tag "$tag" '.tag_name == $tag and .prerelease and (.draft | not) and (.assets | length == 4)'
