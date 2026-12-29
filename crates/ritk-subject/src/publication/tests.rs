@@ -125,9 +125,22 @@ fn refuse_damaged_unsealed_stale_or_oversize() -> Result<()> {
     assert!(Doc::amend(&p, 1).is_err());
     drop(Doc::amend(&p, LIMIT)?);
     let mut invalid = Doc::amend(&p, LIMIT)?;
-    invalid
+    let error = invalid
         .subject_mut()
-        .add_agent("large", &"x".repeat(1 << 24))?;
+        .add_agent("large", &"x".repeat(1 << 24))
+        .expect_err("reject an oversized manifest before mutation");
+    assert_eq!(
+        error
+            .downcast_ref::<crate::Diagnostic>()
+            .context("diagnostic")?
+            .code,
+        "SUB013"
+    );
+    assert_eq!(invalid.subject_mut().agent("large"), None);
+    assert_eq!(fs::read(&p)?, old);
+    // Fault injection retains coverage of a commit-time encoder failure
+    // now that an oversized entry cannot be inserted through the public API.
+    invalid.subject_mut().meta_bytes += 1;
     assert!(invalid.commit().is_err());
     assert_eq!(fs::read(&p)?, old);
     assert_eq!(fs::read_dir(dir.path())?.count(), 1);
