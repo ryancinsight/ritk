@@ -6505,6 +6505,9 @@ dependencies = [
 [[package]]
 name = "ritk-morphology"
 version = "0.2.2"
+dependencies = [
+ "moirai-parallel 0.14.0",
+]
 
 [[package]]
 name = "ritk-nifti"

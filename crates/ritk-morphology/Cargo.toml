@@ -11,5 +11,12 @@ keywords.workspace = true
 categories.workspace = true
 homepage.workspace = true
 
+[features]
+default = ["parallel"]
+parallel = ["dep:moirai-parallel"]
+
+[dependencies]
+moirai-parallel = { workspace = true, optional = true }
+
 [lints]
 workspace = true

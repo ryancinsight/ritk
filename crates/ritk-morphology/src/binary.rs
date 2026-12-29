@@ -143,26 +143,27 @@ fn edt_1d_sat(f: &[u8], out: &mut [u8], v: &mut [usize], z: &mut [f64]) {
     }
 }
 
-fn within(mut d: Vec<u8>, dims: [usize; 3], _radius: usize, square: u8) -> Vec<u8> {
-    let [nx, ny, nz] = dims;
-    let stride_x = ny * nz;
-    let max_n = nx.max(ny).max(nz);
-    let n_workers = if d.len() >= 131_072 {
-        std::thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(1)
-            .min(nx.max(1))
-    } else {
-        1
-    };
+// One allocation for both byte lines, plus the index and breakpoint arrays.
+// A shard only runs Y and Z, so X never determines its storage.
+struct Scratch {
+    lines: Vec<u8>,
+    sites: Vec<usize>,
+    breaks: Vec<f64>,
+}
 
-    // Z and Y passes are completely independent per X-plane: parallelize across
-    // disjoint X-plane chunks with per-worker reusable scratch buffers.
-    let process_plane = |plane: &mut [u8],
-                         line_in: &mut [u8],
-                         line_out: &mut [u8],
-                         v: &mut [usize],
-                         z: &mut [f64]| {
+impl Scratch {
+    fn new(n: usize) -> Self {
+        Self {
+            lines: vec![0; 2 * n],
+            sites: vec![0; n],
+            breaks: vec![0.0; n + 1],
+        }
+    }
+
+    fn plane(&mut self, plane: &mut [u8], ny: usize, nz: usize) {
+        let (line_in, line_out) = self.lines.split_at_mut(ny.max(nz));
+        let v = self.sites.as_mut_slice();
+        let z = self.breaks.as_mut_slice();
         // Z axis (contiguous rows)
         for row in plane.chunks_exact_mut(nz) {
             if row.iter().all(|&x| x == u8::MAX) {
@@ -190,32 +191,34 @@ fn within(mut d: Vec<u8>, dims: [usize; 3], _radius: usize, square: u8) -> Vec<u
                 plane[j * nz + k] = line_out[j];
             }
         }
-    };
-
-    if n_workers <= 1 {
-        let mut line_in = vec![0u8; max_n];
-        let mut line_out = vec![0u8; max_n];
-        let mut v = vec![0usize; max_n];
-        let mut z = vec![0.0f64; max_n + 1];
-        for plane in d.chunks_exact_mut(stride_x) {
-            process_plane(plane, &mut line_in, &mut line_out, &mut v, &mut z);
-        }
-    } else {
-        let planes_per_worker = nx.div_ceil(n_workers);
-        std::thread::scope(|scope| {
-            for chunk in d.chunks_mut(planes_per_worker * stride_x) {
-                scope.spawn(move || {
-                    let mut line_in = vec![0u8; ny.max(nz)];
-                    let mut line_out = vec![0u8; ny.max(nz)];
-                    let mut v = vec![0usize; ny.max(nz)];
-                    let mut z = vec![0.0f64; ny.max(nz) + 1];
-                    for plane in chunk.chunks_exact_mut(stride_x) {
-                        process_plane(plane, &mut line_in, &mut line_out, &mut v, &mut z);
-                    }
-                });
-            }
-        });
     }
+}
+
+type PlanePass = fn(&mut [u8], usize, usize);
+
+#[cfg(not(feature = "parallel"))]
+fn serial_planes(data: &mut [u8], ny: usize, nz: usize) {
+    let mut scratch = Scratch::new(ny.max(nz));
+    for plane in data.chunks_exact_mut(ny * nz) {
+        scratch.plane(plane, ny, nz);
+    }
+}
+
+#[cfg(feature = "parallel")]
+fn planes_with<P: moirai_parallel::ExecutionPolicy>(data: &mut [u8], ny: usize, nz: usize) {
+    moirai_parallel::for_each_chunk_mut_with_state::<P, _, _, _, _>(
+        data,
+        ny * nz,
+        || Scratch::new(ny.max(nz)),
+        |state, plane| state.plane(plane, ny, nz),
+    );
+}
+
+fn within(mut d: Vec<u8>, dims: [usize; 3], square: u8, planes: PlanePass) -> Vec<u8> {
+    let [nx, ny, nz] = dims;
+    let stride_x = ny * nz;
+    // The synchronous pass joins all disjoint planes before X reads across them.
+    planes(&mut d, ny, nz);
 
     let mut line_in = vec![0u8; nx];
     let mut line_out = vec![0u8; nx];
@@ -275,6 +278,49 @@ pub fn close_ball(
     radius: usize,
     open_erosion: bool,
 ) -> Option<Vec<u8>> {
+    #[cfg(feature = "parallel")]
+    {
+        // Keep the existing crossover in padded voxels for legacy callers.
+        close_ball_with::<moirai_parallel::AdaptiveWithThreshold<131_072>>(
+            input,
+            dims,
+            radius,
+            open_erosion,
+        )
+    }
+    #[cfg(not(feature = "parallel"))]
+    {
+        close_ball_impl(input, dims, radius, open_erosion, serial_planes)
+    }
+}
+
+/// Like [`close_ball`], with a caller-selected Moirai policy for the Y/Z passes.
+///
+/// Enabled by the default `parallel` feature. Use `moirai_parallel::Sequential`
+/// to avoid nested dispatch in an already parallel batch. Browser Wasm always
+/// executes inline, even if the requested policy would start workers.
+#[cfg(feature = "parallel")]
+pub fn close_ball_with<P: moirai_parallel::ExecutionPolicy>(
+    input: &[u8],
+    dims: [usize; 3],
+    radius: usize,
+    open_erosion: bool,
+) -> Option<Vec<u8>> {
+    let planes: PlanePass = if cfg!(all(target_family = "wasm", target_os = "unknown")) {
+        planes_with::<moirai_parallel::Sequential>
+    } else {
+        planes_with::<P>
+    };
+    close_ball_impl(input, dims, radius, open_erosion, planes)
+}
+
+fn close_ball_impl(
+    input: &[u8],
+    dims: [usize; 3],
+    radius: usize,
+    open_erosion: bool,
+    planes: PlanePass,
+) -> Option<Vec<u8>> {
     if !(1..=15).contains(&radius) || count(dims)? != input.len() {
         return None;
     }
@@ -294,11 +340,11 @@ pub fn close_ball(
         }
     }
     let sq = (radius * radius) as u8;
-    let mut expanded = within(d, padded, radius, sq);
+    let mut expanded = within(d, padded, sq, planes);
     for v in &mut expanded {
         *v = if *v == 0 { 0 } else { 255 };
     }
-    let border = within(expanded, padded, radius, sq - u8::from(open_erosion));
+    let border = within(expanded, padded, sq - u8::from(open_erosion), planes);
     let mut output = Vec::with_capacity(input.len());
     for i in 0..x * y {
         output.extend(border[row(i)..][..z].iter().map(|v| 1 - v));
