@@ -72,7 +72,7 @@ impl NativeViewerSession {
         let replacing =
             count == Some(3) && self.active_panel == 2 && self.active_app().overlays.has_fusion();
         ensure!(
-            (count == Some(2) || replacing) && count == Some(self.compare_panels.len() + 1),
+            count == Some(2) || replacing,
             "Open two series with F4 or select the third fusion pane."
         );
         if replacing {
@@ -81,28 +81,24 @@ impl NativeViewerSession {
                 "Keep measurements and settings on their original grid. Close the fusion pane before changing sources."
             );
         }
-        let other = &self.compare_panels[0];
-        ensure!(
-            self.primary_series_index.is_some()
-                && other.series_index.is_some()
-                && self.primary_series_index != other.series_index,
-            "fusion requires distinct series"
-        );
-        let (primary, secondary) = match order {
-            Order::SecondOverFirst => (&self.app, &other.app),
-            Order::FirstOverSecond => (&other.app, &self.app),
+        if !replacing {
+            ensure!(
+                self.compare_panels.get(1).is_none_or(ComparePanel::vacant),
+                "P3 is occupied. Restore the three-panel layout and review it first."
+            );
+        }
+        let other = self.compare_panels.first().context("missing second pane")?;
+        let (Some(first), Some(second)) = (self.primary_series_index, other.series_index) else {
+            anyhow::bail!("fusion requires two source series")
         };
-        let source = primary.loaded.as_ref().context("missing primary volume")?;
+        ensure!(first != second, "fusion requires distinct series");
+        let (primary, secondary, rows) = match order {
+            Order::SecondOverFirst => (&self.app, &other.app, [first, second]),
+            Order::FirstOverSecond => (&other.app, &self.app, [second, first]),
+        };
         let mut pane = ComparePanel::empty()?;
-        pane.replace_volume(
-            source.clone(),
-            None,
-            "Fusion 50%. Measurements use the primary image.".into(),
-        )?;
-        pane.app.axis = primary.axis;
-        pane.app
-            .set_displayed_plane(primary.axis, primary.displayed_plane(primary.axis));
-        pane.app.attach_comparison(secondary)?;
+        pane.app.prepare_comparison(primary, secondary, rows)?;
+        pane.refresh()?;
         if !replacing {
             let grid = PanelGrid::new(3, 1).context("three-panel grid unavailable")?;
             ensure!(

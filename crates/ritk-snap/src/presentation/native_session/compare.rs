@@ -81,6 +81,16 @@ impl<'a> IntoIterator for &'a mut ComparisonPanels {
 }
 
 impl ComparePanel {
+    // A derived panel has no catalog index. A worker can own a slot
+    // before it has committed pixels. Neither is available for reuse.
+    pub(super) fn vacant(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.app.primary_load_active() {
+            return false;
+        }
+        self.series_index.is_none() && self.app.loaded.is_none()
+    }
+
     pub(super) fn empty() -> Result<Self> {
         Ok(Self {
             app: SnapApp::default(),
@@ -203,7 +213,7 @@ impl NativeViewerSession {
         };
         let mut label = ArrayString::<96>::new();
         #[cfg(not(target_arch = "wasm32"))]
-        if app.overlays.has_fusion() {
+        if let Some([base, overlay]) = app.overlays.fusion_rows() {
             let view = if panel == 0 {
                 &self.views[app.axis]
             } else {
@@ -211,8 +221,10 @@ impl NativeViewerSession {
             };
             write!(
                 &mut label,
-                "P{}  |  {}  |  Primary measurements",
+                "P{}  S{}/S{}  {}",
                 panel + 1,
+                overlay + 1,
+                base + 1,
                 view.slice_label.context("missing fusion status")?
             )
             .map_err(|_| anyhow!("fusion panel label exceeds its buffer"))?;

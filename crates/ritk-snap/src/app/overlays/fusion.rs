@@ -18,6 +18,9 @@ use std::sync::{Arc, Weak};
 
 pub(super) struct Fusion {
     primary: Weak<Vec<f32>>,
+    // Zero-based catalog rows identify acquisitions independently of the
+    // current positions of their panels. Appending studies preserves rows.
+    rows: [usize; 2],
     secondary: LoadedVolume,
     tables: Vec<Option<Arc<ritk_io::VoiLut>>>,
     window: WindowLevel,
@@ -49,7 +52,15 @@ impl SnapApp {
             && self.custom_presets.iter().all(Option::is_none)
     }
 
-    pub(crate) fn attach_comparison(&mut self, other: &Self) -> Result<()> {
+    pub(crate) fn prepare_comparison(
+        &mut self,
+        source: &Self,
+        other: &Self,
+        rows: [usize; 2],
+    ) -> Result<()> {
+        self.load_comparison_grid(source)?;
+        self.axis = source.axis;
+        self.set_displayed_plane(source.axis, source.displayed_plane(source.axis));
         let primary = self.loaded.as_ref().context("missing primary series")?;
         let secondary = other.loaded.as_ref().context("missing comparison series")?;
         ensure!(
@@ -58,9 +69,10 @@ impl SnapApp {
         );
         let fusion = Fusion {
             primary: Arc::downgrade(&primary.data),
+            rows,
             secondary: secondary.clone(),
             tables: other.voi_tables.clone(),
-            window: other.viewer_state.window_level(),
+            window: Self::opening_display(secondary).1.window_level(),
             colormap: other.colormap,
             opacity: Opacity::default(),
             minimum: 0,
@@ -112,6 +124,10 @@ impl Overlays {
         let fusion = self.fusion.as_mut()?;
         fusion.opacity = fusion.opacity.next();
         Some(fusion.opacity.label())
+    }
+
+    pub(crate) fn fusion_rows(&self) -> Option<[usize; 2]> {
+        self.fusion.as_ref().map(|fusion| fusion.rows)
     }
 
     pub(crate) fn has_fusion(&self) -> bool {

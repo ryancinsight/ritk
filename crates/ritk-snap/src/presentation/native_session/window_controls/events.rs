@@ -101,13 +101,8 @@ impl WindowChrome {
             repeated: false,
             modifiers,
         } = event
-            && let Some(action) = super::key_bindings::global_key_action(
-                *virtual_key,
-                modifiers.ctrl(),
-                modifiers.shift(),
-                modifiers.alt(),
-                app,
-            )
+            && let Some(action) =
+                super::key_bindings::global_key_action(*virtual_key, *modifiers, app)
         {
             return Ok(super::key_bindings::global_key_event(
                 self.open_menu,

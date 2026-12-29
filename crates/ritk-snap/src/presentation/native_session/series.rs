@@ -24,15 +24,7 @@ impl NativeViewerSession {
         let target = self
             .compare_panels
             .iter()
-            .position(|panel| {
-                // Derived images have no catalog row. Only a vacant slot
-                // can accept an automatic assignment.
-                #[cfg(not(target_arch = "wasm32"))]
-                if panel.app.primary_load_active() {
-                    return false;
-                }
-                panel.series_index.is_none() && panel.app.loaded.is_none()
-            })
+            .position(super::compare::ComparePanel::vacant)
             .map_or_else(
                 || self.compare_panels.len().saturating_add(1),
                 |index| index + 1,

@@ -69,7 +69,7 @@ fn click(session: &mut NativeViewerSession, x: i32, y: i32) -> Result<()> {
 
 // At default client size View starts at x=62. The comparison menu has
 // eight grid commands, four image sorts and three anatomical planes.
-fn select(session: &mut NativeViewerSession, item: i32) -> Result<()> {
+pub(super) fn select(session: &mut NativeViewerSession, item: i32) -> Result<()> {
     click(session, 86, 15)?;
     click(session, 125, 44 + 28 * 15)?;
     session
@@ -195,5 +195,97 @@ fn native_fusion_uses_secondary_voi_before_threshold_and_palette() -> Result<()>
         check(session.views[0].frame(), P1);
         assert_eq!(session.compare_panels[0].view.frame().rgba(), original);
     }
+    Ok(())
+}
+
+#[test]
+fn native_fusion_reuses_closed_slot_without_overwriting_hidden_series() -> Result<()> {
+    let _trace = crate::tests::trace();
+    let dir = tempfile::tempdir()?;
+    tracing::info_span!("arrange").in_scope(|| write(dir.path()))?;
+    let mut session = comparison(dir.path(), SECONDARY)?;
+    session.refresh_frame()?;
+    select(&mut session, 0)?;
+    let grid = PanelGrid::new(2, 1).context("pair layout")?;
+    session.set_workspace_layout(WorkspaceLayout::Panels(grid))?;
+    session.refresh_frame()?;
+    select(&mut session, 1)?;
+    assert_eq!(session.viewports.len(), 2);
+    assert!(Arc::ptr_eq(
+        data(&session.app),
+        data(&session.compare_panels[1].app)
+    ));
+    let grid = PanelGrid::new(3, 1).context("triple layout")?;
+    session.set_workspace_layout(WorkspaceLayout::Panels(grid))?;
+    assert!(session.close_panel(2)?);
+    session.refresh_frame()?;
+    tracing::info_span!("act").in_scope(|| select(&mut session, 1))?;
+    let _assert = tracing::info_span!("assert").entered();
+    assert_eq!(session.viewports.len(), 3);
+    pixels(&session, [68, 102, 133, 153, 158, 192, 166, 73]);
+    Ok(())
+}
+
+#[test]
+fn native_fusion_identifies_measurement_grid_after_source_close_and_maximize() -> Result<()> {
+    let _trace = crate::tests::trace();
+    let dir = tempfile::tempdir()?;
+    tracing::info_span!("arrange").in_scope(|| write(dir.path()))?;
+    let mut session = comparison(dir.path(), SECONDARY)?;
+    session.refresh_frame()?;
+    let first = session.primary_series_index.context("P1 catalog row")? + 1;
+    let second = session.compare_panels[0]
+        .series_index
+        .context("P2 catalog row")?
+        + 1;
+    select(&mut session, 0)?;
+    let original = session.series_panel_label(2)?;
+    tracing::info_span!("act").in_scope(|| select(&mut session, 1))?;
+    let reversed = session.series_panel_label(2)?;
+    assert!(session.close_panel(0)?);
+    assert!(session.toggle_panel_maximize(1)?);
+    session.refresh_frame()?;
+    let _assert = tracing::info_span!("assert").entered();
+    let roles = format!("S{first}/S{second}");
+    assert!(
+        original.contains(&format!("S{second}/S{first}")),
+        "{original}"
+    );
+    assert!(reversed.contains(&roles), "{reversed}");
+    assert!(session.series_panel_label(0)?.contains(&roles));
+    Ok(())
+}
+
+#[test]
+fn native_fusion_uses_focus_at_the_key_in_a_single_host_batch() -> Result<()> {
+    let _trace = crate::tests::trace();
+    let dir = tempfile::tempdir()?;
+    tracing::info_span!("arrange").in_scope(|| write(dir.path()))?;
+    let mut session = comparison(dir.path(), SECONDARY)?;
+    session.open_fusion()?;
+    session.refresh_frame()?;
+    let down = |virtual_key, modifiers| WindowEvent::KeyDown {
+        virtual_key,
+        modifiers,
+        repeated: false,
+    };
+    let tab = || down(9, ModifierState::NONE);
+    let f = || down(0x46, ModifierState::NONE);
+    tracing::info_span!("act").in_scope(|| session.handle_events(&[tab(), tab(), f()]))?;
+    let _assert = tracing::info_span!("assert").entered();
+    let three_quarters = [87, 114, 94, 100, 149, 176, 70, 76];
+    pixels(&session, three_quarters);
+    session.handle_events(&[down(0x46, ModifierState::META), tab(), f()])?;
+    assert_eq!(session.active_panel, 0);
+    pixels(&session, three_quarters);
+    let (x, y) = session.viewports[2].center();
+    let button = MouseButton::Left;
+    session.handle_events(&[
+        WindowEvent::PointerDown { x, y, button },
+        WindowEvent::PointerUp { x, y, button },
+        f(),
+    ])?;
+    assert_eq!(session.active_panel, 2);
+    pixels(&session, [89, 123, 94, 100, 179, 213, 70, 76]);
     Ok(())
 }

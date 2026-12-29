@@ -84,6 +84,38 @@ impl SnapApp {
         self.cached_histogram = histogram;
     }
 
+    pub(super) fn opening_display(vol: &LoadedVolume) -> (usize, crate::render::FileWindow) {
+        let protocol = select_hanging_protocol(
+            vol.modality.as_deref(),
+            vol.series_description.as_deref(),
+            vol.shape,
+        );
+        let axis = protocol.preferred_axis.min(2);
+        let window =
+            crate::render::grayscale::opening_window(vol, axis, vol.shape[axis] / 2, protocol);
+        (axis, window)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn load_comparison_grid(&mut self, source: &Self) -> anyhow::Result<()> {
+        use anyhow::Context;
+        let volume = source
+            .loaded
+            .as_ref()
+            .context("missing primary volume")?
+            .clone();
+        let status = "Fusion 50%. Measurements use the primary image.".to_owned();
+        // The populations are identical. Never block View on a whole-volume
+        // histogram, including while the source worker is still running.
+        if let Some(histogram) = source.cached_histogram.as_ref() {
+            self.install_volume(volume, status);
+            self.cached_histogram = Some(histogram.clone());
+        } else {
+            self.load_interactive(volume, status);
+        }
+        Ok(())
+    }
+
     fn install_volume(&mut self, vol: LoadedVolume, status_msg: String) {
         #[cfg(not(target_arch = "wasm32"))]
         {
@@ -91,21 +123,10 @@ impl SnapApp {
         }
         self.cached_histogram = None;
         let shape = vol.shape;
-        let protocol = select_hanging_protocol(
-            vol.modality.as_deref(),
-            vol.series_description.as_deref(),
-            shape,
-        );
-
+        let (axis, window) = Self::opening_display(&vol);
         let mut state = ViewerState::new();
         state.slice_index = shape[0] / 2;
-        let axis = protocol.preferred_axis.min(2);
-        state.window = Some(crate::render::grayscale::opening_window(
-            &vol,
-            axis,
-            shape[axis] / 2,
-            protocol,
-        ));
+        state.window = Some(window);
 
         self.cine.stop();
 
