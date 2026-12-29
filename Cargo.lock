@@ -6877,7 +6877,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-subject"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "consus-core",
@@ -6889,6 +6889,8 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -6949,6 +6951,8 @@ dependencies = [
 name = "ritk-transform"
 version = "0.8.0"
 dependencies = [
+ "aequitas 0.12.0",
+ "anyhow",
  "coeus-autograd",
  "coeus-core",
  "coeus-nn",

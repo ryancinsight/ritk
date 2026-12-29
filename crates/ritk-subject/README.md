@@ -21,8 +21,7 @@ ITK files use ritk-transform (#1606).
   `/commit_sha256` replaced by zeroes. Only after reading the stamp back
   does it request file sync, guard validation and publication.
 * `open_verified` and `amend` require this seal and a reproducible encoding
-  under the current draft codec. A changed encoder may require explicit
-  migration. Raw `read` accepts existing drafts without checking a seal.
+  under the source draft. Raw `read` accepts existing drafts without checking a seal.
   Do not automatically migrate unverified files. This checksum detects
   damage. It supplies neither authentication nor a logical Merkle root.
 * Follow the consus-io staged publication contract. Use a trusted directory
@@ -66,6 +65,24 @@ ITK files use ritk-transform (#1606).
   content addressing and inventory of undeclared paths remain separate.
 
 The integration test in tests/embedded.rs constructs a complete synthetic example.
+
+## Sealed draft migration
+
+Re-encoding a draft 1 manifest as draft 2 changes its length and bytes even
+if every numeric dataset is identical. Comparing that encoding to the original
+would reject a valid seal. Skipping the comparison could admit noncanonical
+metadata. Instead, verify the seal, decode under the original byte limit and
+replay the same deterministic encoder with the source manifest layout.
+Omit the fields absent from draft 1 only for this comparison. Check every byte
+and the exact file length. A read or an abandoned edit never upgrades a file.
+Use `amend` and commit the validated edit to publish draft 2, or `create`
+at a new path to keep both versions. Corrupt and unsealed files fail verification.
+
+The [migration test](tests/migration.rs) reads a 1,529-byte synthetic fixture
+written by `Subject::create` at ab92ce433. It has two grids, a 2 × 3 × 5
+image containing 0 through 29 and a translation by (0.5, −1.25, 3).
+The test checks exact sample and point values, a dropped edit, an explicit
+upgrade, insufficient read budget and a changed identity byte.
 
 ## Timepoints and curation
 

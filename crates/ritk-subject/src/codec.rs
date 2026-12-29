@@ -18,6 +18,14 @@ use serde::{Deserialize, Serialize};
 
 const OLD: &str = "ritk-subject-draft-1";
 const FORMAT: &str = "ritk-subject-draft-2";
+/// Canonical comparison must replay the format that was read. Only the
+/// verification path may project an already validated subject back to draft 1.
+#[derive(Clone, Copy)]
+pub(super) enum Encoding {
+    Current,
+    First { manifest_bytes: usize },
+}
+
 const META_LIMIT: usize = 16 * 1024 * 1024;
 
 #[derive(Serialize, Deserialize)]
@@ -26,9 +34,9 @@ struct Manifest<const D: usize> {
     format: String,
     rank: usize,
     identity: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     timepoints: Option<Vec<(String, Option<String>)>>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     history: Option<Vec<Curation>>,
     agents: Vec<(String, String)>,
     grids: Vec<(String, Grid<D>)>,
@@ -42,8 +50,8 @@ struct Edge<const D: usize> {
     from: String,
     to: String,
     description: String,
-    #[serde(default)]
-    itk_dense_boundary: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    itk_dense_boundary: Option<bool>,
     steps: Vec<Step<D>>,
 }
 #[derive(Serialize, Deserialize)]
@@ -123,7 +131,7 @@ impl<const D: usize> Subject<D> {
             from: edge.from.clone(),
             to: edge.to.clone(),
             description: records.description.clone(),
-            itk_dense_boundary: edge.map.dense_boundary() == DenseBoundary::Itk,
+            itk_dense_boundary: Some(edge.map.dense_boundary() == DenseBoundary::Itk),
             steps,
         }
     }
@@ -169,13 +177,42 @@ impl<const D: usize> Subject<D> {
     }
     /// Stream into a fresh, unpublished sink. Discard the sink on any error.
     pub fn write<W: WriteAt>(&self, sink: W) -> Result<W> {
-        self.encode(sink, None)
+        self.encode(sink, None, Encoding::Current)
     }
 
-    pub(super) fn encode<W: WriteAt>(&self, sink: W, seal: Option<&[u8; 32]>) -> Result<W> {
-        let meta = serde_json::to_vec(&self.manifest())?;
+    pub(super) fn encode<W: WriteAt>(
+        &self,
+        sink: W,
+        seal: Option<&[u8; 32]>,
+        encoding: Encoding,
+    ) -> Result<W> {
+        let mut manifest = self.manifest();
+        let expected = match encoding {
+            Encoding::Current => self.meta_bytes,
+            Encoding::First { manifest_bytes } => {
+                // Draft 1 infers all timepoints from grids. It has no history
+                // or boundary field. Do not omit arbitrary current metadata.
+                ensure!(
+                    self.history.is_empty() && self.timepoints.values().all(Option::is_none),
+                    "cannot project subject metadata to draft 1"
+                );
+                manifest.format = OLD.into();
+                manifest.timepoints = None;
+                manifest.history = None;
+                for edge in &mut manifest.transforms {
+                    ensure!(
+                        edge.itk_dense_boundary == Some(false),
+                        "unexpected draft-1 boundary policy"
+                    );
+                    edge.itk_dense_boundary = None;
+                }
+                manifest_bytes
+            }
+        };
+        let meta = serde_json::to_vec(&manifest)?;
+        drop(manifest);
         ensure!(
-            meta.len() == self.meta_bytes && meta.len() <= META_LIMIT,
+            meta.len() == expected && meta.len() <= META_LIMIT,
             "manifest accounting mismatch"
         );
         let mut file = Hdf5FileBuilder::with_sink(Default::default(), sink);
@@ -236,6 +273,13 @@ impl<const D: usize> Subject<D> {
     /// Limit cumulative decoded array bytes, including the manifest. Geometry,
     /// relationship and transform validation are shared with the builder.
     pub fn read<R: ReadAt + Sync>(source: R, max_bytes: usize) -> Result<Self> {
+        Self::decode(source, max_bytes).map(|(subject, _)| subject)
+    }
+
+    pub(super) fn decode<R: ReadAt + Sync>(
+        source: R,
+        max_bytes: usize,
+    ) -> Result<(Self, Encoding)> {
         let mut reader = Reader {
             file: Hdf5File::open(source)?,
             remaining: max_bytes,
@@ -331,11 +375,10 @@ impl<const D: usize> Subject<D> {
                 });
                 dirs.push(dir);
             }
-            let boundary = if edge.itk_dense_boundary {
-                ensure!(!legacy, "unexpected draft-1 boundary policy");
-                DenseBoundary::Itk
-            } else {
-                DenseBoundary::Replicate
+            let boundary = match (legacy, edge.itk_dense_boundary) {
+                (true, None) | (false, Some(false)) => DenseBoundary::Replicate,
+                (false, Some(true)) => DenseBoundary::Itk,
+                _ => return Err(issue("SUB014", "/meta#/format")),
             };
             s.add_mapping(
                 &edge.id,
@@ -347,7 +390,14 @@ impl<const D: usize> Subject<D> {
         for event in meta.history.unwrap_or_default() {
             s.record(event)?;
         }
-        Ok(s)
+        let encoding = if legacy {
+            Encoding::First {
+                manifest_bytes: size[0],
+            }
+        } else {
+            Encoding::Current
+        };
+        Ok((s, encoding))
     }
 }
 // Count just the new JSON row and delimiter, without encoding any pixel or

@@ -92,10 +92,21 @@ labels, label shape statistics, untrained network weights and FSL gradient direc
 - [patch] ritk-minc writes files with `consus-hdf5` (#1279). Both versions read each
   other's files with the same voxels and geometry.
 
+## ritk-subject 0.2.0 (unreleased)
+
+### Added
+
+- [minor] Store named timepoints, relationships, curation history and dense transform boundaries. Reject invalid insertions before mutating the document.
+
+### Breaking
+
+- [major] Writers emit draft 2. Upgrade readers before exchanging new files. Use [verified amendment](crates/ritk-subject/README.md#sealed-draft-migration) to migrate a sealed draft 1 subject. Reading or abandoning the edit leaves the old file unchanged.
+
 ## ritk-transform 0.8.0 (unreleased)
 
 ### Added
 
+- [minor] Exchange [ITK text and HDF5 queues and single-transform MAT files](crates/ritk-transform/README.md#standalone-itk-files). Preserve centers, lattice orientation, file order and dense boundary policy.
 - [minor] Use the separate ITK optimizer descriptions for [centered, similarity, scale and landmark transforms](crates/ritk-transform/README.md#itk-parameter-compatibility-issue-1601). The original transform enum and JSON representation remain stable.
 
 ### Fixed
