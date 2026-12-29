@@ -23,15 +23,18 @@ use crate::format::dicom::{
 };
 use crate::StoredPaddingMask;
 
+mod origins;
 mod qualification;
+
+use origins::FrameOrigins;
 
 #[derive(Debug, PartialEq)]
 struct PhaseEvidence {
     padding: StoredPaddingMask,
-    patient_geometry: bool,
+    origins: Option<FrameOrigins>,
 }
 
-// One shared acquisition identity and one admission bit per phase.
+// One shared acquisition identity and qualified geometry per phase.
 // Never emit study, series or frame identifiers in selection diagnostics.
 #[derive(Default, PartialEq)]
 struct SelectionEvidence {
@@ -91,7 +94,7 @@ impl EnhancedPetSelection {
                     .iter()
                     .map(|v| PhaseEvidence {
                         padding: StoredPaddingMask::new(v.data.len()),
-                        patient_geometry: false,
+                        origins: None,
                     })
                     .collect(),
                 reference: None,
@@ -107,7 +110,7 @@ impl EnhancedPetSelection {
     ///
     /// # Errors
     /// Rejects invalid acquisitions, empty phase sets and inputs exceeding
-    /// the read budget including retained packed padding words.
+    /// the read budget including retained packed padding words and measured origins.
     pub fn from_instances(
         instances: &[DicomSliceMetadata],
         budget: &DicomReadBudget,
@@ -134,7 +137,19 @@ impl EnhancedPetSelection {
     /// caller-constructed volumes return false.
     #[must_use]
     pub fn selected_has_patient_geometry(&self) -> bool {
-        self.evidence.phases[self.selected].patient_geometry
+        self.evidence.phases[self.selected].origins.is_some()
+    }
+
+    /// Patient XYZ position in millimetres of the first pixel at zero-based
+    /// depth in the selected volume, in decoded order. This preserves the
+    /// acquired Image Position (Patient), including sub-pitch deviations.
+    /// Returns None outside the volume or without [Self::selected_has_patient_geometry].
+    #[must_use]
+    pub fn selected_frame_origin(&self, depth: usize) -> Option<[f64; 3]> {
+        self.evidence.phases[self.selected]
+            .origins
+            .as_ref()?
+            .at(&self.volumes[self.selected], depth)
     }
 
     /// The Study Instance, Series Instance and Frame of Reference UIDs, in
@@ -386,10 +401,21 @@ fn decode_pet(
             .and_then(|left| left.checked_sub(mask_bytes))
             .context("Enhanced PET volume set exceeds decoded-byte budget")?;
         if let Some(phases) = phases.as_deref_mut() {
+            let origins = if coordinates_agree
+                && qualification::has_patient_geometry(&sources, &frames, &spatial)
+            {
+                Some(FrameOrigins::retain(
+                    &sources,
+                    &frames,
+                    &spatial,
+                    &mut remaining,
+                )?)
+            } else {
+                None
+            };
             phases.try_reserve(1)?;
             phases.push(PhaseEvidence {
-                patient_geometry: coordinates_agree
-                    && qualification::has_patient_geometry(&sources, &frames, &spatial),
+                origins,
                 padding: spatial.padding.into_shared(),
             });
         }

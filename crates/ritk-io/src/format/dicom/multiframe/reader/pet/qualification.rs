@@ -153,12 +153,11 @@ pub(super) fn has_patient_geometry(
     volume: &MultiFrameVolume,
 ) -> bool {
     let spacing = volume.spacing.to_array();
-    let origin = volume.origin.to_array();
     let axes = volume.direction.to_column_major();
     if frames.len() < 2
         || volume.shape[0] != frames.len()
         || volume.slice_provenance.is_some()
-        || validate_spatial_metadata(&spacing, &origin, &axes).is_err()
+        || validate_spatial_metadata(&spacing, &volume.origin.to_array(), &axes).is_err()
     {
         return false;
     }
@@ -173,13 +172,13 @@ pub(super) fn has_patient_geometry(
         let Some(frame) = explicit_frame(&sources[address.source], address.local, pitch) else {
             return false;
         };
-        let (Some(point), Ok(index)) = (frame.image_position, u32::try_from(k)) else {
+        let nominal =
+            super::origins::nominal(&volume.origin, &volume.spacing, &volume.direction, k);
+        let (Some(point), Some(expected)) = (frame.image_position, nominal) else {
             return false;
         };
-        // DICOM frame indices fit in u32 and are exactly representable in binary64.
         let point = millimetres(point);
-        let depth = f64::from(index) * pitch;
-        let [x, y, z] = std::array::from_fn(|i| point[i] - (origin[i] + depth * normal[i]));
+        let [x, y, z] = std::array::from_fn(|i| point[i] - expected[i]);
         frame.image_orientation == Some(iop)
             && frame.pixel_spacing.map(millimetres) == Some([row, column])
             && x.hypot(y).hypot(z) <= COLLINEAR_TOLERANCE.in_unit::<Millimeter>()
