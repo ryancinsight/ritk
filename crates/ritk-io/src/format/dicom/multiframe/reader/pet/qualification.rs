@@ -76,6 +76,16 @@ pub(super) fn common_reference(
     identities.all(|ids| ids == Some(first)).then_some(first)
 }
 
+/// PS3.3 C.8.16.2.1.2. A projection or distorted acquisition may supply
+/// a plausible affine. Only explicit VOLUME permits geometric operations.
+/// When an older object omits the attribute, still require all three patient
+/// geometry macros below. Never use that omission to override a declaration.
+fn volumetric(dataset: &Dataset) -> bool {
+    dataset.get(Tag::new(8, 0x9206)).is_none_or(|item| {
+        item.vr() == VR::CS && item.to_str().is_ok_and(|value| value.trim() == "VOLUME")
+    })
+}
+
 /// PS3.3 C.7.6.16 permits a macro in exactly one of the two groups.
 /// Validate its structure before using the already parsed frame values.
 /// This excludes fallback geometry and permissive DS prefix parsing.
@@ -93,6 +103,19 @@ fn explicit_frame<'a>(
         Some(_) => Some(one_item(source.obj, SHARED)?),
         None => None,
     };
+    let kind = Tag::new(0x18, 0x9751);
+    if !volumetric(source.obj) {
+        return None;
+    }
+    match (
+        shared.filter(|group| group.get(kind).is_some()),
+        frame.get(kind),
+    ) {
+        (None, None) => {}
+        (Some(owner), None) if volumetric(one_item(owner, kind)?) => {}
+        (None, Some(_)) if volumetric(one_item(frame, kind)?) => {}
+        _ => return None,
+    }
     let required = |sequence, attribute, count| {
         let owner = match (
             shared.filter(|group| group.get(sequence).is_some()),

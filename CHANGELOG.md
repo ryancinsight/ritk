@@ -22,6 +22,7 @@
 
 ### Fixed
 
+- Recognize the current DICOM body-weight SUV code alongside its legacy spelling. Exclude sampled or distorted geometry from frame qualification.
 - Order static Enhanced PET samples, masks and calibration by patient position. Reject invalid multiframe pixel spacing without a panic.
 
 ## AsterSlice 0.19.1 desktop preview

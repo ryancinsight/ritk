@@ -140,7 +140,8 @@ impl FrameMapping {
             };
             let Ok(code) = code.to_str() else { continue };
             let destination = match code.trim() {
-                "{SUVbw}g/ml" => &mut suv,
+                // PS3.16 CID 85 and the legacy CID 84 spelling respectively.
+                "g/ml{SUVbw}" | "{SUVbw}g/ml" => &mut suv,
                 "Bq/ml" => &mut concentration,
                 _ => continue,
             };
