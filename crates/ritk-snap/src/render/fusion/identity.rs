@@ -60,3 +60,49 @@ pub(crate) fn check_patient_pair(primary: &LoadedVolume, secondary: &LoadedVolum
     );
     Ok(())
 }
+
+/// Both the interactive comparison and imported heatmap require the active
+/// reconstruction. An unqualified Enhanced PET must never fall through to
+/// classic instance geometry or interpolated CT depth.
+pub(crate) fn enhanced_reference(
+    volume: &LoadedVolume,
+) -> Result<Option<(&str, &str)>, super::FusionError> {
+    use super::FusionError::{MissingFrameOfReference, MissingPatientGeometry};
+    let meta = volume.metadata.as_deref().ok_or(MissingFrameOfReference)?;
+    let Some(selection) = &meta.enhanced_pet_selection else {
+        if meta
+            .slices
+            .iter()
+            .any(|s| s.sop_class_uid.as_deref() == Some("1.2.840.10008.5.1.4.1.1.130"))
+        {
+            return Err(MissingPatientGeometry);
+        }
+        return Ok(None);
+    };
+    let (study, series, frame) = selection
+        .selected_spatial_reference()
+        .ok_or(MissingPatientGeometry)?;
+    if meta.study_instance_uid.as_deref() != Some(study)
+        || meta.series_instance_uid.as_deref() != Some(series)
+        || meta.frame_of_reference_uid.as_deref() != Some(frame)
+        || meta.common_spatial_reference() != Some((study, frame))
+    {
+        return Err(MissingFrameOfReference);
+    }
+    let selected = &selection.volumes()[selection.selected_index()];
+    let calibration = match (&meta.enhanced_pet_suv, &selected.suv_bw) {
+        (Some(loaded), Some(expected)) => loaded.shares_samples_with(expected),
+        (None, None) => true,
+        _ => false,
+    };
+    if volume.modality.as_deref() != Some("PT")
+        || meta.modality.as_deref() != Some("PT")
+        || meta.slices.iter().any(|s| s.mr_stack.is_some())
+        || !matches!(volume.measurement_spacing(), Some((_, Some(_))))
+        || &volume.padding != selection.selected_padding()
+        || !calibration
+    {
+        return Err(MissingPatientGeometry);
+    }
+    Ok(Some((study, frame)))
+}

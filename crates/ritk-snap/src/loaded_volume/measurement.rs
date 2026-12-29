@@ -27,7 +27,11 @@ impl LoadedVolume {
     }
 
     pub(crate) fn selected_mr_stack(&self) -> Option<&ritk_io::format::dicom::MrStack> {
-        self.metadata.as_ref()?.slices.first()?.mr_stack.as_deref()
+        let metadata = self.metadata.as_deref()?;
+        if metadata.enhanced_pet_selection.is_some() {
+            return None;
+        }
+        metadata.slices.first()?.mr_stack.as_deref()
     }
 
     /// A member of a concatenation is not a spatial slice. Check the exact

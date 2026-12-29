@@ -35,37 +35,10 @@ fn reference(volume: &LoadedVolume) -> Result<(&str, &str)> {
         .metadata
         .as_deref()
         .context("Fusion requires DICOM metadata")?;
-    if let Some(selection) = &metadata.enhanced_pet_selection {
-        let (study, series, frame) = selection.selected_spatial_reference().context(
-            "Enhanced PET requires patient geometry and identifiers from the selected frames",
-        )?;
-        let selected = &selection.volumes()[selection.selected_index()];
-        let calibration = match (&metadata.enhanced_pet_suv, &selected.suv_bw) {
-            (Some(loaded), Some(expected)) => loaded.shares_samples_with(expected),
-            (None, None) => true,
-            _ => false,
-        };
-        ensure!(
-            volume.modality.as_deref() == Some("PT")
-                && metadata.modality.as_deref() == Some("PT")
-                && metadata.study_instance_uid.as_deref() == Some(study)
-                && metadata.series_instance_uid.as_deref() == Some(series)
-                && metadata.frame_of_reference_uid.as_deref() == Some(frame)
-                && metadata.common_spatial_reference() == Some((study, frame))
-                && matches!(volume.measurement_spacing(), Some((_, Some(_))))
-                && &volume.padding == selection.selected_padding()
-                && calibration,
-            "Enhanced PET selection does not match the displayed frames"
-        );
-        return Ok((study, frame));
+    if let Some(reference) = crate::render::fusion::identity::enhanced_reference(volume)
+        .context("Enhanced PET requires matching patient geometry, samples and identifiers from the selected frames")? {
+        return Ok(reference);
     }
-    ensure!(
-        !metadata
-            .slices
-            .iter()
-            .any(|s| s.sop_class_uid.as_deref() == Some("1.2.840.10008.5.1.4.1.1.130")),
-        "Enhanced PET requires a selected reconstruction"
-    );
     ensure!(
         matches!(volume.measurement_spacing(), Some((_, Some(_)))),
         "Fusion requires source-qualified DICOM patient geometry"

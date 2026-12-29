@@ -58,6 +58,7 @@ impl SnapApp {
         let Some(mut selection) = self.enhanced_pet_selection().cloned() else {
             return false;
         };
+        let previous_evidence = selection.selected_has_patient_geometry();
         let Some(next) = selection.select(index) else {
             return false;
         };
@@ -68,10 +69,13 @@ impl SnapApp {
             return false;
         }
 
+        // Inferred coordinates can equal acquired ones numerically. A change
+        // of evidence must recheck edits and reinitialize measurement spacing.
         if next.shape == current.shape
             && next.spacing.to_array() == current.spacing
             && next.origin.to_array() == current.origin
             && next.direction.to_row_major() == current.direction
+            && previous_evidence == selection.selected_has_patient_geometry()
         {
             // Clone only the two shared selection handles. Never duplicate
             // the source datasets, pixel buffer or packed mask words.

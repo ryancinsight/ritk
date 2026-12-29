@@ -255,24 +255,41 @@ fn admission_rejects_a_detached_selection_in_either_role() -> Result<()> {
 #[test]
 fn imported_heatmap_requires_the_same_selected_frame_evidence() -> Result<()> {
     use crate::render::{overlay_pet_slice, FusionError, WindowLevel};
-    let _trace=crate::tests::trace();
-    let root=tempfile::tempdir()?;
-    let session=tracing::info_span!("arrange").in_scope(||study(root.path(), |_|{}))?;
-    let primary=session.app.loaded.as_ref().context("CT")?;
-    let mut pet=session.compare_panels[0].app.loaded.as_ref().context("PET")?.clone();
-    let base=[0,0,0,255].repeat(8);
-    let mut pixels=base.clone();
-    let paint=|image:&mut [u8],source:&crate::LoadedVolume|overlay_pet_slice(
-        image,primary,0,1,source,WindowLevel{center:1.,width:2.},1.);
-    let act=tracing::info_span!("act").entered();
-    paint(&mut pixels,&pet)?;
-    let mut rejected=base.clone();
-    pet.origin[0]=pet.origin[0].next_up();
-    let refusal=paint(&mut rejected,&pet);
+    let _trace = crate::tests::trace();
+    let root = tempfile::tempdir()?;
+    let session = tracing::info_span!("arrange").in_scope(|| study(root.path(), |_| {}))?;
+    let primary = session.app.loaded.as_ref().context("CT")?;
+    let mut pet = session.compare_panels[0]
+        .app
+        .loaded
+        .as_ref()
+        .context("PET")?
+        .clone();
+    let base = [0, 0, 0, 255].repeat(8);
+    let mut pixels = base.clone();
+    let paint = |image: &mut [u8], source: &crate::LoadedVolume| {
+        overlay_pet_slice(
+            image,
+            primary,
+            0,
+            1,
+            source,
+            WindowLevel {
+                center: 1.,
+                width: 2.,
+            },
+            1.,
+        )
+    };
+    let act = tracing::info_span!("act").entered();
+    paint(&mut pixels, &pet)?;
+    let mut rejected = base.clone();
+    pet.origin[0] = pet.origin[0].next_up();
+    let refusal = paint(&mut rejected, &pet);
     drop(act);
-    let _assert=tracing::info_span!("assert").entered();
-    assert_ne!(pixels,base);
-    assert!(matches!(refusal,Err(FusionError::MissingPatientGeometry)));
-    assert_eq!(rejected,base);
+    let _assert = tracing::info_span!("assert").entered();
+    assert_ne!(pixels, base);
+    assert!(matches!(refusal, Err(FusionError::MissingPatientGeometry)));
+    assert_eq!(rejected, base);
     Ok(())
 }
