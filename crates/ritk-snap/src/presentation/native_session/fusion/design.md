@@ -105,6 +105,19 @@ for the displayed Enhanced PET phase without overwriting the annotation
 recorded at acquisition. The S numbers in the pane header are one-based
 catalog rows, secondary over primary. They survive panel reordering.
 
+## Resize and selection
+
+Place measurement text at detail size and then annotation size. When a line
+is too wide, split it at word boundaries and place all rows as one block.
+Keep glyphs inside the pane and avoid existing overlays. If no block fits,
+maximize the pane to read the measurement. Verify both complete strings
+and painted glyphs during resize. A label clipped after composition could
+otherwise appear to pass a command-only check.
+
+A selection that would replace a derived pane must first check the pane
+that owns the edits, even when hidden or maximized. Recheck at installation
+after a background load. An explicit close relinquishes that pane.
+
 ## Synthetic verification
 
 `scripts/metis_synthetic.py --native target/debug/asterslice` generates

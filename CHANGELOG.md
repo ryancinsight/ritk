@@ -18,7 +18,8 @@
 
 ### Fixed
 - [patch] Refresh raw and calibrated ROI labels on each Enhanced PET phase while retaining acquisition-time measurements in stored annotations.
-- [patch] Preserve the selected measurement grid when changing focus, reusing vacant panes or reversing an unedited pair.
+- [patch] Protect edited comparisons through layout changes, asynchronous series loading, the picker and series navigation.
+- [patch] Wrap long measurements between words in narrow panes, keeping the source, values, units and sample counts together.
 
 ## AsterSlice 0.17.0 (included in 0.18.0)
 
