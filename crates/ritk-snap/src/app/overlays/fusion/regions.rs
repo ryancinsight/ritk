@@ -2,16 +2,17 @@
 //! adjustment changes neither the source samples nor their membership.
 
 use super::{Arc, Comparison, LoadedVolume, SnapApp, Weak};
-use crate::render::fusion::quantitative::{is_pet, SuvbwRegion};
-use crate::tools::interaction::{Annotation, AnnotationLocation};
+use crate::render::fusion::quantitative::{is_pet, phase_intensity, SuvbwRegion};
+use crate::tools::interaction::{Annotation, AnnotationLocation, RoiIntensity};
 use anyhow::Result;
 
 #[derive(Clone, Debug)]
-struct Region {
+pub(crate) struct Region {
     index: usize,
     annotation: Annotation,
-    primary: Option<SuvbwRegion>,
-    fused: Option<SuvbwRegion>,
+    pub(crate) phase_intensity: Option<RoiIntensity>,
+    pub(crate) primary: Option<SuvbwRegion>,
+    pub(crate) fused: Option<SuvbwRegion>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -19,6 +20,7 @@ pub(crate) struct PetRegions {
     primary: Weak<Vec<f32>>,
     secondary: Option<Weak<Vec<f32>>>,
     available: bool,
+    phase: Option<usize>,
     regions: Vec<Region>,
 }
 
@@ -44,21 +46,26 @@ impl PetRegions {
         // retaining either volume. Paint has checked the entire plane, including
         // drift outside this ROI and any primary replaced since admission.
         let available = comparison != Comparison::Unavailable;
+        let phase = app
+            .enhanced_pet_selection()
+            .map(ritk_io::EnhancedPetSelection::selected_index);
         if self.primary.as_ptr() != Arc::as_ptr(&primary.data)
             || self.secondary.as_ref().map(Weak::as_ptr)
                 != secondary.map(|fusion| Arc::as_ptr(&fusion.secondary.data))
             || self.available != available
+            || self.phase != phase
         {
             self.primary = Arc::downgrade(&primary.data);
             self.secondary = secondary.map(|fusion| Arc::downgrade(&fusion.secondary.data));
             self.available = available;
+            self.phase = phase;
             self.regions.clear();
         }
 
-        let location = Some(AnnotationLocation { plane, slice });
+        let location = AnnotationLocation { plane, slice };
         let mut visible = 0;
         for (index, annotation) in app.annotations.iter().enumerate() {
-            if annotation.location() != location
+            if annotation.location() != Some(location)
                 || !matches!(
                     annotation,
                     Annotation::RoiRect { .. } | Annotation::RoiEllipse { .. }
@@ -89,6 +96,8 @@ impl PetRegions {
                 self.regions.push(Region {
                     index,
                     annotation: annotation.clone(),
+                    phase_intensity: phase
+                        .and_then(|_| phase_intensity(primary, location, annotation)),
                     primary: primary_result,
                     fused: fused_result,
                 });
@@ -99,16 +108,12 @@ impl PetRegions {
         Ok(())
     }
 
-    pub(crate) fn get(
-        &self,
-        index: usize,
-        annotation: &Annotation,
-    ) -> Option<[Option<SuvbwRegion>; 2]> {
+    pub(crate) fn get(&self, index: usize, annotation: &Annotation) -> Option<&Region> {
         let slot = self
             .regions
             .binary_search_by_key(&index, |entry| entry.index)
             .ok()?;
         let region = &self.regions[slot];
-        (region.annotation == *annotation).then_some([region.primary, region.fused])
+        (region.annotation == *annotation).then_some(region)
     }
 }

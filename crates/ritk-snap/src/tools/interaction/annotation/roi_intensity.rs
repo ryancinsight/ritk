@@ -16,7 +16,7 @@ pub struct RoiIntensity {
 }
 
 impl RoiIntensity {
-    pub(super) fn from_population(
+    pub(crate) fn from_population(
         population: ritk_statistics::population::IntensityPopulation,
         area_mm2: f32,
     ) -> Self {

@@ -14,7 +14,7 @@ use super::OverlayCommands;
 use crate::geometry::affine::AffineTransform;
 use crate::geometry::PatientPointMm;
 use crate::tools::interaction::{
-    Annotation, AnnotationLocation, ImageMeasurementScale, ImagePoint, ToolState,
+    Annotation, AnnotationLocation, ImageMeasurementScale, ImagePoint, RoiIntensity, ToolState,
 };
 use anyhow::{anyhow, Result};
 use metis_platform::{Color, Rect};
@@ -65,16 +65,23 @@ pub(crate) fn append_measurement_overlay(
             let annotation = pending_annotation
                 .filter(|(pending_index, _)| *pending_index == index)
                 .map_or(annotation, |(_, candidate)| candidate);
+            #[cfg(not(target_arch = "wasm32"))]
+            let pet = view.pet_regions.get(index, annotation);
+            #[cfg(not(target_arch = "wasm32"))]
+            let phase = pet.and_then(|region| region.phase_intensity);
+            #[cfg(target_arch = "wasm32")]
+            let phase = None;
             pane.draw(
                 annotation,
                 overlay,
                 &mut labels,
                 affine,
                 length_scale(annotation.location()),
+                phase,
             )?;
             #[cfg(not(target_arch = "wasm32"))]
-            if let Some(regions) = view.pet_regions.get(index, annotation) {
-                pane.pet_labels(&mut labels, annotation, regions)?;
+            if let Some(region) = pet {
+                pane.pet_labels(&mut labels, annotation, [region.primary, region.fused])?;
             }
             if selected_annotation == Some(index) || pending_index == Some(index) {
                 handles::append(&pane, annotation, overlay)?;
@@ -224,8 +231,19 @@ impl Pane<'_> {
         labels: &mut Vec<(String, (i32, i32))>,
         affine: Option<AffineTransform>,
         length_scale: f64,
+        phase: Option<RoiIntensity>,
     ) -> Result<()> {
         let image_scale = ImageMeasurementScale::new(length_scale);
+        let roi_label = |mean, sd, area, excluded| match phase {
+            None => image_scale.roi_label(mean, sd, area, excluded),
+            Some(stats) if stats.finite("phase ROI").is_ok() => image_scale.roi_label(
+                stats.mean,
+                stats.standard_deviation,
+                stats.area_mm2,
+                stats.excluded,
+            ),
+            Some(_) => format!("Mean unavailable {:.1} mm2", image_scale.area(area)),
+        };
         match annotation {
             Annotation::Length {
                 plane,
@@ -319,11 +337,7 @@ impl Pane<'_> {
                     self.line(overlay, pair[0], pair[1], ROI_COLOR)?;
                 }
                 self.line(overlay, corners[3], corners[0], ROI_COLOR)?;
-                self.label(
-                    labels,
-                    b,
-                    image_scale.roi_label(*mean, *std_dev, *area_mm2, *excluded),
-                )?;
+                self.label(labels, b, roi_label(*mean, *std_dev, *area_mm2, *excluded))?;
             }
             Annotation::RoiEllipse {
                 center,
@@ -350,7 +364,7 @@ impl Pane<'_> {
                 self.label(
                     labels,
                     image_point(*center),
-                    image_scale.roi_label(*mean, *std_dev, *area_mm2, *excluded),
+                    roi_label(*mean, *std_dev, *area_mm2, *excluded),
                 )?;
             }
             Annotation::HuPoint { pos, value, .. } => {

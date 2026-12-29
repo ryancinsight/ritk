@@ -83,12 +83,16 @@ fn draw(
 }
 
 fn readout(session: &NativeViewerSession, panel: usize) -> Result<Vec<String>> {
-    let pane = &session.compare_panels[panel - 1];
-    let app = &pane.app;
+    let (app, view) = if panel == 0 {
+        (&session.app, &session.views[0])
+    } else {
+        let pane = &session.compare_panels[panel - 1];
+        (&pane.app, pane.rendered_view())
+    };
     let mut overlay = OverlayCommands::with_capacity(96)?;
     append_measurement_overlay(
         &mut overlay,
-        std::slice::from_ref(pane.rendered_view()),
+        std::slice::from_ref(view),
         std::slice::from_ref(&session.viewports[panel]),
         &app.annotations,
         app.pointer.selected_annotation,
@@ -255,5 +259,55 @@ fn primary_and_fused_sources_keep_distinct_physical_samples_and_calibration() ->
             "Fused SUVbw max 0.500 n=2/4",
         ]
     );
+    Ok(())
+}
+
+#[test]
+fn enhanced_pet_phases_refresh_raw_and_calibrated_values_at_the_same_voxel() -> Result<()> {
+    let _trace = crate::tests::trace();
+    let root = tempfile::tempdir()?;
+    let mut session = tracing::info_span!("arrange").in_scope(|| -> Result<_> {
+        let [_, selected] = ritk_io::write_dynamic_gated_pet_concatenation(root.path());
+        let mut app = SnapApp::default();
+        prepare_initial_study(&mut app, &selected, None, true)?;
+        NativeViewerSession::new_with_browser(
+            app,
+            Arc::new(NativeViewerObservation::default()),
+            false,
+            NativePresentationSelection::Fixed(NativePresentationMode::Orthogonal),
+            false,
+            None,
+            None,
+        )
+    })?;
+    let act = tracing::info_span!("act").entered();
+    let mut labels = vec![draw(
+        &mut session,
+        0,
+        ToolKind::RoiRect,
+        [[0.2, 0.2], [0.8, 0.8]],
+    )?];
+    for step in [1, 1, 1, -3] {
+        assert!(session.apply_window_action(WindowAction::StepEnhancedPetVolume(step))?);
+        session.refresh_frame()?;
+        labels.push(readout(&session, 0)?);
+    }
+    drop(act);
+    let _assert = tracing::info_span!("assert").entered();
+    // The cardiac gates share raw samples and differ in real-world mapping.
+    // The temporal step changes both raw activity and mapping.
+    for (texts, (raw, suv)) in labels.iter().zip([(2, 1), (2, 5), (3, 3), (3, 7), (2, 1)]) {
+        assert!(
+            texts[0].starts_with(&format!("Mean {raw}.0 SD 0.0 ")),
+            "{texts:?}"
+        );
+        assert_eq!(
+            &texts[1..],
+            [
+                format!("Primary SUVbw mean {suv}.000 g/mL"),
+                format!("Primary SUVbw max {suv}.000 n=1/1"),
+            ]
+        );
+    }
     Ok(())
 }

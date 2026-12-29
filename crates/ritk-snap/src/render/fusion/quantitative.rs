@@ -3,10 +3,10 @@
 //! explicitly qualified PET transform may enter the SUVbw accumulator.
 
 use super::{AlignedPlane, DisplayValueTransform, FusionError, LoadedVolume};
-use crate::tools::interaction::Annotation;
+use crate::tools::interaction::{Annotation, AnnotationLocation, RoiIntensity};
 use crate::ui::map_view_row_col_to_voxel;
 use aequitas::systems::si::{quantities::MassDensity, units::GramPerCubicCentimeter};
-use ritk_statistics::population::IntensityPopulation64;
+use ritk_statistics::population::{IntensityPopulation, IntensityPopulation64};
 
 pub(crate) fn is_pet(volume: &LoadedVolume) -> bool {
     volume
@@ -136,4 +136,24 @@ impl SuvbwRegion {
             selected: summary.count + summary.excluded,
         })
     }
+}
+
+/// Equal geometry permits reuse of the drawn mask and physical area across
+/// PET gates. The modality samples remain specific to the active gate.
+/// The original annotation retains its recorded statistics for persistence.
+pub(crate) fn phase_intensity(
+    volume: &LoadedVolume,
+    location: AnnotationLocation,
+    annotation: &Annotation,
+) -> Option<RoiIntensity> {
+    let area = match annotation {
+        Annotation::RoiRect { area_mm2, .. } | Annotation::RoiEllipse { area_mm2, .. } => *area_mm2,
+        _ => return None,
+    };
+    let mut population = IntensityPopulation::default();
+    annotation.visit_roi_pixels(volume.slice_dimensions(location.plane), |row, col| {
+        let voxel @ [z, y, x] = map_view_row_col_to_voxel(location.plane, location.slice, row, col);
+        population.push_if(volume.pixel_at(z, y, x), !volume.is_padding_at(voxel));
+    });
+    Some(RoiIntensity::from_population(population, area))
 }
