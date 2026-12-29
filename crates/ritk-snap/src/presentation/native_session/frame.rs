@@ -139,7 +139,7 @@ pub(super) fn render_view_into(
                 app.overlays.paint(volume, axis, sampled, &mut view.frame)?;
                 editor
             }
-            Comparison::Matched => editor,
+            Comparison::Matched(_) => editor,
             // Keep the editor and undo history. Only this frame has no image.
             Comparison::Unavailable => None,
         }

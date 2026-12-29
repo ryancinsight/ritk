@@ -54,6 +54,10 @@ pub(super) fn global_key_action(
         (0x59, true, false) | (0x5a, true, true) if !alt => {
             Some(WindowAction::Labels(LabelAction::Redo))
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        (0x46, false, false) if !alt && app.overlays.has_fusion() => Some(WindowAction::Overlay(
+            super::super::overlays::Action::FusionOpacity,
+        )),
         (0x30, false, false) if !alt => Some(WindowAction::RestoreFileWindow),
         (0x51, false, false) if !alt => Some(WindowAction::SelectTool(ToolKind::Crosshair)),
         (0x4d, false, false) => Some(WindowAction::SelectTool(ToolKind::Pan)),

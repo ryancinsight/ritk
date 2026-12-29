@@ -8,7 +8,12 @@
 
 # CHANGELOG
 
-## AsterSlice 0.17.0 (unreleased)
+## AsterSlice 0.18.0
+
+### Added
+- [minor] On a selected fusion pane, press F to cycle secondary opacity in 25% steps. Keep uncovered pixels, measurements and both source panes unchanged.
+
+## AsterSlice 0.17.0 (included in 0.18.0)
 
 ### Added
 - [minor] Keep both source panes with `--fusion` on a two-UID comparison. Display an additional 50% blend at matched patient coordinates and reject incompatible frame identities, noncoincident planes and disjoint support.

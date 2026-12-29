@@ -7,6 +7,7 @@ pub(super) enum Action {
     Tracts,
     Pet,
     Opacity,
+    FusionOpacity,
     ExportPet,
     Clear,
 }
@@ -14,6 +15,7 @@ pub(super) enum Action {
 impl Action {
     pub(super) fn apply(self, app: &mut SnapApp) -> bool {
         let result = match self {
+            Self::FusionOpacity => Ok(app.overlays.cycle_fusion().map(str::to_owned)),
             Self::Clear => {
                 app.overlays.clear_imports();
                 Ok(Some("PET and tract overlays cleared.".to_owned()))

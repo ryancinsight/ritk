@@ -1,6 +1,9 @@
 //! The third panel owns a secondary display source. Its primary app supplies
 //! slice, VOI, inversion, orientation and navigation exactly as in a source pane.
 
+mod opacity;
+pub(crate) use opacity::Opacity;
+
 use super::{Comparison, LoadedVolume, Overlays, PresentationFrame, SnapApp, WindowLevel};
 use crate::render::{
     fusion::AlignedPlane,
@@ -16,6 +19,7 @@ pub(super) struct Fusion {
     tables: Vec<Option<Arc<ritk_io::VoiLut>>>,
     window: WindowLevel,
     colormap: NamedColorMap,
+    opacity: Opacity,
 }
 
 fn reference(volume: &LoadedVolume) -> Result<(&str, &str)> {
@@ -44,6 +48,7 @@ impl SnapApp {
             tables: other.voi_tables.clone(),
             window: other.viewer_state.window_level(),
             colormap: other.colormap,
+            opacity: Opacity::default(),
         };
         // Admission must fail before installing a panel. Later the user can
         // scroll beyond the overlap and back without losing either source.
@@ -88,6 +93,12 @@ impl Fusion {
 }
 
 impl Overlays {
+    pub(crate) fn cycle_fusion(&mut self) -> Option<&'static str> {
+        let fusion = self.fusion.as_mut()?;
+        fusion.opacity = fusion.opacity.next();
+        Some(fusion.opacity.label())
+    }
+
     pub(crate) fn has_fusion(&self) -> bool {
         self.fusion.is_some()
     }
@@ -103,11 +114,16 @@ impl Overlays {
             return Ok(Comparison::Source);
         };
         if fusion.primary.ptr_eq(&Arc::downgrade(&primary.data)) {
-            match fusion
-                .plane(primary, axis, slice)
-                .and_then(|plane| plane.paint(primary, axis, slice, frame.rgba_mut()))
-            {
-                Ok(true) => return Ok(Comparison::Matched),
+            match fusion.plane(primary, axis, slice).and_then(|plane| {
+                plane.paint(
+                    primary,
+                    axis,
+                    slice,
+                    fusion.opacity.alpha(),
+                    frame.rgba_mut(),
+                )
+            }) {
+                Ok(true) => return Ok(Comparison::Matched(fusion.opacity)),
                 Ok(false)
                 | Err(
                     FusionError::NoPhysicalOverlap

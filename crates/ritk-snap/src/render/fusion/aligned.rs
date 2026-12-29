@@ -156,6 +156,7 @@ impl AlignedPlane<'_> {
         primary: &LoadedVolume,
         axis: usize,
         slice: usize,
+        alpha: f32,
         image: &mut [u8],
     ) -> Result<bool, FusionError> {
         let (width, height) = primary.slice_dimensions(axis);
@@ -165,7 +166,7 @@ impl AlignedPlane<'_> {
         let mut covered = false;
         for (i, pixel) in image.chunks_exact_mut(4).enumerate() {
             let voxel = super::voxel_for_slice(axis, slice, i / width, i % width);
-            covered |= self.blend(voxel, 0.5, pixel)?;
+            covered |= self.blend(voxel, alpha, pixel)?;
         }
         Ok(covered)
     }

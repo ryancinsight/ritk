@@ -1,4 +1,5 @@
 //! Real retained session, input routing and ownership across fusion transitions.
+mod controls;
 mod modality;
 
 use super::*;

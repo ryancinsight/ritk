@@ -39,13 +39,16 @@ The native overlay and each scalar source pane use the same display operation.
 Apply file windows and VOI tables in decoded modality units, including Bq/mL
 for calibrated PET. For a window, compute the offset from its center in source
 precision when exact samples are available. Padding contributes no coverage.
-A genuine black secondary pixel still contributes half the blend. Standalone
+A genuine black secondary pixel still contributes its selected weight. Standalone
 fusion retains its explicit SUVbw window for qualified PET.
 
 The pane blends the secondary into the primary native-size RGBA image.
-A covered channel is `round((p + s) / 2)` for display bytes p and s. The sum
-is at most 510, so binary floating point represents both it and the half
-exactly. An uncovered pixel keeps its primary value. Apply the primary
+A covered channel is `round(((4-k)p + ks) / 4)` for display bytes p and s.
+The default k is 2. F advances k modulo 5. The numerator is at most 1020,
+so binary32 represents both products, the sum and the quotient exactly.
+Changing the weight of a sample cannot change whether the grids overlap.
+The state belongs to the derived pane so it survives layout changes and
+cannot affect another pair. Repeated keydown events do not advance it. An uncovered pixel keeps its primary value. Apply the primary
 reading orientation and physical spacing once, after the blend. Scrolling
 beyond the shared field produces an explicitly unavailable pane until
 a matching plane is selected. The original panels remain accessible.
