@@ -24,9 +24,14 @@ pub(in crate::presentation::native_session) fn key(
             let axis = match (dim.attribute.group, dim.attribute.element) {
                 (0x0020, 0x9128) => "T",
                 (0x0020, 0x9056) => "S",
-                (0x0020, 0x9153..=0x9155 | 0x9241 | 0x9252) => "C",
-                (0x0020, 0x9245 | 0x9246 | 0x9248 | 0x9255 | 0x9257) => "R",
-                _ => "D",
+                _ => match dim
+                    .required_functional_group()
+                    .map(|tag| (tag.group, tag.element))
+                {
+                    Some((0x0018, 0x9118)) => "C",
+                    Some((0x0020, 0x9253)) => "R",
+                    _ => "D",
+                },
             };
             if write!(label, " {axis}{}", dim.ordinal).is_err() || label.is_full() {
                 label.truncate(start);

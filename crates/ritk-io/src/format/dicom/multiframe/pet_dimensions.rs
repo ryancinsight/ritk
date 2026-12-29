@@ -62,6 +62,34 @@ pub struct EnhancedPetDimension {
     pub coordinate: Option<EnhancedPetCoordinate>,
 }
 
+impl EnhancedPetDimension {
+    /// Functional group required by PS3.3 C.7.6.16.2 and Table C.7.6.17-1
+    /// for a recognized nested dimension. This describes the standard,
+    /// independently of the pointer declared by the source object.
+    #[must_use]
+    pub fn required_functional_group(&self) -> Option<Tag> {
+        required_group(self.attribute)
+    }
+}
+
+fn required_group(attribute: Tag) -> Option<Tag> {
+    let required = match attribute {
+        TEMPORAL | STACK_ID | FRAME_LABEL | IN_STACK => CONTENT,
+        POSITION => Tag::new(0x0020, 0x9113),
+        Tag {
+            group: 0x0020,
+            element: 0x9153..=0x9155 | 0x9241 | 0x9251 | 0x9252,
+        } => CARDIAC,
+        Tag {
+            group: 0x0020,
+            element: 0x9245..=0x9249 | 0x9254 | 0x9255 | 0x9257,
+        } => RESPIRATORY,
+        // Other categorical dimensions may identify a sequence itself.
+        _ => return None,
+    };
+    Some(required)
+}
+
 pub(super) struct PetFrameGroup {
     pub dimensions: Vec<EnhancedPetDimension>,
     pub frames: Vec<FrameAddress>,
@@ -100,26 +128,10 @@ struct Axis {
 }
 
 impl Axis {
-    // PS3.3 Table C.7.6.17-1 requires the parent sequence pointer for
-    // nested attributes. Check it independently of the value. Otherwise
-    // misdirected lookups would turn conflicting coordinates into two
-    // absent values. C.7.6.16.2 defines these functional group owners.
+    // Validate the pointer independently of the value. Misdirected
+    // lookups could turn contradictory coordinates into two absences.
     fn has_valid_owner(&self) -> bool {
-        let required = match self.attribute {
-            TEMPORAL | STACK_ID | FRAME_LABEL | IN_STACK => CONTENT,
-            POSITION => Tag::new(0x0020, 0x9113),
-            Tag {
-                group: 0x0020,
-                element: 0x9153..=0x9155 | 0x9241 | 0x9251 | 0x9252,
-            } => CARDIAC,
-            Tag {
-                group: 0x0020,
-                element: 0x9245..=0x9249 | 0x9254 | 0x9255 | 0x9257,
-            } => RESPIRATORY,
-            // Other categorical dimensions may identify a sequence itself.
-            _ => return true,
-        };
-        self.group == Some(required)
+        required_group(self.attribute).is_none_or(|owner| self.group == Some(owner))
     }
 
     // PS3.3 C.7.6.17.1 assigns missing and empty values the same
