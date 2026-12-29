@@ -1,5 +1,7 @@
 # RITK execution backlog
 
+[minor] AsterSlice 0.19.0 — Qualify [PET edits](gap_audit.md#pet-region-edits) with native gates and browser interaction. Preserve the independent 0.18.0 release branch.
+
 [patch] AsterSlice 0.18.1 — Verify [direct file selection](gap_audit.md#direct-dicom-member-selection) against catalog membership before desktop packaging.
 
 [minor] AsterSlice 0.18.0 — [Fuse two series and read PET regions](docs/manual/viewer.md#fuse-two-series-and-read-pet-uptake). Protect phase changes, active gestures and stored exclusions. Qualify the [desktop preview](docs/ritk-stable-qualification.md#asterslice-0180-interactive-fusion) from one integrated revision and verify both public downloads.

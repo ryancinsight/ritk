@@ -13,6 +13,10 @@
 
 [minor] Keep [#1337](https://github.com/ryancinsight/ritk/issues/1337) open for nonclinical receiver tests. Confirm CT delivery, MRI use and timing separately. Repeat the portable checks on Windows 10 and 11 and the browser download on Safari.
 
+## PET region edits
+
+[patch] At 5d1beef2d the first [PET rectangle](crates/ritk-snap/src/presentation/native_session/tests/pet_roi/edits.rs) displayed the mean but lost the maximum. A single label consumed the only free strip. Check the rectangle of both glyph rows against the same obstacles before drawing. Retain independent placement for separated free areas. A move, resize or undo must read the current raw and calibrated populations.
+
 ## Direct DICOM member selection
 
 A selected CT file could fail the library load after the desktop had opened the same stack. Grouping only by UID also merged same-grid scouts. [Mixed-view tests](crates/ritk-snap/src/presentation/native_session/tests/streaming/mixed_views.rs) now select every member and compare every pixel. A wrong width inside an ordinary stack still fails.

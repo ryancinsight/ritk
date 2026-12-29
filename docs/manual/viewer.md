@@ -288,6 +288,11 @@ select the measurement population. **Unavailable** means the viewer
 cannot report a calibrated result. Never interpret that state as zero.
 Maximize the pane if a measurement has too little clear space to fit.
 
+Choose **Pan** and drag inside a drawn region to move it, or drag a selected
+corner to resize it. **Esc** cancels the preview. **Backspace** undoes one
+edit to the selected region. Check the count again after moving, resizing
+or changing gates. The viewer measures the current samples even after undo.
+
 ### Register two series on macOS or Windows
 
 Manual alignment links scrolling without moving image pixels. Use registration

@@ -8,6 +8,16 @@
 
 # CHANGELOG
 
+## AsterSlice 0.19.0 (unreleased)
+
+### Added
+
+- [minor] Move and resize drawn rectangles and ellipses with Pan. Undo one edit with Backspace. Recompute raw and SUVbw results on the current PET gate.
+
+### Fixed
+
+- [patch] Keep a missing phase calibration unavailable. Place paired mean and maximum readouts together where a first line alone could crowd out the second.
+
 ## AsterSlice 0.18.1 (unreleased)
 
 ### Fixed
