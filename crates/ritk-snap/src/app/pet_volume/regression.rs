@@ -135,6 +135,10 @@ fn retained_regions_use_their_own_plane_and_round_trip() {
 fn later_invalid_region_and_unanchored_legacy_records_cannot_publish_partial_changes() {
     let _trace = crate::tests::trace();
     let mut app = fixture();
+    assert!(app.select_enhanced_pet_phase(0));
+    let active = app
+        .phase_reading(0, &app.annotations[0])
+        .expect("phase zero");
     let data = Arc::clone(&app.loaded.as_ref().expect("original").data);
     let revision = app.visual_revision;
     app.pointer_suv = Some(12.);
@@ -148,6 +152,7 @@ fn later_invalid_region_and_unanchored_legacy_records_cannot_publish_partial_cha
         assert!(!app.select_enhanced_pet_phase(index));
         assert_eq!(app.annotations, original);
         assert_eq!(app.visual_revision, revision);
+        assert_eq!(app.phase_reading(0, &app.annotations[0]), Some(active));
         assert_eq!(app.pointer_suv, Some(12.));
         assert_eq!(
             app.enhanced_pet_selection()
@@ -159,5 +164,25 @@ fn later_invalid_region_and_unanchored_legacy_records_cannot_publish_partial_cha
             &app.loaded.as_ref().expect("unchanged").data,
             &data
         ));
+    }
+}
+
+#[test]
+fn repeated_switches_reuse_both_buffers_and_keep_acquired_tables() {
+    let _trace = crate::tests::trace();
+    let mut app = fixture();
+    let tables = app.voi_tables.as_ptr();
+    assert!(app.select_enhanced_pet_phase(1));
+    assert!(app.select_enhanced_pet_phase(0));
+    let current = app.phase_readings.active.as_ptr();
+    let pending = app.phase_readings.pending.as_ptr();
+    let points = app.phase_readings.points.as_ptr();
+    for _ in 0..8 {
+        assert!(app.select_enhanced_pet_phase(1));
+        assert_eq!(app.phase_readings.active.as_ptr(), pending);
+        assert!(app.select_enhanced_pet_phase(0));
+        assert_eq!(app.phase_readings.active.as_ptr(), current);
+        assert_eq!(app.phase_readings.points.as_ptr(), points);
+        assert_eq!(app.voi_tables.as_ptr(), tables);
     }
 }

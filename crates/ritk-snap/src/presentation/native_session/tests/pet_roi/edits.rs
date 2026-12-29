@@ -125,3 +125,35 @@ fn fused_region_revisits_partial_coverage_on_move_and_undo() -> Result<()> {
     assert_eq!(readout(&session, 2)?, original);
     Ok(())
 }
+
+#[test]
+fn a_gate_without_a_map_never_inherits_classic_calibration() -> Result<()> {
+    use ritk_io::{EnhancedPetSelection, EnhancedPetVolume};
+    use ritk_spatial::{Direction, Point, Spacing};
+    let _trace = crate::tests::trace();
+    let root = tempfile::tempdir()?;
+    write_pet_study(root.path())?;
+    let mut session = pet_comparison(root.path(), PRIMARY, PET)?;
+    let before = draw(&mut session, 1, ToolKind::RoiRect, FULL)?;
+    assert_eq!(before[1], "Primary SUVbw mean 0.825 g/mL");
+    let app = &mut session.compare_panels[0].app;
+    let v = app.loaded.as_mut().expect("qualified PET");
+    let phase = EnhancedPetVolume {
+        dimensions: Vec::new(),
+        data: Arc::clone(&v.data),
+        suv_bw: None,
+        slice_provenance: None,
+        shape: v.shape,
+        origin: Point::new(v.origin),
+        spacing: Spacing::new(v.spacing),
+        direction: Direction::identity(),
+    };
+    // Deliberately keep the valid classic metadata and the same source Arc.
+    v.metadata.as_mut().expect("source").enhanced_pet_selection =
+        EnhancedPetSelection::new(vec![phase]);
+    session.refresh_frame()?;
+    let labels = readout(&session, 1)?;
+    assert_eq!(labels[0], before[0]);
+    assert_eq!(&labels[1..], ["Primary SUVbw unavailable"]);
+    Ok(())
+}

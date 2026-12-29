@@ -12,6 +12,25 @@ pub(super) struct Reading {
     stats: RoiIntensity,
 }
 
+/// Only the active readings are observable. Swap two bounded sets of ROI
+/// summaries and reuse the point buffer across gates. Drop all on study load.
+#[derive(Default)]
+pub(super) struct Readings {
+    active: Vec<Reading>,
+    pending: Vec<Reading>,
+    points: Vec<(usize, f32)>,
+}
+
+impl Readings {
+    pub(super) fn polygon_removed(&mut self, index: usize) {
+        for entry in &mut self.active {
+            if entry.index > index {
+                entry.index -= 1;
+            }
+        }
+    }
+}
+
 mod refresh;
 #[cfg(test)]
 mod regression;
@@ -42,7 +61,7 @@ impl SnapApp {
         {
             return false;
         }
-        let status = format!("PET volume {} selected", index + 1);
+
         if next.shape == current.shape
             && next.spacing.to_array() == current.spacing
             && next.origin.to_array() == current.origin
@@ -50,19 +69,21 @@ impl SnapApp {
         {
             // Clone only the two shared selection handles. Never duplicate
             // the source datasets, pixel buffer or packed mask words.
-            let Some((readings, points)) = refresh::stage(&self.annotations, &selection) else {
+            if refresh::stage(&self.annotations, &selection, &mut self.phase_readings).is_none() {
                 self.status_message = "PET phase unchanged: invalid retained measurement".into();
                 return false;
-            };
+            }
             let Some(volume) = self.loaded.as_mut() else {
                 return false;
             };
             if volume.select_enhanced_pet_volume(index).is_none() {
                 return false;
             }
-            self.voi_tables = crate::render::grayscale::acquired_voi_luts(volume);
-            self.phase_readings = readings;
-            for (i, sample) in points {
+            // Acquired VOI tables depend on the same source objects and
+            // depth, neither of which changes on this path.
+            let readings = &mut self.phase_readings;
+            std::mem::swap(&mut readings.pending, &mut readings.active);
+            for &(i, sample) in &readings.points {
                 if let Annotation::HuPoint { value, .. } = &mut self.annotations[i] {
                     *value = sample;
                 }
@@ -71,7 +92,9 @@ impl SnapApp {
             self.refresh_histogram();
             self.pointer_suv = None;
             self.pointer_intensity = 0.;
-            self.status_message = status;
+            use std::fmt::Write;
+            self.status_message.clear();
+            let _ = write!(self.status_message, "PET volume {} selected", index + 1);
             self.bump_visual_revision();
         } else {
             if !self.can_replace_grid() {
@@ -83,7 +106,7 @@ impl SnapApp {
             if volume.select_enhanced_pet_volume(index).is_none() {
                 return false;
             }
-            self.load_volume(volume, status);
+            self.load_volume(volume, format!("PET volume {} selected", index + 1));
         }
         true
     }
@@ -96,9 +119,10 @@ impl SnapApp {
     ) -> Option<RoiIntensity> {
         let slot = self
             .phase_readings
+            .active
             .binary_search_by_key(&index, |r| r.index)
             .ok()?;
-        let r = &self.phase_readings[slot];
+        let r = &self.phase_readings.active[slot];
         (annotation.location() == Some(r.location)
             && RoiShape::retained(annotation) == Some(r.shape))
         .then_some(r.stats)

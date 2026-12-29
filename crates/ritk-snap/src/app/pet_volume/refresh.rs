@@ -5,20 +5,22 @@ use crate::ui::{axis_slice_dimensions, image_point_to_voxel, map_view_row_col_to
 use ritk_io::EnhancedPetSelection;
 use ritk_statistics::population::IntensityPopulation;
 
-type Staged = (Vec<Reading>, Vec<(usize, f32)>);
-
 pub(super) fn stage(
     annotations: &[Annotation],
     selection: &EnhancedPetSelection,
-) -> Option<Staged> {
+    staged: &mut super::Readings,
+) -> Option<()> {
     let phase = selection.volumes().get(selection.selected_index())?;
     let padding = selection.selected_padding();
+    let unmasked = padding.is_empty();
     let shape @ [_, rows, cols] = phase.shape;
     // The caller checked scalar storage and the full product. Both visitors
     // clip to the requested plane, whose physical index is checked below.
     let offset = |[z, y, x]: [usize; 3]| (z * rows + y) * cols + x;
-    let mut readings = Vec::new();
-    let mut points = Vec::new();
+    let readings = &mut staged.pending;
+    let points = &mut staged.points;
+    readings.clear();
+    points.clear();
     let (mut regions, mut samples) = (0, 0);
     for annotation in annotations {
         match annotation {
@@ -45,7 +47,10 @@ pub(super) fn stage(
                 let mut values = IntensityPopulation::default();
                 region.visit(width, height, [1.; 2], |row, col| {
                     let i = offset(map_view_row_col_to_voxel(axis, location.slice, row, col));
-                    values.push_if(phase.data[i], padding.is_padding(i) == Some(false));
+                    values.push_if(
+                        phase.data[i],
+                        unmasked || padding.is_padding(i) == Some(false),
+                    );
                 });
                 if values.is_invalid() {
                     return None;
@@ -84,5 +89,5 @@ pub(super) fn stage(
             _ => {}
         }
     }
-    Some((readings, points))
+    Some(())
 }

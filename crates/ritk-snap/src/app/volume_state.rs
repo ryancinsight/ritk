@@ -179,7 +179,7 @@ impl SnapApp {
         ));
         self.annotations.clear();
         self.roi_undo = None;
-        self.phase_readings = Vec::new();
+        self.phase_readings = Default::default();
         self.length_calibrations.clear();
         self.pointer.selected_annotation = None;
         // A reading-only Métis session does not need a dense u32 volume

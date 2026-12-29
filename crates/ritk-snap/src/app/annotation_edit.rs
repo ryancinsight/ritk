@@ -113,6 +113,11 @@ impl SnapApp {
             self.on_drag_end(None);
             return false;
         }
+        // Release often repeats the final drag event. Its candidate already
+        // contains this exact population. Gate changes cancel the gesture.
+        if matches!(pending.kind, AnnotationMoveKind::Region(_)) && pending.current == point {
+            return true;
+        }
         let Some(candidate) = (match pending.kind {
             AnnotationMoveKind::Region(corner) => self
                 .loaded
