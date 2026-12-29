@@ -4,7 +4,7 @@ use coeus_core::SequentialBackend as Cpu;
 use coeus_nn::Module;
 use ritk_image::tensor::Tensor;
 use ritk_transform::{
-    ChainedTransform, CompositeTransform, ItkTransform, Transform, TransformDescription as Desc,
+    ChainedTransform, ItkComposite, ItkDescription as Desc, ItkTransform, Transform, TransformStep,
 };
 use serde::Deserialize;
 #[derive(Deserialize)]
@@ -42,12 +42,18 @@ fn err(x: &[f32], y: &[f32]) -> f32 {
         .fold(0., f32::max)
 }
 fn verify<const D: usize>(c: Case) {
-    let mut composite = CompositeTransform::new(D);
-    composite.push(c.description);
-    let saved = composite.to_json().expect("serialize");
-    let mut decoded = CompositeTransform::from_json(&saved).expect("deserialize");
+    let composite = ItkComposite {
+        dimensionality: D,
+        description: String::new(),
+        transforms: vec![TransformStep::Itk(c.description)],
+    };
+    let saved = serde_json::to_string(&composite).expect("serialize");
+    let mut decoded: ItkComposite = serde_json::from_str(&saved).expect("deserialize");
     assert!(decoded.validate_dimensionality().is_empty());
-    let t = ItkTransform::<Cpu, D>::new(decoded.transforms.remove(0)).expect("layout");
+    let TransformStep::Itk(desc) = decoded.transforms.remove(0) else {
+        panic!("expected ITK record")
+    };
+    let t = ItkTransform::<Cpu, D>::new(desc).expect("layout");
     let x = Var::new(batch::<D>(&c.x), true).expect("points");
     let y = t.forward(&x).expect("forward");
     y.backward_with_seed(batch::<D>(&c.weights))

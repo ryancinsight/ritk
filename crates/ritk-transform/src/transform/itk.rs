@@ -1,17 +1,18 @@
 //! ITK optimizer layouts on RITK physical point batches.
 //! Centers and translations use the input point unit. No voxel or axis conversion.
+mod description;
 mod kernel;
-use super::{
-    RigidTransform, ScaleTransform, Transform, TransformDescription as Desc, VersorRigid3DTransform,
-};
+use super::{RigidTransform, ScaleTransform, Transform, VersorRigid3DTransform};
 use aequitas::systems::si::{quantities::Length, units::Millimeter};
 use coeus_autograd::{self as ad, Parameter, Var};
 use coeus_core::{Backend, CpuAddressableStorage, CpuAddressableStorageMut};
 use coeus_nn::Module;
 use coeus_ops::BackendOps;
+pub use description::{ItkComposite, ItkDescription, TransformStep};
 use leto::Array2;
 use ritk_core::spatial::Point;
 use ritk_image::tensor::Tensor;
+use ItkDescription as Desc;
 
 /// A single flat optimizer vector plus the fixed ITK parameters.
 #[derive(Clone)]
@@ -23,58 +24,6 @@ pub struct ItkTransform<B: Backend + BackendOps<f32>, const D: usize> {
     fixed: Var<f32, B>,
 }
 
-fn parts(desc: &mut Desc) -> Option<(&mut Vec<f64>, &mut Vec<f64>)> {
-    match desc {
-        Desc::ThinPlateSpline {
-            parameters,
-            fixed_parameters,
-            ..
-        }
-        | Desc::ElasticBodySpline {
-            parameters,
-            fixed_parameters,
-            ..
-        }
-        | Desc::VolumeSpline {
-            parameters,
-            fixed_parameters,
-            ..
-        }
-        | Desc::Scale {
-            parameters,
-            fixed_parameters,
-        }
-        | Desc::ScaleLogarithmic {
-            parameters,
-            fixed_parameters,
-        }
-        | Desc::Similarity2D {
-            parameters,
-            fixed_parameters,
-        }
-        | Desc::Similarity3D {
-            parameters,
-            fixed_parameters,
-        }
-        | Desc::CenteredRigid2D {
-            parameters,
-            fixed_parameters,
-        }
-        | Desc::CenteredEuler3D {
-            parameters,
-            fixed_parameters,
-        }
-        | Desc::CenteredAffine {
-            parameters,
-            fixed_parameters,
-        }
-        | Desc::ScaleSkewVersor3D {
-            parameters,
-            fixed_parameters,
-        } => Some((parameters, fixed_parameters)),
-        _ => None,
-    }
-}
 impl<B: Backend + BackendOps<f32> + Default, const D: usize> ItkTransform<B, D>
 where
     B::DeviceBuffer<f32>: CpuAddressableStorage<f32> + CpuAddressableStorageMut<f32>,
@@ -89,7 +38,7 @@ where
             Desc::Similarity3D { .. } | Desc::ScaleSkewVersor3D { .. }
         );
         let log = matches!(layout, Desc::ScaleLogarithmic { .. });
-        let (p, f) = parts(&mut layout).ok_or("unsupported layout")?;
+        let (p, f) = layout.parts_mut();
         let make = |xs: &[f64], train| {
             let values: Vec<_> = xs.iter().map(|&x| x as f32).collect();
             if values.iter().any(|x| !x.is_finite()) {
@@ -137,7 +86,7 @@ where
     /// Snapshot the live optimizer vector, including any learned center.
     pub fn description(&self) -> Desc {
         let mut out = self.layout.clone();
-        let (p, f) = parts(&mut out).expect("validated layout");
+        let (p, f) = out.parts_mut();
         for (value, &x) in p.iter_mut().zip(self.p.tensor.as_slice()) {
             *value = f64::from(x)
         }
@@ -361,7 +310,7 @@ where
         assert_eq!(parameters.len(), 1);
         assert_eq!(parameters[0].tensor.shape(), self.p.tensor.shape());
         let mut layout = self.description();
-        let (p, _) = parts(&mut layout).expect("layout");
+        let (p, _) = layout.parts_mut();
         for (a, b) in p.iter_mut().zip(parameters[0].tensor.as_slice()) {
             *a = f64::from(*b);
         }

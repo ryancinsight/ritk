@@ -36,4 +36,4 @@ pub use displacement_field::{
 };
 
 pub mod itk;
-pub use itk::ItkTransform;
+pub use itk::{ItkComposite, ItkDescription, ItkTransform, TransformStep};
