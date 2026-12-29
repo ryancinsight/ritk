@@ -11,6 +11,7 @@
 ## AsterSlice 0.18.0
 
 ### Added
+- [minor] Open either series order from View → Fusion after loading two series. Protect measurements, labels and saved presets on the original grid when changing order.
 - [minor] On a selected fusion pane, press F to cycle secondary opacity in 25% steps. Keep uncovered pixels, measurements and both source panes unchanged.
 
 ## AsterSlice 0.17.0 (included in 0.18.0)

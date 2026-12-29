@@ -5,6 +5,17 @@ opens two selected DICOM series and an independently navigable third pane.
 Replace A and B with distinct UIDs. Add `--capture frame.png` for the composed
 frame. Omitting `--fusion` retains ordinary side-by-side comparison.
 
+## Interactive source selection
+
+After loading two series with F4, choose View → Fusion → P2 over P1 or
+P1 over P2. Both orders use the selected primary's current physical plane.
+The secondary may show a different slice in its own pane. Select the
+derived pane to switch order. Each choice starts a new blend from the
+two source panes. Validate the pair before changing layout or replacing a
+blend. Refuse replacement if it would drop measurements, a live tool,
+calibration, label history or a saved preset. Never remap an annotation
+to the other grid by reinterpreting its indices.
+
 ## Ownership and admission
 
 The two source panels retain their catalog entries, samples, browse order,

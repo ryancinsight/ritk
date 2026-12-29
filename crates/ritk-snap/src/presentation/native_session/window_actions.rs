@@ -54,6 +54,8 @@ impl NativeViewerSession {
             WindowAction::Labels(action) => Ok(action.apply(self.active_app_mut())),
             #[cfg(not(target_arch = "wasm32"))]
             WindowAction::Overlay(action) => Ok(action.apply(self.active_app_mut())),
+            #[cfg(not(target_arch = "wasm32"))]
+            WindowAction::Fuse(order) => Ok(self.fuse_selection(order)),
             WindowAction::AddStudy => {
                 let added = self.add_study_from_dialog();
                 self.report_catalog_result(added, "Could not add study")

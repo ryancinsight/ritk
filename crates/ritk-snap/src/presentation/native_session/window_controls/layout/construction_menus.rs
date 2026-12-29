@@ -12,6 +12,8 @@ use crate::app::SnapApp;
 use crate::label::brush::BrushRadius::{self, Millimeters, Voxels};
 
 mod anonymize;
+#[cfg(not(target_arch = "wasm32"))]
+mod fusion;
 use crate::presentation::PointerButton;
 use crate::tools::kind::ToolKind;
 use anonymize::{ADVANCED_ITEMS, ANONYMIZE_ITEMS};
@@ -160,9 +162,14 @@ pub(super) fn menu_item_count(
 
         Menu::Anonymize => ANONYMIZE_ITEMS.len(),
         Menu::AdvancedAnonymize => ADVANCED_ITEMS.len(),
+        #[cfg(not(target_arch = "wasm32"))]
+        Menu::Fusion => fusion::items(app).len(),
         Menu::View => {
             let base = if workspace_layout.is_grid() { 8 } else { 7 };
-            base + IMAGE_SORTS.len() + 2 * usize::from(has_enhanced_pet_volumes(app)) + 3
+            base + IMAGE_SORTS.len()
+                + 2 * usize::from(has_enhanced_pet_volumes(app))
+                + 3
+                + usize::from(cfg!(not(target_arch = "wasm32")))
         }
         Menu::Tools => {
             ToolKind::all().len()
@@ -224,7 +231,16 @@ pub(super) fn menu_item(
 ) -> Result<(&'static str, WindowAction, bool)> {
     if menu == Menu::View {
         use crate::ui::AnatomicalPlane::{Axial, Coronal, Sagittal};
-        let first = menu_item_count(menu, app, workspace_layout) - 3;
+        let end = menu_item_count(menu, app, workspace_layout);
+        #[cfg(not(target_arch = "wasm32"))]
+        if index == end - 1 {
+            return Ok((
+                "Fusion...",
+                WindowAction::OpenMenu(Menu::Fusion),
+                app.overlays.has_fusion(),
+            ));
+        }
+        let first = end - usize::from(cfg!(not(target_arch = "wasm32"))) - 3;
         if let Some(plane) = index
             .checked_sub(first)
             .and_then(|i| [Axial, Coronal, Sagittal].get(i).copied())
@@ -237,6 +253,8 @@ pub(super) fn menu_item(
         }
     }
     match menu {
+        #[cfg(not(target_arch = "wasm32"))]
+        Menu::Fusion => fusion::item(app, index),
         Menu::File if index == menu_item_count(menu, app, workspace_layout) - 1 => {
             Ok(("Exit", WindowAction::Exit, false))
         }

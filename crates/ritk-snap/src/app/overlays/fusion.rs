@@ -35,6 +35,15 @@ fn reference(volume: &LoadedVolume) -> Result<(&str, &str)> {
 }
 
 impl SnapApp {
+    /// A change of grid must never move or silently discard a measurement.
+    pub(crate) fn can_replace_fusion(&self) -> bool {
+        self.annotations.is_empty()
+            && self.label_editor.is_none()
+            && self.length_calibrations.is_empty()
+            && self.tool_state.is_idle()
+            && self.custom_presets.iter().all(Option::is_none)
+    }
+
     pub(crate) fn attach_comparison(&mut self, other: &Self) -> Result<()> {
         let primary = self.loaded.as_ref().context("missing primary series")?;
         let secondary = other.loaded.as_ref().context("missing comparison series")?;
