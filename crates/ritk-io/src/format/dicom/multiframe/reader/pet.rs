@@ -129,7 +129,8 @@ impl EnhancedPetSelection {
 
     /// Whether explicit functional groups establish every acquired plane on
     /// the selected patient grid. This is independent of identity and SUV.
-    /// Caller-constructed volumes, inferred grids and resampling return false.
+    /// Inferred grids, resampling, contradictory nonspatial coordinates and
+    /// caller-constructed volumes return false.
     #[must_use]
     pub fn selected_has_patient_geometry(&self) -> bool {
         self.evidence.phases[self.selected].patient_geometry
@@ -348,7 +349,12 @@ fn decode_pet(
     let groups = frame_groups(&sources, &members)?;
     let mut volumes = Vec::new();
     let mut remaining = budget.max_decoded_bytes();
-    for PetFrameGroup { dimensions, frames } in groups {
+    for PetFrameGroup {
+        dimensions,
+        frames,
+        coordinates_agree,
+    } in groups
+    {
         let volume_budget =
             DicomReadBudget::try_new(budget.parser(), budget.max_retained_bytes(), remaining)?;
         let spatial = decode_spatial_frames(
@@ -381,7 +387,8 @@ fn decode_pet(
         if let Some(phases) = phases.as_deref_mut() {
             phases.try_reserve(1)?;
             phases.push(PhaseEvidence {
-                patient_geometry: qualification::has_patient_geometry(&sources, &frames, &spatial),
+                patient_geometry: coordinates_agree
+                    && qualification::has_patient_geometry(&sources, &frames, &spatial),
                 padding: spatial.padding.into_shared(),
             });
         }
