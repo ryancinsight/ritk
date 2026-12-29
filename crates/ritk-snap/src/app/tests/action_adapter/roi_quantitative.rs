@@ -311,7 +311,20 @@ fn roi_edit_restores_geometry_and_statistics_after_cancel_and_undo() {
             let original = app.annotations.clone();
             app.select_tool(ToolKind::Pan);
             begin_drag(&mut app, &viewport, p(3., 3.), p(4., 3.));
-            assert!(app.pointer.pending_annotation_move.is_some());
+            let edit = app
+                .pointer
+                .pending_annotation_move
+                .as_ref()
+                .expect("move preview");
+            assert_eq!(edit.annotation_index, 0);
+            assert_eq!(edit.original, original[0]);
+            assert_eq!(Some(edit.source_location), LOCATION);
+            assert_eq!(
+                edit.kind,
+                crate::app::pointer_bindings::AnnotationMoveKind::Region(None)
+            );
+            assert_ne!(edit.candidate, original[0]);
+            let preview = edit.candidate.clone();
             assert_eq!(app.annotations, original);
             let [x, y] = p(4., 3.);
             apply_app_event(
@@ -326,6 +339,7 @@ fn roi_edit_restores_geometry_and_statistics_after_cancel_and_undo() {
             assert_eq!(app.annotations, original);
             drag(&mut app, p(3., 3.), p(4., 3.));
             let moved = app.annotations.clone();
+            assert_eq!(moved, [preview]);
             let assert_values =
                 |annotation: &Annotation, expected: [f32; 3], variance: f64, area: f64| {
                     let (Annotation::RoiRect {
