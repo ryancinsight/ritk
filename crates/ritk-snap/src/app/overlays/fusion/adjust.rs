@@ -1,7 +1,7 @@
 //! Display choices belong to the comparison. Windows use the secondary
 //! modality's own unit. A threshold acts only on the resulting display code.
 use super::{Fusion, NamedColorMap, Opacity, Overlays, SnapApp, WindowLevel};
-use crate::render::{grayscale::file_window_for_plane, secondary_slice_for_primary};
+use crate::render::{fusion::comparison_slice, grayscale::file_window_for_plane};
 use anyhow::{ensure, Context, Result};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,8 +79,7 @@ impl SnapApp {
             Adjustment::Palette(map) => fusion.colormap = map,
             Adjustment::Minimum(value) => fusion.minimum = value,
             Adjustment::Window(change) => {
-                let index =
-                    secondary_slice_for_primary(primary, axis, slice, &fusion.secondary, axis)?;
+                let index = comparison_slice(primary, axis, slice, &fusion.secondary)?;
                 let window = change.apply(fusion.window_for_plane(axis, index))?;
                 fusion.manual = Some(window);
             }
