@@ -242,6 +242,12 @@ labels, label shape statistics, untrained network weights and FSL gradient direc
 - [patch] `compute_label_shape_statistics_extended_from_slices`, `LabelMap::shape_attributes` and `LabelMap::intensity_attributes` measure labels in parallel from two labels up. They compared the label count with a threshold of 1024, so nearly every label image ran on one thread (#1473).
 - [minor] `BinGrid` gains `uniform_f64`, `with_width_f64` and `index_f64`. The Li, Huang and Kittler thresholds and the Chan–Vese initial threshold use it. Chan–Vese now splits the range into 256 bins instead of 255, like the other thresholds, so its initial contour can shift slightly (#1468).
 
+## ritk-morphology 0.3.0 (unreleased)
+
+### Added
+
+- [minor] Choose the Moirai execution policy for binary closing with `close_ball_with`. The default parallel feature reuses scratch within each shard. The original `close_ball` entry point also works without default features. Browser Wasm runs inline.
+
 ## ritk-registration 0.61.0
 
 ### Changed

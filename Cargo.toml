@@ -105,7 +105,7 @@ ritk-interpolation = { path = "crates/ritk-interpolation", version = "0.10.0" }
 ritk-spatial = { path = "crates/ritk-spatial", version = "0.10.0" }
 ritk-image = { path = "crates/ritk-image", version = "0.10.1" }
 ritk-wgpu-compat = { path = "crates/ritk-wgpu-compat", version = "0.2.1" }
-ritk-morphology = { path = "crates/ritk-morphology", version = "0.2.2" }
+ritk-morphology = { path = "crates/ritk-morphology", version = "0.3.0" }
 ritk-annotation = { path = "crates/ritk-annotation", version = "0.9.1" }
 ritk-tensor-ops = { path = "crates/ritk-tensor-ops", version = "0.8.0" }
 ritk-statistics = { path = "crates/ritk-statistics", version = "0.11.1" }

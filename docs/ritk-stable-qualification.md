@@ -196,6 +196,8 @@ The [member release lanes](ritk-v1-sprint-plan.md#member-backlogs-and-version-ch
 
 <a id="sprint-0-5"></a>
 
+- [x] [minor] Check [binary closing](../gap_audit.md#binary-closing) with the serial feature set and compare sequential, parallel and adaptive execution with lattice membership. Keep 0.3.0 outside automatic publication until qualified.
+
 ### 0.5 · Stabilize geometry, calibration and resource contracts
 
 - [ ] **0.5.0 — Assign contract ownership.** Trace stored/physical values, grid/space, affine, feature and re-export rules from the format owners through the viewer, CLI and Python. Identify public compatibility effects.

@@ -98,7 +98,6 @@ jobs:
           "ritk-mif": "0.8.0",
           "ritk-minc": "0.8.1",
           "ritk-model": "0.7.1",
-          "ritk-morphology": "0.2.2",
           "ritk-nifti": "0.10.0",
           "ritk-nrrd": "0.8.0",
           "ritk-parcellation": "0.7.0",
