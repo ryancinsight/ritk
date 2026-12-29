@@ -42,13 +42,14 @@ fn read_member(path: &Path, budget: &DicomReadBudget, total: &mut usize) -> Resu
 /// Interactive discovery: only one encoded member is live. Notify the
 /// observer before the next read, even for folders smaller than a batch.
 pub(super) fn stream_members<P: AsRef<Path>, T>(
-    paths: Vec<P>,
+    paths: impl IntoIterator<Item = Result<P>>,
     budget: &DicomReadBudget,
     parse: impl Fn(&mut P, Vec<u8>) -> Result<Option<T>>,
     mut observe: impl FnMut(T) -> Result<()>,
 ) -> Result<()> {
     let mut total = 0;
-    for mut path in paths {
+    for path in paths {
+        let mut path = path?;
         let bytes = read_member(path.as_ref(), budget, &mut total)?;
         if let Some(item) = parse(&mut path, bytes)? {
             observe(item)?;

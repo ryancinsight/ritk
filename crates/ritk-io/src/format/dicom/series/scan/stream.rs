@@ -1,7 +1,7 @@
 //! Publish exactly one complete membership group at each certified boundary.
 use super::super::{members::stream_members, DicomDisplayEvent};
-use super::{candidates, parser, partition, DicomReadBudget, Member};
-use crate::format::dicom::reader::dicomdir::Membership;
+use super::{limits, parser, partition, DicomReadBudget, Member};
+use crate::format::dicom::reader::dicomdir::{directory, Directory, Membership};
 use anyhow::{ensure, Result};
 use std::{collections::HashMap, path::Path};
 
@@ -11,8 +11,26 @@ pub(in crate::format::dicom::series) fn visit(
     mut report: impl FnMut(DicomDisplayEvent<'_>) -> Result<()>,
 ) -> Result<()> {
     let mut index = Membership::new();
-    let entries = candidates(path, budget, true, Some(&mut index))?;
-    let indexed = !index.is_empty();
+    let source = directory(path, budget, Some(&mut index))?;
+    // Only the validated index permits early publication. Preflight the
+    // entire file set before allowing the first complete group through.
+    let indexed = if let Directory::Indexed(entries) = &source {
+        limits::preflight(entries, budget)?;
+        true
+    } else {
+        false
+    };
+    let mut declared = 0;
+    // This iterator owns a bounded Vec. Its greatest ordinal fits usize.
+    // Probe the next loose path only once the visitor accepts this image.
+    let entries = source.candidates(true, None).enumerate().map(|(i, path)| {
+        let path = path?;
+        if !indexed {
+            limits::check_count(i + 1, budget)?;
+            limits::charge(&path, budget, &mut declared)?;
+        }
+        Ok(path)
+    });
     let mut remaining = HashMap::new();
     for &uid in index.values() {
         *remaining.entry(uid).or_insert(0usize) += 1;
@@ -71,3 +89,6 @@ pub(in crate::format::dicom::series) fn visit(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

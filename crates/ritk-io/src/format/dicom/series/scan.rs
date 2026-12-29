@@ -1,6 +1,6 @@
 //! Directory scanning and series discovery.
 
-use crate::format::dicom::reader::dicomdir::discover_candidates;
+use crate::format::dicom::reader::dicomdir::directory;
 use anyhow::{Context, Result};
 use ritk_dicom::tags;
 use std::path::Path;
@@ -17,6 +17,7 @@ use super::stack::{
 use super::types::DicomSeriesInfo;
 use text::AttributeText;
 
+mod limits;
 mod stream;
 mod text;
 pub(super) use stream::visit;
@@ -73,41 +74,12 @@ pub(super) fn scan_candidates(
     budget: &DicomReadBudget,
     viewer: bool,
 ) -> Result<Vec<DicomSeriesInfo>> {
-    let entries = candidates(path, budget, viewer, None)?;
+    let entries: Vec<_> = directory(path, budget, None)?
+        .candidates(viewer, None)
+        .collect::<Result<_>>()?;
+    limits::preflight(&entries, budget)?;
     let raw = super::members::parse_members(entries, budget, parser(budget, viewer))?;
     Ok(partition(raw))
-}
-
-fn candidates(
-    path: &Path,
-    budget: &DicomReadBudget,
-    viewer: bool,
-    membership: Option<&mut crate::format::dicom::reader::dicomdir::Membership>,
-) -> Result<Vec<std::path::PathBuf>> {
-    let parser_budget = budget.parser();
-    let entries = discover_candidates(path, budget, viewer, None, membership)?;
-    if entries.is_empty() {
-        return Ok(Vec::new());
-    }
-    budget
-        .checked_instances(entries.len())
-        .context("DICOM catalog candidate count exceeds budget")?;
-    let declared_bytes = entries.iter().try_fold(0_usize, |total, entry| {
-        let declared = std::fs::metadata(entry)
-            .context("failed to inspect discovered DICOM member")?
-            .len();
-        let member_bytes = parser_budget
-            .checked_bytes(declared, "DICOM catalog member")
-            .context("discovered DICOM member exceeds parse budget")?;
-        total
-            .checked_add(member_bytes)
-            .context("DICOM catalog encoded byte total overflow")
-    })?;
-    budget
-        .checked_retained_bytes(declared_bytes)
-        .context("DICOM catalog encoded bytes exceed budget")?;
-
-    Ok(entries)
 }
 
 fn parser(

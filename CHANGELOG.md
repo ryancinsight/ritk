@@ -8,6 +8,12 @@
 
 # CHANGELOG
 
+## AsterSlice 0.19.1 and ritk-io 0.20.2 (unreleased)
+
+### Fixed
+
+- [patch] Report each recognized image before probing the next file in a folder without a DICOMDIR. Previously, the desktop counters could stop advancing while the viewer opened every extensionless file to check its prefix. Keep previously loaded stacks interactive during discovery.
+
 ## AsterSlice 0.19.0 (unreleased)
 
 ### Added

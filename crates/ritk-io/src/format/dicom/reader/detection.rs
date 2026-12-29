@@ -59,12 +59,15 @@ pub fn is_likely_dicom_input_bytes(name: &str, bytes: &[u8]) -> bool {
 /// No more than 132 bytes are read for the content probe.
 #[must_use]
 pub fn is_likely_dicom_input_file(path: &Path) -> bool {
+    probe_file(path).unwrap_or(false)
+}
+
+/// Discovery distinguishes a missing member from a readable sidecar.
+pub(super) fn probe_file(path: &Path) -> std::io::Result<bool> {
     if dicom_name(path) {
-        return true;
+        return Ok(true);
     }
-    let Ok(mut file) = std::fs::File::open(path) else {
-        return false;
-    };
+    let mut file = std::fs::File::open(path)?;
     let mut header = [0_u8; 132];
     let mut used = 0;
     while used < header.len() {
@@ -72,10 +75,8 @@ pub fn is_likely_dicom_input_file(path: &Path) -> bool {
             Ok(0) => break,
             Ok(count) => used += count,
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(_) => return false,
+            Err(error) => return Err(error),
         }
     }
-    has_part10_prefix_bytes(&header[..used]) || native_prefix_hint(&header[..used])
+    Ok(has_part10_prefix_bytes(&header[..used]) || native_prefix_hint(&header[..used]))
 }
-
-pub(super) use is_likely_dicom_input_file as is_likely_dicom_file;

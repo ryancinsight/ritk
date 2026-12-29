@@ -1,6 +1,5 @@
 #![expect(unused_imports, reason = "ratchet RITK-LINT-1")]
 
-use super::super::detection::is_likely_dicom_file;
 use super::super::geometry::{
     analyze_slice_spacing, dot, normalize, resample_frames_linear, slice_normal_from_iop,
 };
