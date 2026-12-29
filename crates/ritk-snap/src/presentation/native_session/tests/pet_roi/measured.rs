@@ -55,3 +55,48 @@ fn open_fdg_native_regions() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+#[ignore = "requires verified external TCIA files via scripts/qualify_pet/regions.py"]
+fn open_pet_native_planes() -> Result<()> {
+    let _trace = crate::tests::trace();
+    let folder = std::path::PathBuf::from(var("RITK_PET_STUDY")?);
+    let expected = std::path::PathBuf::from(var("RITK_PET_PLANES")?);
+    let pet = var("RITK_PET_UID")?;
+    let ct = var("RITK_CT_UID")?;
+    for (first, second, order) in [(&ct, &pet, "CT"), (&pet, &ct, "PT")] {
+        let references = tracing::info_span!("arrange", order).in_scope(|| {
+            std::array::from_fn::<_, 3, _>(|i| {
+                std::fs::read(expected.join(format!("{order}-{i}.rgba")))
+            })
+        });
+        let session = tracing::info_span!("act", order)
+            .in_scope(|| pet_comparison(&folder, first, second))?;
+        let _assert = tracing::info_span!("assert", order).entered();
+        let views = [
+            &session.views[0],
+            &session.compare_panels[0].view,
+            &session.compare_panels[1].view,
+        ];
+        for (index, (reference, view)) in references.into_iter().zip(views).enumerate() {
+            let frame = view.frame();
+            let bytes = reference?;
+            let actual = frame.rgba();
+            assert_eq!(frame.width(), frame.height());
+            assert!(!actual.is_empty());
+            assert_eq!(actual.len(), bytes.len());
+            if let Some(off) = actual.iter().zip(&bytes).position(|(a, b)| a != b) {
+                let pixel = off / 4;
+                let width = usize::try_from(frame.width())?;
+                let (x, y) = (pixel % width, pixel / width);
+                anyhow::bail!(
+                    "{order} pane {index} ({x},{y}) channel {} expected {} got {}",
+                    off % 4,
+                    bytes[off],
+                    actual[off]
+                );
+            }
+        }
+    }
+    Ok(())
+}

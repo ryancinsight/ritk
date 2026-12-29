@@ -46,16 +46,27 @@ def gray(image):
     return np.where(valid, np.floor(255 * value.clip(0, 1) + 0.5), 0).astype(np.int16), valid
 
 
-def compare(primary, secondary, image):
+def palette(source):
+    """Map a byte through the default DICOM display palette."""
+    level, valid = gray(source)
+    if source.Modality == "PT":
+        # Three ramps, each spanning one third of the Hot colour map.
+        color = np.clip(3 * level[:, :, None] - [0, 255, 510], 0, 255)
+    else:
+        color = np.repeat(level[:, :, None], 3, axis=2)
+    return color, valid
+
+
+def planes(primary, secondary):
     # The pinned studies have positive axial LPS axes and square pixel grids.
     # Work in millimetres, without inverting the implementation's affine.
     for source in (primary, secondary):
         if (list(source.ImageOrientationPatient) != [1, 0, 0, 0, 1, 0]
                 or source.Rows != source.Columns or source.PixelSpacing[0] != source.PixelSpacing[1]):
             raise ValueError("Unexpected study geometry")
-    left, _ = gray(primary)
-    right, valid = gray(secondary)
-    y, x = np.indices(left.shape)
+    left, _ = palette(primary)
+    right, valid = palette(secondary)
+    y, x = np.indices(left.shape[:2])
 
     def mapped(dimension, indices):
         offset = float(primary.ImagePositionPatient[dimension]) - float(secondary.ImagePositionPatient[dimension])
@@ -70,25 +81,37 @@ def compare(primary, secondary, image):
     if not np.any(expected != left):
         raise ValueError("No visible difference from primary")
 
+    return left, right, expected
+
+
+def compare(primary, secondary, image):
     # The host centers three square images below a 28 px header with 4 px
-    # gutters. Evaluate the texel containing every destination pixel center.
+    # gutters. Check every screen pixel in the unobscured image rectangle.
+    # The full native frames are checked separately before UI composition.
     width, height = image.size
     if (width, height) != (1280, 800):
         raise ValueError(f"Unqualified capture size {image.size}")
     side = (width - 8) // 3
     top = (height + 28 - side) // 2
     frame = np.asarray(image.convert("RGBA"))[top:top+side]
-    for pane, grid in enumerate((left, right, expected)):
+    # Exclude the left border and the right ramp, track and text. For the
+    # pinned studies each label fits within eight 13px glyph advances plus
+    # the 6px margin. The active histogram occupies the bottom 96px of the
+    # pane, outside this square (800 - 96 > 202 + 424).
+    columns = slice(1, side - (15 + 14 + 6 + 8 * 13))
+    for pane, grid in enumerate(planes(primary, secondary)):
         origin = pane * (side + 4)
         sample = np.floor((np.arange(side) + 0.5) / (side / len(grid))).astype(int)
         target = grid[np.ix_(sample, sample)]
         actual = frame[:, origin:origin+side]
-        different = np.any(actual[:, :, :3] != target[:, :, None], axis=2) | (actual[:, :, 3] != 255)
+        mismatch = np.any(actual[:, :, :3] != target, axis=2) | (actual[:, :, 3] != 255)
+        different = mismatch[:, columns]
         if different.any():
             row, col = np.argwhere(different)[0]
+            col += columns.start
             raise ValueError(f"P{pane+1} {different.sum()} differences, first at ({row},{col}): "
                              f"expected {target[row,col]}, got {actual[row,col].tolist()}")
-    return 3 * side * side
+    return 3 * side * (columns.stop - columns.start)
 
 
 def qualify(binary, source, study):

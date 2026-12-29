@@ -10,8 +10,9 @@ import tempfile
 import numpy as np
 from pydicom import dcmread
 
-from derive_pet import generate, suv_factor
-from fetch_open_pet import load_series
+from derive_pet import gates, generate, suv_factor
+from fetch_open_pet import STUDIES, load_series
+from verify import planes
 
 
 def reference(pet, primary):
@@ -37,27 +38,42 @@ def reference(pet, primary):
     return f"{suv.mean():.3f}", f"{suv.max():.3f}"
 
 
-def run(source):
+def run(source, study):
     with tempfile.TemporaryDirectory() as temp:
-        generate(source, Path(temp), "fdg")
-        folder = Path(temp) / "fdg"
-        shutil.copytree(source / "fdg" / "CT", folder / "CT")
-        ct = load_series(source, "fdg", "CT")[4]
-        pet = load_series(source, "fdg", "PT")[4]
-        primary = reference(pet, pet)
-        fused = reference(pet, ct)
-        env = dict(os.environ, RITK_PET_STUDY=str(folder),
+        generate(source, Path(temp), study)
+        folder = Path(temp) / study
+        shutil.copytree(source / study / "CT", folder / "CT")
+        ct = load_series(source, study, "CT")[4]
+        frames = load_series(source, study, "PT")
+        pet = frames[4 * gates(frames)]
+        env = dict(os.environ, RITK_PET_STUDY=str(folder), RITK_PET_PLANES=temp,
                    RITK_PET_UID=str(dcmread(folder / "PT.dcm", stop_before_pixels=True).SeriesInstanceUID),
-                   RITK_CT_UID=str(ct.SeriesInstanceUID),
-                   RITK_PRIMARY_MEAN=primary[0], RITK_PRIMARY_MAX=primary[1],
-                   RITK_FUSED_MEAN=fused[0], RITK_FUSED_MAX=fused[1])
+                   RITK_CT_UID=str(ct.SeriesInstanceUID))
+        count = 0
+        for a, b in [(ct, pet), (pet, ct)]:
+            for index, grid in enumerate(planes(a, b)):
+                rgba = np.full((*grid.shape[:2], 4), 255, dtype=np.uint8)
+                rgba[:, :, :3] = grid
+                count += grid.shape[0] * grid.shape[1]
+                rgba.tofile(Path(temp) / f"{a.Modality}-{index}.rgba")
+        tests = "test(open_pet_native_planes)"
+        if study == "fdg":
+            primary = reference(pet, pet)
+            fused = reference(pet, ct)
+            env.update(RITK_PRIMARY_MEAN=primary[0], RITK_PRIMARY_MAX=primary[1],
+                       RITK_FUSED_MEAN=fused[0], RITK_FUSED_MAX=fused[1])
+            tests += " | test(open_fdg_native_regions)"
         subprocess.run(["cargo", "nextest", "run", "--locked", "-p", "ritk-io", "-p", "ritk-snap",
-                        "--lib", "--run-ignored", "only", "-E", "test(open_fdg_native_regions)"],
-                       env=env, check=True)
-        print(f"FDG 256/256 centres, SUVbw mean/max on PET {primary}, on CT {fused}")
+                        "--lib", "--run-ignored", "only", "-E", tests], env=env, check=True)
+        print(f"{study} verified {count} full-resolution pixels before UI composition")
+        if study == "fdg":
+            print(f"FDG 256/256 centres, SUVbw mean/max on PET {primary}, on CT {fused}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
-    run(parser.parse_args().source)
+    args = parser.parse_args()
+    for name in STUDIES:
+        if name != "rider-gated":  # The CLI must reject both orders of this pair.
+            run(args.source, name)
