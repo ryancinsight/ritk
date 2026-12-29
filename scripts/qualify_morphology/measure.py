@@ -110,10 +110,20 @@ def heap_case(libs, shape, expected):
 
 LOAD = """async entries => {
     window.mods = {};
-    for (const [key, data] of Object.entries(entries)) {
+    for (const [key, [data, glue]] of Object.entries(entries)) {
         const buf = Uint8Array.from(atob(data), c => c.charCodeAt(0));
-        const {instance} = await WebAssembly.instantiate(buf, {});
-        mods[key] = instance.exports;
+        if (glue) {
+            const url = URL.createObjectURL(new Blob([glue], {type: 'text/javascript'}));
+            try {
+                const {default: init} = await import(url);
+                mods[key] = await init({module_or_path: buf});
+            } finally {
+                URL.revokeObjectURL(url);
+            }
+        } else {
+            const {instance} = await WebAssembly.instantiate(buf, {});
+            mods[key] = instance.exports;
+        }
     }
 }"""
 
@@ -154,6 +164,20 @@ def encode(data):
     return base64.b64encode(data).decode("ascii")
 
 
+def browser_module(name):
+    wasm = OUT / (name + ".wasm")
+    if name in ("base", "lean"):
+        return [encode(wasm.read_bytes()), None]
+    # Moirai's transitive web bindings require the same CLI as the locked crate.
+    package = OUT / "bindings" / name
+    subprocess.run(["wasm-bindgen", wasm, "--target", "web", "--no-typescript",
+                    "--out-name", "probe", "--out-dir", package], check=True)
+    module = (package / "probe_bg.wasm").read_bytes()
+    glue = (package / "probe.js").read_bytes()
+    print("packaged_wasm_js_bytes", name, len(module), len(glue))
+    return [encode(module), glue.decode()]
+
+
 def report(arch, samples):
     med = {k: statistics.median(v) for k, v in samples.items()}
     print(arch, "ms", samples, "median", med)
@@ -175,7 +199,7 @@ def main():
         browser = pw.chromium.launch()
         print("chromium", browser.version)
         page = browser.new_page()
-        page.evaluate(LOAD, {k: encode((OUT / (k+".wasm")).read_bytes()) for k in names+["force"]})
+        page.evaluate(LOAD, {k: browser_module(k) for k in names+["force"]})
         cases = []
         for x, y, z, r, reps in CASES:
             for opened in [0, 1]:
