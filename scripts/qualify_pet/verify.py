@@ -57,6 +57,16 @@ def palette(source):
     return color, valid
 
 
+def nearest(coordinates):
+    """Round half away from zero, including the lower field boundary.
+
+    Splitting the fractional part avoids adding 0.5 to the immediate
+    predecessor of 0.5 and rounding the sum up to one.
+    """
+    fraction, whole = np.modf(coordinates)
+    return (whole + np.where(np.abs(fraction) >= 0.5, np.sign(fraction), 0)).astype(int)
+
+
 def planes(primary, secondary):
     # The pinned studies have positive axial LPS axes and square pixel grids.
     # Work in millimetres, without inverting the implementation's affine.
@@ -71,7 +81,7 @@ def planes(primary, secondary):
     def mapped(dimension, indices):
         offset = float(primary.ImagePositionPatient[dimension]) - float(secondary.ImagePositionPatient[dimension])
         position = offset + indices * float(primary.PixelSpacing[0])
-        return np.floor(position / float(secondary.PixelSpacing[0]) + 0.5).astype(int)
+        return nearest(position / float(secondary.PixelSpacing[0]))
 
     i, j = mapped(1, y), mapped(0, x)
     inside = (i >= 0) & (i < right.shape[0]) & (j >= 0) & (j < right.shape[1])

@@ -12,7 +12,7 @@ from pydicom import dcmread
 
 from derive_pet import gates, generate, suv_factor
 from fetch_open_pet import STUDIES, load_series
-from verify import planes
+from verify import nearest, planes
 
 
 def reference(pet, primary):
@@ -24,7 +24,7 @@ def reference(pet, primary):
         relative = (float(primary.ImagePositionPatient[dimension])
                     - float(pet.ImagePositionPatient[dimension])
                     + float(primary.PixelSpacing[1 - dimension]) * indices)
-        return np.floor(relative / float(pet.PixelSpacing[1 - dimension]) + 0.5).astype(int)
+        return nearest(relative / float(pet.PixelSpacing[1 - dimension]))
 
     if (any(list(image.ImageOrientationPatient) != [1, 0, 0, 0, 1, 0] for image in [pet, primary])
             or pet.ImagePositionPatient[2] != primary.ImagePositionPatient[2]):
