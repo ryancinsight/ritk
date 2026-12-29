@@ -29,7 +29,13 @@ fn direct(input: &[u8], [_, y, z]: [usize; 3], r: usize, open: bool) -> Vec<u8> 
     }
     let erosion = ball(r as i32, open);
     (0..input.len())
-        .map(|i| u8::from(erosion.iter().all(|&d| expanded.contains(&add(point(i), d)))))
+        .map(|i| {
+            u8::from(
+                erosion
+                    .iter()
+                    .all(|&d| expanded.contains(&add(point(i), d))),
+            )
+        })
         .collect()
 }
 
