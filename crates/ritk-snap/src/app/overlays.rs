@@ -1,5 +1,6 @@
 //! Patient-space overlays belong to one panel and are discarded on volume replacement.
 pub(crate) mod fusion;
+pub(crate) use fusion::PetRegions;
 
 use super::SnapApp;
 use crate::{

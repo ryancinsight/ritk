@@ -1,3 +1,4 @@
+use super::super::text::DICOM_ANNOTATION_SIZE;
 use super::{
     screen_coordinate, text_style, Pane, LABEL_OFFSET, LENGTH_LABEL_OFFSET, MEASUREMENT_COLOR,
     PANEL_DETAIL_SIZE,
@@ -61,13 +62,66 @@ impl Pane<'_> {
     ) -> Result<()> {
         let panel = self.viewport.panel_rect()?;
         let bounds = OverlayCommands::measurement_label_bounds(panel, LABEL_OFFSET);
-        overlay.push_text_inside(
-            text,
-            text_style(MEASUREMENT_COLOR, PANEL_DETAIL_SIZE)?,
-            origin,
-            bounds,
-            frame,
-            reserved,
-        )
+        // If the full detail size cannot clear the ROI and prior labels,
+        // retry at the grid's DICOM annotation size. Never truncate a value.
+        for size in [PANEL_DETAIL_SIZE, DICOM_ANNOTATION_SIZE] {
+            if overlay.push_text_inside(
+                &text,
+                text_style(MEASUREMENT_COLOR, size)?,
+                origin,
+                bounds,
+                frame,
+                reserved,
+            )? {
+                break;
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Pane<'_> {
+    pub(super) fn pet_labels(
+        &self,
+        labels: &mut Vec<(String, (i32, i32))>,
+        annotation: &super::Annotation,
+        regions: [Option<crate::render::fusion::quantitative::SuvbwRegion>; 2],
+    ) -> Result<()> {
+        use super::{image_point, Annotation};
+        use crate::render::fusion::quantitative::SuvbwRegion;
+        let anchor = match annotation {
+            Annotation::RoiRect { bottom_right, .. } => image_point(*bottom_right),
+            Annotation::RoiEllipse { center, .. } => image_point(*center),
+            _ => return Ok(()),
+        };
+        for (source, region) in ["Primary", "Fused"].into_iter().zip(regions) {
+            match region {
+                None => {}
+                Some(SuvbwRegion::Unavailable) => {
+                    self.label(labels, anchor, format!("{source} SUVbw unavailable"))?;
+                }
+                Some(SuvbwRegion::Measured(stats)) => {
+                    // Separate lines let narrow comparison panels place the
+                    // primary measurement and PET statistics independently.
+                    self.label(
+                        labels,
+                        anchor,
+                        format!("{source} SUVbw mean {:.3} g/mL", stats.mean),
+                    )?;
+                    self.label(
+                        labels,
+                        anchor,
+                        format!(
+                            "{source} SUVbw max {:.3} n={}/{}",
+                            stats.max,
+                            stats.count,
+                            stats.count + stats.excluded,
+                        ),
+                    )?;
+                }
+            }
+        }
+        Ok(())
     }
 }

@@ -72,6 +72,10 @@ pub(crate) fn append_measurement_overlay(
                 affine,
                 length_scale(annotation.location()),
             )?;
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(regions) = view.pet_regions.get(index, annotation) {
+                pane.pet_labels(&mut labels, annotation, regions)?;
+            }
             if selected_annotation == Some(index) || pending_index == Some(index) {
                 handles::append(&pane, annotation, overlay)?;
             }

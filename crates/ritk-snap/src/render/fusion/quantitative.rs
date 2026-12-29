@@ -2,7 +2,10 @@
 //! Display transforms can also pass raw CT or activity through. Only an
 //! explicitly qualified PET transform may enter the SUVbw accumulator.
 
-use super::{DisplayValueTransform, LoadedVolume};
+use super::{AlignedPlane, DisplayValueTransform, FusionError, LoadedVolume};
+use crate::tools::interaction::Annotation;
+use crate::ui::map_view_row_col_to_voxel;
+use ritk_statistics::population::{IntensityPopulation64, IntensitySummary64};
 
 pub(crate) fn is_pet(volume: &LoadedVolume) -> bool {
     volume
@@ -42,4 +45,75 @@ pub(in crate::render) fn native_suv_sample(
         return None;
     }
     finite_suv(transform, volume, voxel, value)
+}
+
+/// One observation per selected primary pixel, including repeated visits
+/// to a coarser secondary voxel. The mask uses the original drawn rectangle
+/// or ellipse. Field-of-view misses, padding and absent source values count
+/// as excluded. A plane mismatch invalidates the entire measurement.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum SuvbwRegion {
+    Unavailable,
+    Measured(IntensitySummary64),
+}
+
+impl SuvbwRegion {
+    pub(crate) fn measure(
+        primary: &LoadedVolume,
+        annotation: &Annotation,
+        overlay: Option<&AlignedPlane<'_>>,
+    ) -> Result<Self, FusionError> {
+        let source = overlay.map_or(primary, |plane| plane.source.volume);
+        let Some(transform) = qualified_suv(source) else {
+            return Ok(Self::Unavailable);
+        };
+        let Some(location) = annotation.location() else {
+            return Ok(Self::Unavailable);
+        };
+        let axis = location.plane;
+        let slice = location.slice;
+        super::validate_selection(primary, "primary", axis, slice)?;
+        let mut population = IntensityPopulation64::default();
+        let mut invalid = None;
+        annotation.visit_roi_pixels(primary.slice_dimensions(axis), |row, col| {
+            if invalid.is_some() {
+                return;
+            }
+            let mapped = match overlay {
+                None => Some(map_view_row_col_to_voxel(axis, slice, row, col)),
+                Some(plane) => {
+                    match plane.mapped_voxel(super::voxel_for_slice(axis, slice, row, col)) {
+                        Ok(point) => point,
+                        Err(error) => {
+                            invalid = Some(error);
+                            return;
+                        }
+                    }
+                }
+            };
+            match mapped.and_then(|point| native_suv_sample(transform, source, point)) {
+                Some(suv) => population.push(suv),
+                None => population.push_if(f64::NAN, false),
+            }
+        });
+        if let Some(error) = invalid {
+            return Err(error);
+        }
+        let Some(summary) = population.summary() else {
+            return Ok(Self::Unavailable);
+        };
+        if summary.count == 0
+            || ![
+                summary.mean,
+                summary.standard_deviation,
+                summary.min,
+                summary.max,
+            ]
+            .into_iter()
+            .all(f64::is_finite)
+        {
+            return Ok(Self::Unavailable);
+        }
+        Ok(Self::Measured(summary))
+    }
 }

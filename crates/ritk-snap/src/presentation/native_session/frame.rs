@@ -24,6 +24,8 @@ pub(super) struct RenderedView {
     /// The plane shows its authored VOI LUT, so the window is not applied.
     pub(super) voi_table: bool,
     pub(super) registered: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) pet_regions: crate::app::overlays::PetRegions,
     pub(super) frame: PresentationFrame,
     pub(super) source_size: [usize; 2],
     pub(super) transform: ViewTransform,
@@ -94,6 +96,8 @@ fn empty_view(frame: PresentationFrame, axis: usize, plane_name: &'static str) -
         ),
         voi_table: false,
         registered: false,
+        #[cfg(not(target_arch = "wasm32"))]
+        pet_regions: crate::app::overlays::PetRegions::default(),
         frame,
         source_size: [1, 1],
         transform: ViewTransform::default(),
@@ -130,6 +134,9 @@ pub(super) fn render_view_into(
     let comparison = app
         .overlays
         .paint_comparison(volume, axis, sampled, &mut view.frame)?;
+    #[cfg(not(target_arch = "wasm32"))]
+    view.pet_regions
+        .refresh(app, volume, axis, sampled, comparison)?;
     let editor = app.label_editor.as_ref();
     #[cfg(not(target_arch = "wasm32"))]
     let editor = {

@@ -10,6 +10,7 @@ use std::sync::Arc;
 pub(in crate::presentation::native_session) use metis_platform::typeface::TextStyle;
 
 pub(in crate::presentation::native_session) const PANEL_TITLE_SIZE: u32 = 16;
+pub(super) const DICOM_ANNOTATION_SIZE: u32 = 11;
 pub(in crate::presentation::native_session) const PANEL_DETAIL_SIZE: u32 = 13;
 
 pub(in crate::presentation::native_session) fn text_style(

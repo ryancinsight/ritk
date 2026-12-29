@@ -386,15 +386,15 @@ impl OverlayCommands {
 
     pub(in crate::presentation::native_session) fn push_text_inside(
         &mut self,
-        text: String,
+        text: &str,
         style: TextStyle,
         origin: (i32, i32),
         bounds: Rect,
         frame: Rect,
         reserved: &[PlacementObstacle],
-    ) -> Result<()> {
-        let Some(glyph) = style.extent(0, 0, &text) else {
-            return Ok(());
+    ) -> Result<bool> {
+        let Some(glyph) = style.extent(0, 0, text) else {
+            return Ok(false);
         };
         let obstacles = self.placement_obstacles(frame, reserved)?;
         let region = PlacementRegion::new(glyph, bounds, &obstacles)?;
@@ -405,8 +405,9 @@ impl OverlayCommands {
                 clear.y - glyph.y,
                 style,
             ));
+            return Ok(true);
         }
-        Ok(())
+        Ok(false)
     }
 
     /// Appends another overlay's commands after this one's.
@@ -464,7 +465,7 @@ mod tests {
         let labels = ["90.0 deg", "80.0 deg", "70.0 deg", "60.0 deg", "12.0 mm"];
         for label in labels {
             overlay
-                .push_text_inside(label.into(), style, (colorbar_x, 86), bounds, pane, &[])
+                .push_text_inside(label, style, (colorbar_x, 86), bounds, pane, &[])
                 .expect("place measurement label");
         }
         assert_eq!(overlay.commands.len(), labels.len() + 1);

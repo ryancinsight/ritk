@@ -179,6 +179,32 @@ fn visit_ellipse(
     true
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+impl super::Annotation {
+    /// Reuse the exact drawn geometry for quantitative source measurements.
+    /// An ellipse is tested from its stored center and radii, avoiding a
+    /// second rounding of endpoints that could move a sample across its rim.
+    pub(crate) fn visit_roi_pixels(
+        &self,
+        (width, height): (usize, usize),
+        visit: impl FnMut(usize, usize),
+    ) {
+        match self {
+            Self::RoiRect {
+                top_left,
+                bottom_right,
+                ..
+            } => {
+                visit_rect(*top_left, *bottom_right, width, height, visit);
+            }
+            Self::RoiEllipse { center, radii, .. } => {
+                visit_ellipse(*center, *radii, width, height, visit);
+            }
+            _ => {}
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::RoiIntensity;
