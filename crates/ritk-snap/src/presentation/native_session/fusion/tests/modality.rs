@@ -323,3 +323,41 @@ fn reject_padding_only_overlap_without_discarding_source_panes() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn padded_plane_rejects_window_edit_and_preserves_file_voi() -> Result<()> {
+    use crate::app::overlays::fusion::{Adjustment, WindowChange};
+    let _trace = crate::tests::trace();
+    let dir = tempfile::tempdir()?;
+    let mut session = tracing::info_span!("arrange").in_scope(|| {
+        rewrite_secondary(dir.path(), |file| {
+            file.put_value(DicomTag::new(0x28, 0x120), VR::US, 250_u16);
+            if file
+                .element(DicomTag::new(0x20, 0x32))
+                .expect("IPP")
+                .to_str()
+                .expect("DS")
+                .starts_with("14\\")
+            {
+                file.put_value(PIXELS, VR::OB, PrimitiveValue::from(vec![250_u8; 8]));
+            }
+        })?;
+        comparison(dir.path(), SECONDARY)
+    })?;
+    let act = tracing::info_span!("act").entered();
+    session.open_fusion()?;
+    let app = &mut session.compare_panels[1].app;
+    let raise = Adjustment::Window(WindowChange::Raise);
+    app.set_displayed_plane(0, 2);
+    let edit = app.adjust_fusion(raise);
+    drop(act);
+    let _assert = tracing::info_span!("assert").entered();
+    assert!(edit
+        .expect_err("all padding")
+        .to_string()
+        .contains("no overlapping samples"));
+    assert!(app.overlays.selected_fusion_setting(Adjustment::FollowFile));
+    app.set_displayed_plane(0, 1);
+    assert!(app.adjust_fusion(raise)?.contains("W 256 L 171"));
+    Ok(())
+}

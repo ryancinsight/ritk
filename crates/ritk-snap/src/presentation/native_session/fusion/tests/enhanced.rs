@@ -1,4 +1,5 @@
 //! Top-level instance positions cannot qualify a multi-gate reconstruction.
+mod origins;
 use super::*;
 use crate::dicom::loader::tests::fixtures::{write_oriented_study_with_windows, PositionedSlices};
 use ritk_dicom::dataset::{DicomFile, DicomTag, VR};
@@ -345,7 +346,7 @@ fn compare_measured_centres_even_when_median_pitch_suggests_the_opposite() -> Re
             let mut session = tracing::info_span!("arrange", order, middle).in_scope(|| {
                 study(root.path(), |_| {})?;
                 for (name, z) in [("a.dcm", end), ("b.dcm", middle)] {
-                    let path = root.path().join(PRIMARY).join(name);
+                    let path = root.path().join(PRIMARY).join(format!("{PRIMARY}_{name}"));
                     let mut file = DicomFile::open(&path)?;
                     file.put_value(DicomTag::new(0x20, 0x32), VR::DS, format!(r"0\0\{z}"));
                     file.write_to_file(path)?;
