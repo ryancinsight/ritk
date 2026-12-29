@@ -249,7 +249,11 @@ fn admission_rejects_a_detached_selection_in_either_role() -> Result<()> {
             let result = tracing::info_span!("act", field)
                 .in_scope(|| candidate.prepare_comparison(primary, secondary, [0, 1]));
             let _assert = tracing::info_span!("assert", field).entered();
-            assert!(result.is_err(), "{field}");
+            let reason = result.expect_err(field);
+            assert!(
+                reason.to_string().contains("Enhanced PET"),
+                "{field}: {reason}"
+            );
             assert!(!candidate.overlays.has_fusion());
         }
     }
