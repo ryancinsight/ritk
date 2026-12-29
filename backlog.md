@@ -4,6 +4,8 @@
 
 [minor] AsterSlice 0.16.0 — The study command creates [decoded review copies](crates/ritk-io/src/format/dicom/anonymize/coded_study/design.md#local-review-after-compression) automatically. All [503 images](docs/ritk-stable-qualification.md#asterslice-0160-desktop-preview) match the independently decoded JPEG 2000 sources in both modes. Verify Windows 10 and 11 and test approved lossless copies on the receiving workstation.
 
+[minor] ritk-transform 0.8.0 — Verify [ITK parity](https://github.com/ryancinsight/ritk/issues/1601) on Linux, Windows NVIDIA and macOS. Keep the five existing transform descriptions compatible and coordinate publication with consumers separately.
+
 [patch] [AsterSlice 0.13.1](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.13.1) uses RITK I/O 0.19.0. The [public downloads and full-volume checks](docs/ritk-stable-qualification.md#asterslice-0131-desktop-preview) passed. Repeat the desktop tests on Windows 10 and 11. Verify CT delivery and MRI planning separately on the receiving workstation.
 
 [patch] AsterSlice 0.12.1 and ritk-io 0.18.0 — Repeat the [desktop checks](backlog/RITK-SNAP-ANONYMIZATION-QUALIFICATION.md) on Windows 10 and 11 and verify image count, geometry and pixel values on the receiving system. [Local OCR and frame review](docs/manual/dicom-workflow.md#mask-burned-in-text) obscured all scored fields in [24 returned MIDI-B blocks](docs/manual/development.md#midi-b-results). Changed pixels fell 24.8% across [13 radiographs](docs/manual/dicom-workflow.md#datasets-and-validation), with overlap remaining in all 13. Before distribution, have a qualified reader check tissue, initials, isolated names, the CT index and faint, mixed-intensity or clipped lettering on independent scanner layouts.
