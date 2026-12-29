@@ -1,6 +1,8 @@
 //! Frame-qualified Enhanced PET fusion admission at the Part 10 boundary.
 
-use super::super::test_fixture::{dynamic_gated, item_with_items, write_pet_instance};
+use super::super::test_fixture::{
+    dynamic_gated, item_with_items, write_dynamic_gated_pet_concatenation, write_pet_instance,
+};
 use anyhow::Result;
 use ritk_dicom::{
     dataset::{Dataset, VR},
@@ -146,7 +148,7 @@ fn enhanced_pet_binds_identity_to_retained_members_and_quantitative_buffers() ->
     let _trace = trace();
     let mut members = tracing::info_span!("arrange").in_scope(|| -> Result<_> {
         let dir = tempfile::tempdir()?;
-        let [_, second] = crate::write_dynamic_gated_pet_concatenation(dir.path());
+        let [_, second] = write_dynamic_gated_pet_concatenation(dir.path());
         Ok(crate::scan_dicom_path(second)?.metadata.slices)
     })?;
     let _act = tracing::info_span!("act").entered();
