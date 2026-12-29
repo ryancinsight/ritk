@@ -27,6 +27,13 @@ impl BodyWeightSuvVolume {
         })
     }
 
+    /// Whether both volumes share the same calibration buffer. This compares
+    /// allocation identity in constant time, including when samples are NaN.
+    #[must_use]
+    pub fn shares_samples_with(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.samples, &other.samples)
+    }
+
     /// Read the quantitative value at a flat, row-major voxel index.
     #[must_use]
     pub fn at(&self, index: usize) -> Option<MassDensity> {

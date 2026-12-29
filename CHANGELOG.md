@@ -10,6 +10,10 @@
 
 ## ritk-io 0.21.0 (unreleased)
 
+### Added
+
+- Inspect patient geometry and spatial references for the selected Enhanced PET reconstruction. Check shared SUVbw sample ownership without scanning the volume.
+
 ### Fixed
 
 - Order static Enhanced PET samples, masks and calibration by patient position. Reject invalid multiframe pixel spacing without a panic.

@@ -126,3 +126,94 @@ fn enhanced_pet_orders_unindexed_planes_with_their_rescale() -> Result<()> {
     assert_eq!(v.spacing.to_array(), [3., 2., 4.]);
     Ok(())
 }
+use crate::{DicomReadBudget, DicomSliceMetadata, EnhancedPetSelection};
+
+const REFERENCE: (&str, &str, &str) = ("2.25.323", "2.25.325", "2.25.326");
+
+fn scan(obj: &Dataset) -> Result<Vec<DicomSliceMetadata>> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("selection.dcm");
+    write_pet_instance(obj, &path);
+    Ok(crate::scan_dicom_path(path)?.metadata.slices)
+}
+
+fn select(members: &[DicomSliceMetadata]) -> Result<EnhancedPetSelection> {
+    EnhancedPetSelection::from_instances(members, &DicomReadBudget::DEFAULT)
+}
+
+#[test]
+fn enhanced_pet_binds_identity_to_retained_members_and_quantitative_buffers() -> Result<()> {
+    let _trace = trace();
+    let mut members = tracing::info_span!("arrange").in_scope(|| -> Result<_> {
+        let dir = tempfile::tempdir()?;
+        let [_, second] = crate::write_dynamic_gated_pet_concatenation(dir.path());
+        Ok(crate::scan_dicom_path(second)?.metadata.slices)
+    })?;
+    let _act = tracing::info_span!("act").entered();
+    members.reverse();
+    let mut selection = select(&members)?;
+    let manual = EnhancedPetSelection::new(selection.volumes().to_vec()).expect("four volumes");
+    let other = select(&members)?;
+    members[1].sop_instance_uid = members[0].sop_instance_uid;
+    let mismatched = select(&members)?;
+    drop(_act);
+    let _assert = tracing::info_span!("assert").entered();
+    for index in 0..4 {
+        let suv = selection
+            .select(index)
+            .expect("phase")
+            .suv_bw
+            .as_ref()
+            .expect("SUV");
+        assert!(suv.shares_samples_with(&suv.clone()));
+        assert!(!suv.shares_samples_with(other.volumes()[index].suv_bw.as_ref().expect("SUV")));
+        assert!(selection.selected_has_patient_geometry());
+        assert_eq!(selection.selected_spatial_reference(), Some(REFERENCE));
+    }
+    assert!(!manual.selected_has_patient_geometry());
+    assert_eq!(manual.selected_spatial_reference(), None);
+    assert!(mismatched.selected_has_patient_geometry());
+    assert_eq!(mismatched.selected_spatial_reference(), None);
+    Ok(())
+}
+
+#[test]
+fn enhanced_pet_missing_orientation_withholds_only_the_contributing_gate() -> Result<()> {
+    let _trace = trace();
+    let members = tracing::info_span!("arrange").in_scope(|| -> Result<_> {
+        let mut obj = dynamic_gated(Tag::new(0x18, 0x9118), Tag::new(0x20, 0x9153), [100., 350.]);
+        obj.put_value(tags::STUDY_INSTANCE_UID, VR::UI, REFERENCE.0);
+        obj.put_value(FOR, VR::UI, REFERENCE.2);
+        let mut frames = obj.element(FRAMES)?.items().expect("frames").to_vec();
+        for (i, frame) in frames.iter_mut().enumerate() {
+            group(frame, MEASURES, tags::PIXEL_SPACING, r"2\2");
+            // Source frame zero is the upper plane of the last sorted gate.
+            // All phases still have correct top-level orientation for display.
+            if i != 0 {
+                group(
+                    frame,
+                    ORIENTATION,
+                    tags::IMAGE_ORIENTATION_PATIENT,
+                    r"1\0\0\0\1\0",
+                );
+            }
+        }
+        item_with_items(&mut obj, FRAMES, frames);
+        scan(&obj)
+    })?;
+    let mut selection = tracing::info_span!("act").in_scope(|| select(&members))?;
+    let _assert = tracing::info_span!("assert").entered();
+    for index in [3, 0, 1, 2, 3] {
+        let phase = selection.select(index).expect("phase remains viewable");
+        let data = if index < 2 { [1., 2.] } else { [2., 3.] };
+        assert_eq!(phase.data.as_slice(), data);
+        assert_eq!(selection.selected_has_patient_geometry(), index != 3);
+        assert_eq!(
+            selection.selected_spatial_reference(),
+            (index != 3).then_some(REFERENCE)
+        );
+    }
+    assert!(selection.select(4).is_none());
+    assert_eq!(selection.selected_spatial_reference(), None);
+    Ok(())
+}
