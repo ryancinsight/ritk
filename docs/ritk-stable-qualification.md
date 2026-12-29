@@ -121,6 +121,8 @@ The board item [RITK-STABLE-QUALIFICATION](../backlog/ritk-stable-qualification.
 
 - [x] [minor] ritk-model 0.7.0 — Keep the [seeded consumer](../crates/ritk-model/tests/seeded_state_space.rs) running alongside the [scan comparison](../crates/ritk-model/src/ssmmorph/state_space/scan_tests.rs) throughout 0.7.x.
 
+- [x] [patch] For [capture optics](../gap_audit.md#capture-optics), verify a root-only JPEG model, 96 px equivalent estimate, 64 px explicit projection and rejection of invalid spans.
+
 ### Historical evidence and follow-ups
 
 - [x] [patch] ritk-filter 0.7.1 source. Verify [physical distance](../gap_audit.md#physical-distance-transform-patch) through both public filter paths.
