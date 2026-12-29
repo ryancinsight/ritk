@@ -3,7 +3,7 @@
 use anyhow::{anyhow, Result};
 use tyche_core::statistics::information::MAX_HISTOGRAM_CELLS;
 
-use super::{cubic_bspline_weights, ParzenAxis, ParzenWindow};
+use super::{cubic_bspline_weight_derivatives, cubic_bspline_weights, ParzenAxis, ParzenWindow};
 
 /// Marginal and joint Shannon entropies (nats) of a Parzen joint histogram.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -281,7 +281,38 @@ impl ParzenLogDensity {
     /// `∂H(M)/∂m_k = −(1/N) Σ_j w'_k(j) ln p_M(j)`; the `+1` of `d(p ln p)`
     /// vanishes because `Σ_j w'_k(j) = 0`. `O(taps)` per call.
     #[must_use]
+    #[inline]
     pub fn entropy_derivatives(&self, fixed: f64, moving: f64) -> EntropyDerivatives {
+        debug_assert!(!fixed.is_nan() && !moving.is_nan());
+        if self.fixed.window == ParzenWindow::BoxBSpline
+            && self.moving.window == ParzenWindow::CubicBSpline
+            && self.fixed.width > 0.0
+            && self.moving.width > 0.0
+        {
+            // Match accumulate(): a single fixed row and four adjacent moving bins.
+            // Keep the slope multiplication and both reduction orders unchanged.
+            let (row, _, _) = self.fixed.mattes_position(fixed);
+            let (column, u, slope) = self.moving.mattes_position(moving);
+            let start = row * self.moving.bins() + column - 1;
+            let joint = &self.ln_joint[start..start + 4];
+            let marginal = &self.ln_moving[column - 1..column + 3];
+            let mut d_moving = 0.0;
+            let mut d_joint = 0.0;
+            for (i, tap) in cubic_bspline_weight_derivatives(u).into_iter().enumerate() {
+                let derivative = tap * slope;
+                d_moving += derivative * marginal[i];
+                d_joint += derivative * joint[i];
+            }
+            let scale = -self.mass.recip();
+            return EntropyDerivatives {
+                moving: scale * d_moving,
+                joint: scale * d_joint,
+            };
+        }
+        self.stencil_derivatives(fixed, moving)
+    }
+
+    fn stencil_derivatives(&self, fixed: f64, moving: f64) -> EntropyDerivatives {
         let fixed_taps = self.fixed.taps(fixed);
         let moving_taps = self.moving.taps(moving);
         let stride = self.moving.bins();
@@ -310,6 +341,28 @@ impl ParzenLogDensity {
 mod tests {
     use super::{ParzenAxis, ParzenJointHistogram};
     use crate::information::ParzenWindow;
+
+    #[test]
+    fn mattes_derivative_matches_full_stencils_at_edges_knots_and_interior() {
+        for bins in [5, 17, 32, 65] {
+            let fixed = ParzenAxis::new(ParzenWindow::BoxBSpline, bins, -2., 2.).expect("fixed");
+            let moving =
+                ParzenAxis::new(ParzenWindow::CubicBSpline, bins + 2, -1., 3.).expect("moving");
+            let mut histogram = ParzenJointHistogram::new(fixed, moving).expect("histogram");
+            for i in 0..1024 {
+                histogram.accumulate(f64::from(i % 101) / 25. - 2., f64::from(i % 53) / 13. - 1.);
+            }
+            let density = histogram.into_log_density();
+            for f in [-3., -2., -0.25, 0., 0.125, 2., 3.] {
+                for m in (-65..=193).map(|i| f64::from(i) / 64.) {
+                    let actual = density.entropy_derivatives(f, m);
+                    let reference = density.stencil_derivatives(f, m);
+                    assert_eq!(actual.moving.to_bits(), reference.moving.to_bits());
+                    assert_eq!(actual.joint.to_bits(), reference.joint.to_bits());
+                }
+            }
+        }
+    }
 
     #[test]
     fn derivative_round_trip_reuses_and_clears_all_buffers() {

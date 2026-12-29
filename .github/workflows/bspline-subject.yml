@@ -1,0 +1,57 @@
+name: B-spline and subject qualification
+on:
+  pull_request:
+    paths:
+      - 'crates/ritk-interpolation/src/native.rs'
+      - 'crates/ritk-transform/**'
+      - 'crates/ritk-subject/**'
+      - 'scripts/qualify_bspline/**'
+      - '.github/workflows/bspline-subject.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bspline-subject-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  qualification:
+    name: Native and browser transform qualification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: 1.97.0
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - name: Install reference libraries and browser
+        run: |
+          git rev-parse HEAD
+          rustc -Vv
+          lscpu
+          python -m pip install numpy==2.5.5 h5py==3.16.0 SimpleITK==2.6.0 playwright==1.62.0
+          python -m playwright install chromium --only-shell
+      - name: Link native and Wasm probes against the same locked workspace
+        run: |
+          cargo build --release --locked -p ritk-transform -p ritk-subject
+          cargo build --release --locked -p ritk-transform -p ritk-subject --target wasm32-unknown-unknown
+          bash scripts/qualify_bspline/build.sh
+      - name: Compare reloaded transforms with SimpleITK and measure runtime and memory
+        run: python scripts/qualify_bspline/measure.py
+      - name: Verify container bit patterns, storage bounds and h5py interoperability
+        run: |
+          cargo test --release --locked -p ritk-transform -p ritk-subject --tests
+          python scripts/qualify_bspline/storage.py
+          cargo test --release --locked -p ritk-interpolation --lib -- --include-ignored

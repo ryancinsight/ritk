@@ -25,6 +25,7 @@ members = [
   "crates/ritk-cli",
   "crates/ritk-snap",
   "crates/ritk-transform",
+  "crates/ritk-subject",
   "crates/ritk-interpolation",
   "crates/ritk-spatial",
   "crates/ritk-image",
@@ -68,6 +69,7 @@ categories = [
 ]
 
 [workspace.dependencies]
+daedalus = { package = "daedalus-optim", version = "=0.1.0" }
 # Embedded local OCR for AsterSlice
 ocrs = { version = "0.14.0", default-features = false, features = ["onnx"] }
 rten = { version = "0.28.0", default-features = false, features = ["onnx_format"] }
@@ -203,7 +205,7 @@ tiff = "0.11"
 dicom-ul = "0.10"
 consus-hdf5 = { version = "0.7.2", features = ["std"] }
 consus-core = { version = "0.5.1", features = ["std"] }
-consus-io = { version = "0.5.1", features = ["std", "alloc"] }
+consus-io = { version = "0.5.3", features = ["std", "alloc"] }
 consus-onnx = { version = "0.5.0", features = ["std", "alloc"] }
 consus-raster = { version = "0.6.1" }
 
