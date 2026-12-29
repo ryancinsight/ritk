@@ -8,7 +8,7 @@ pub use ritk_core::transform::{Resampleable, Transform};
 // ── Sub-modules ──────────────────────────────────────────────────────────────
 pub mod affine;
 mod live;
-pub use live::{BSplineTransform, LiveComposite, TransformBuildError};
+pub use live::{BSplineTransform, DenseBoundary, LiveComposite, TransformBuildError};
 pub mod composition;
 pub mod displacement_field;
 
@@ -24,6 +24,7 @@ pub use affine::versor::VersorRigid3DTransform;
 // Composition
 pub use composition::chain::ChainedTransform;
 pub use composition::io::{CompositeTransform, TransformDescription};
+pub use composition::itk::{ItkBlock, ItkTransformFile};
 pub use composition::tfm::TfmError;
 
 // Displacement fields

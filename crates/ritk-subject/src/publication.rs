@@ -1,6 +1,6 @@
 //! A physical commit checksum for the draft codec, independent of future
 //! logical content IDs. Verification never allocates a second subject.
-use crate::Subject;
+use crate::{codec::Encoding, Subject};
 use anyhow::{ensure, Context, Result};
 use consus_core::NumericElement;
 use consus_hdf5::{dataset::StorageLayout, file::Hdf5File};
@@ -91,14 +91,14 @@ impl WriteAt for Compare<'_> {
 }
 
 impl<const D: usize> Subject<D> {
-    fn compare(&self, view: View<'_>, seal: &[u8; 32]) -> Result<()> {
+    fn compare(&self, view: View<'_>, seal: &[u8; 32], encoding: Encoding) -> Result<()> {
         let sink = Compare {
             view,
             buf: vec![0; BLOCK],
             extent: 0,
         };
         ensure!(
-            self.encode(sink, Some(seal))?.extent == view.size()?,
+            self.encode(sink, Some(seal), encoding)?.extent == view.size()?,
             "noncanonical subject length"
         );
         Ok(())
@@ -109,19 +109,19 @@ impl<const D: usize> Subject<D> {
         let mut seal = EMPTY;
         view.read_at(offset, &mut seal)?;
         ensure!(seal == checksum(view, offset)?, "subject checksum mismatch");
-        let subject = Self::read(view, max_bytes)?;
-        subject.compare(view, &seal)?;
+        let (subject, encoding) = Self::decode(view, max_bytes)?;
+        subject.compare(view, &seal, encoding)?;
         Ok(subject)
     }
 
     fn publish(&self, stage: StagedWrite) -> Result<Published> {
         #[cfg(test)]
         tests::arm();
-        let mut stage = self.encode(stage, Some(&EMPTY))?;
+        let mut stage = self.encode(stage, Some(&EMPTY), Encoding::Current)?;
         #[cfg(test)]
         tests::pause("finalized");
         let offset = slot(stage.view())?;
-        self.compare(stage.view(), &EMPTY)?;
+        self.compare(stage.view(), &EMPTY, Encoding::Current)?;
         let digest = checksum(stage.view(), offset)?;
         stage.write_at(offset, &digest)?;
         let mut stored = EMPTY;

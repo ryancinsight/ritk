@@ -13,6 +13,11 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+consus-hdf5.workspace = true
+consus-mat.workspace = true
+consus-core.workspace = true
+consus-io.workspace = true
+anyhow.workspace = true
 aequitas.workspace = true
 leto.workspace = true
 leto-ops.workspace = true

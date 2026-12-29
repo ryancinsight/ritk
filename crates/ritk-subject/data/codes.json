@@ -1,0 +1,19 @@
+{
+  "revision": 1,
+  "codes": {
+    "SUB001": "Invalid subject identity or dimension",
+    "SUB002": "Invalid identifier",
+    "SUB003": "Identifier already declared",
+    "SUB004": "Undeclared grid",
+    "SUB005": "Invalid sampling geometry",
+    "SUB006": "Invalid image shape",
+    "SUB007": "Invalid or undeclared agent",
+    "SUB008": "Invalid point coordinates",
+    "SUB009": "Mapping endpoints share a physical frame",
+    "SUB010": "Empty mapping",
+    "SUB011": "Invalid or undeclared timepoint",
+    "SUB012": "Invalid curation target or action",
+    "SUB013": "Manifest exceeds its byte limit",
+    "SUB014": "Unsupported subject document format or rank"
+  }
+}

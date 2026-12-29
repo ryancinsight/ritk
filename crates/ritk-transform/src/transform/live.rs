@@ -21,12 +21,22 @@ pub enum TransformBuildError {
     Step(usize, &'static str),
 }
 
+/// Extrapolation policy for dense displacement steps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DenseBoundary {
+    /// Extend the closest edge value (RITK default).
+    Replicate,
+    /// Apply zero displacement outside [-0.5, size - 0.5) along any axis.
+    Itk,
+}
+
 /// Validated physical-space map. Cloning shares the immutable coefficient buffers.
 #[derive(Clone, Debug)]
 pub struct LiveComposite<const D: usize>(Arc<Prepared<D>>);
 #[derive(Debug)]
 struct Prepared<const D: usize> {
     records: CompositeTransform,
+    boundary: DenseBoundary,
     grids: Vec<Option<CartesianGridGeometry<D>>>,
 }
 
@@ -79,6 +89,15 @@ impl<const D: usize> LiveComposite<D> {
         records: CompositeTransform,
         directions: &[Option<Direction<D>>],
     ) -> Result<Self, TransformBuildError> {
+        Self::with_boundary(records, directions, DenseBoundary::Replicate)
+    }
+
+    /// Prepare the chain with an explicit dense displacement boundary rule.
+    pub fn with_boundary(
+        records: CompositeTransform,
+        directions: &[Option<Direction<D>>],
+        boundary: DenseBoundary,
+    ) -> Result<Self, TransformBuildError> {
         if !matches!(D, 2 | 3) || records.dimensionality != D || directions.len() != records.len() {
             return Err(TransformBuildError::Dimension);
         }
@@ -87,7 +106,16 @@ impl<const D: usize> LiveComposite<D> {
             let grid = prepare(record, dir).map_err(|s| TransformBuildError::Step(i, s))?;
             grids.push(grid);
         }
-        Ok(Self(Arc::new(Prepared { records, grids })))
+        Ok(Self(Arc::new(Prepared {
+            records,
+            boundary,
+            grids,
+        })))
+    }
+    /// Dense displacement boundary rule used by all such steps in this chain.
+    #[must_use]
+    pub fn dense_boundary(&self) -> DenseBoundary {
+        self.0.boundary
     }
     /// Borrow the source records. Orientations are carried separately by grids().
     #[must_use]
@@ -101,7 +129,15 @@ impl<const D: usize> LiveComposite<D> {
     }
     /// Apply records first to last, using stack-only scratch.
     #[must_use]
-    pub fn map_point(&self, mut p: [f64; D]) -> [f64; D] {
+    pub fn map_point(&self, p: [f64; D]) -> [f64; D] {
+        // Select the boundary once. Native chains need no ITK extent tests.
+        match self.dense_boundary() {
+            DenseBoundary::Replicate => self.apply::<false>(p),
+            DenseBoundary::Itk => self.apply::<true>(p),
+        }
+    }
+
+    fn apply<const ITK: bool>(&self, mut p: [f64; D]) -> [f64; D] {
         for (step, grid) in self.records().transforms.iter().zip(self.grids()) {
             p = match step {
                 Record::Translation { offset } => from_fn(|i| p[i] + offset[i]),
@@ -133,6 +169,14 @@ impl<const D: usize> LiveComposite<D> {
                         .expect("validated lattice")
                         .index(&Point::new(p))
                         .to_array();
+                    if ITK
+                        && idx
+                            .iter()
+                            .zip(dims)
+                            .any(|(&x, &n)| !(-0.5..f64::from_count(n) - 0.5).contains(&x))
+                    {
+                        continue;
+                    }
                     let mut size = [1; 3];
                     size[3 - D..].copy_from_slice(dims);
                     let mut q = [0.; 3];
@@ -149,7 +193,7 @@ fn dot<const D: usize>(row: &[f64], p: [f64; D]) -> f64 {
     row.iter().zip(p).map(|(a, x)| a * x).sum()
 }
 
-fn prepare<const D: usize>(
+pub(super) fn prepare<const D: usize>(
     record: &Record,
     dir: Option<Direction<D>>,
 ) -> Result<Option<CartesianGridGeometry<D>>, &'static str> {
@@ -245,11 +289,14 @@ fn cubic<const D: usize>(
     let row = dims[D - 1];
     let slab = row * dims[D - 2];
     from_fn(|i| {
-        let data = &planes[D - 1 - i];
+        // Offset each component once. Each row then has a single four-tap view.
+        let data = &planes[D - 1 - i][start..];
         let plane = |k: usize| {
             let line = |j: usize| {
-                let pos = start + k * slab + j * row;
-                let v = &data[pos..pos + 4];
+                let pos = k * slab + j * row;
+                let v = data[pos..]
+                    .first_chunk::<4>()
+                    .expect("validated cubic support");
                 w[2][0] * v[0] + w[2][1] * v[1] + w[2][2] * v[2] + w[2][3] * v[3]
             };
             (0..4).map(|j| w[1][j] * line(j)).sum::<f64>()

@@ -129,6 +129,8 @@ Forcing a minor comparison with default features found one change in ritk-io,
 
 The board item [RITK-STABLE-QUALIFICATION](../backlog/ritk-stable-qualification.md) owns status and next steps; this record carries its historical evidence and the patch-by-patch sprint checklist. Record new exit receipts in the [gap audit](../gap_audit.md).
 
+- [x] [minor] ritk-subject 0.2.0 — Reopen a sealed draft 1 subject, retain the original on a dropped edit, reject corruption and verify the committed draft 2 values.
+- [ ] [minor] Repeat [transform interchange](../scripts/qualify_itk/verify.py) and native and browser subject checks on the combined transform revision.
 - [ ] [minor] ritk-transform 0.8.0 — Check the [ITK golden cases](../crates/ritk-transform/tests/itk.rs) and paired CPU timings on Linux, Windows NVIDIA and macOS before merging #1607. The Windows runner belongs to Atlas. Push a reviewed Atlas branch named `qualification/ritk-transform-<full SHA>` with `.github/workflows/ritk-transform.yml` calling `ryancinsight/ritk/.github/workflows/transform-qualification.yml@<full SHA>` and that same SHA as `revision`. The [evidence check](../scripts/verify_transform_host.py) requires the matching workflow revision and successful NVIDIA discovery, release tests and 60 paired timings. Keep the transform crate outside automatic publication until the next coordinated consumer release.
 - [x] [minor] ritk-model 0.7.0 — Keep the [seeded consumer](../crates/ritk-model/tests/seeded_state_space.rs) running alongside the [scan comparison](../crates/ritk-model/src/ssmmorph/state_space/scan_tests.rs) throughout 0.7.x.
 

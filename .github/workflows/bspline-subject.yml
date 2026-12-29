@@ -6,6 +6,7 @@ on:
       - 'crates/ritk-transform/**'
       - 'crates/ritk-subject/**'
       - 'scripts/qualify_bspline/**'
+      - 'scripts/qualify_itk/**'
       - '.github/workflows/bspline-subject.yml'
   workflow_dispatch:
 
@@ -41,7 +42,7 @@ jobs:
           git rev-parse HEAD
           rustc -Vv
           lscpu
-          python -m pip install numpy==2.5.5 h5py==3.16.0 SimpleITK==2.6.0 playwright==1.62.0
+          python -m pip install numpy==2.5.5 h5py==3.16.0 SimpleITK==2.6.0 playwright==1.62.0 scipy==1.18.1
           python -m playwright install chromium --only-shell
       - name: Link native and Wasm probes against the same locked workspace
         run: |
@@ -55,3 +56,7 @@ jobs:
           cargo test --release --locked -p ritk-transform -p ritk-subject --tests
           python scripts/qualify_bspline/storage.py
           cargo test --release --locked -p ritk-interpolation --lib -- --include-ignored
+      - name: Exchange physical transform files with SimpleITK
+        run: |
+          cargo build --release --locked -p ritk-transform --example itk_interchange
+          python scripts/qualify_itk/verify.py "$CARGO_TARGET_DIR/release/examples/itk_interchange"

@@ -90,6 +90,7 @@ impl<const D: usize> CartesianGridGeometry<D> {
     }
 
     /// Tensor-order continuous index of a physical point, `S^-1 D^-1 (point - origin)`.
+    #[inline]
     #[must_use]
     pub fn index(&self, point: &Point<D>) -> ContinuousIndex<D, TensorOrder> {
         ContinuousIndex::new(gaia_cartesian::world_to_index(

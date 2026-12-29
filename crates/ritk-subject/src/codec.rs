@@ -1,5 +1,5 @@
 //! Versioned manifest plus native typed, contiguous Consus arrays.
-use super::{count, fresh, Grid, Subject};
+use super::{count, fresh, issue, Curation, Grid, Mapping, Subject};
 use anyhow::{ensure, Context, Result};
 use consus_core::NumericElement;
 use consus_hdf5::{
@@ -11,10 +11,21 @@ use consus_hdf5::{
 };
 use consus_io::{ReadAt, WriteAt};
 use ritk_spatial::Direction;
-use ritk_transform::{CompositeTransform, LiveComposite, TransformDescription as Record};
+use ritk_transform::{
+    CompositeTransform, DenseBoundary, LiveComposite, TransformDescription as Record,
+};
 use serde::{Deserialize, Serialize};
 
-const FORMAT: &str = "ritk-subject-draft-1";
+const OLD: &str = "ritk-subject-draft-1";
+const FORMAT: &str = "ritk-subject-draft-2";
+/// Canonical comparison must replay the format that was read. Only the
+/// verification path may project an already validated subject back to draft 1.
+#[derive(Clone, Copy)]
+pub(super) enum Encoding {
+    Current,
+    First { manifest_bytes: usize },
+}
+
 const META_LIMIT: usize = 16 * 1024 * 1024;
 
 #[derive(Serialize, Deserialize)]
@@ -23,6 +34,10 @@ struct Manifest<const D: usize> {
     format: String,
     rank: usize,
     identity: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    timepoints: Option<Vec<(String, Option<String>)>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    history: Option<Vec<Curation>>,
     agents: Vec<(String, String)>,
     grids: Vec<(String, Grid<D>)>,
     images: Vec<(String, String)>,
@@ -35,6 +50,8 @@ struct Edge<const D: usize> {
     from: String,
     to: String,
     description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    itk_dense_boundary: Option<bool>,
     steps: Vec<Step<D>>,
 }
 #[derive(Serialize, Deserialize)]
@@ -66,56 +83,75 @@ fn put<W: WriteAt, T: NumericElement>(
 }
 
 impl<const D: usize> Subject<D> {
+    pub(super) fn init_budget(&mut self) -> Result<()> {
+        self.meta_bytes = 0;
+        let m = self.manifest();
+        self.reserve_meta(&m, false)
+    }
+    pub(super) fn reserve_meta(&mut self, entry: &impl Serialize, comma: bool) -> Result<()> {
+        charge(&mut self.meta_bytes, entry, comma)
+    }
+    pub(super) fn reserve_mapping(&mut self, key: &str, m: &Mapping<D>) -> Result<()> {
+        self.reserve_meta(&Self::edge(key, m), !self.transforms.is_empty())
+    }
+    fn edge(key: &str, edge: &Mapping<D>) -> Edge<D> {
+        let records = edge.map.records();
+        let steps = records
+            .transforms
+            .iter()
+            .zip(edge.map.grids())
+            .map(|(record, g)| {
+                let lattice = |dims: &Vec<usize>, origin: &Vec<f64>, spacing: &Vec<f64>| Lattice {
+                    dims: dims.clone(),
+                    origin: origin.clone(),
+                    spacing: spacing.clone(),
+                    direction: *g.as_ref().expect("validated lattice").direction(),
+                };
+                match record {
+                    Record::Translation { .. } => Step::Translation,
+                    Record::Rigid { .. } => Step::Rigid,
+                    Record::Affine { .. } => Step::Affine,
+                    Record::DisplacementField {
+                        dims,
+                        origin,
+                        spacing,
+                        ..
+                    } => Step::Displacement(lattice(dims, origin, spacing)),
+                    Record::BSpline {
+                        grid_dims,
+                        grid_origin,
+                        grid_spacing,
+                        ..
+                    } => Step::Cubic(lattice(grid_dims, grid_origin, grid_spacing)),
+                }
+            })
+            .collect();
+        Edge {
+            id: key.into(),
+            from: edge.from.clone(),
+            to: edge.to.clone(),
+            description: records.description.clone(),
+            itk_dense_boundary: Some(edge.map.dense_boundary() == DenseBoundary::Itk),
+            steps,
+        }
+    }
     fn manifest(&self) -> Manifest<D> {
         let transforms = self
             .transforms
             .iter()
-            .map(|(key, edge)| {
-                let records = edge.map.records();
-                let steps = records
-                    .transforms
-                    .iter()
-                    .zip(edge.map.grids())
-                    .map(|(record, g)| {
-                        let lattice =
-                            |dims: &Vec<usize>, origin: &Vec<f64>, spacing: &Vec<f64>| Lattice {
-                                dims: dims.clone(),
-                                origin: origin.clone(),
-                                spacing: spacing.clone(),
-                                direction: *g.as_ref().expect("validated lattice").direction(),
-                            };
-                        match record {
-                            Record::Translation { .. } => Step::Translation,
-                            Record::Rigid { .. } => Step::Rigid,
-                            Record::Affine { .. } => Step::Affine,
-                            Record::DisplacementField {
-                                dims,
-                                origin,
-                                spacing,
-                                ..
-                            } => Step::Displacement(lattice(dims, origin, spacing)),
-                            Record::BSpline {
-                                grid_dims,
-                                grid_origin,
-                                grid_spacing,
-                                ..
-                            } => Step::Cubic(lattice(grid_dims, grid_origin, grid_spacing)),
-                        }
-                    })
-                    .collect();
-                Edge {
-                    id: key.clone(),
-                    from: edge.from.clone(),
-                    to: edge.to.clone(),
-                    description: records.description.clone(),
-                    steps,
-                }
-            })
+            .map(|(key, m)| Self::edge(key, m))
             .collect();
         Manifest {
             format: FORMAT.into(),
             rank: D,
             identity: self.identity.clone(),
+            timepoints: Some(
+                self.timepoints
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect(),
+            ),
+            history: Some(self.history.clone()),
             agents: self
                 .agents
                 .iter()
@@ -141,12 +177,44 @@ impl<const D: usize> Subject<D> {
     }
     /// Stream into a fresh, unpublished sink. Discard the sink on any error.
     pub fn write<W: WriteAt>(&self, sink: W) -> Result<W> {
-        self.encode(sink, None)
+        self.encode(sink, None, Encoding::Current)
     }
 
-    pub(super) fn encode<W: WriteAt>(&self, sink: W, seal: Option<&[u8; 32]>) -> Result<W> {
-        let meta = serde_json::to_vec(&self.manifest())?;
-        ensure!(meta.len() <= META_LIMIT, "manifest exceeds limit");
+    pub(super) fn encode<W: WriteAt>(
+        &self,
+        sink: W,
+        seal: Option<&[u8; 32]>,
+        encoding: Encoding,
+    ) -> Result<W> {
+        let mut manifest = self.manifest();
+        let expected = match encoding {
+            Encoding::Current => self.meta_bytes,
+            Encoding::First { manifest_bytes } => {
+                // Draft 1 infers all timepoints from grids. It has no history
+                // or boundary field. Do not omit arbitrary current metadata.
+                ensure!(
+                    self.history.is_empty() && self.timepoints.values().all(Option::is_none),
+                    "cannot project subject metadata to draft 1"
+                );
+                manifest.format = OLD.into();
+                manifest.timepoints = None;
+                manifest.history = None;
+                for edge in &mut manifest.transforms {
+                    ensure!(
+                        edge.itk_dense_boundary == Some(false),
+                        "unexpected draft-1 boundary policy"
+                    );
+                    edge.itk_dense_boundary = None;
+                }
+                manifest_bytes
+            }
+        };
+        let meta = serde_json::to_vec(&manifest)?;
+        drop(manifest);
+        ensure!(
+            meta.len() == expected && meta.len() <= META_LIMIT,
+            "manifest accounting mismatch"
+        );
         let mut file = Hdf5FileBuilder::with_sink(Default::default(), sink);
         file.add_contiguous_array("meta", &[meta.len()], &[], |out| out.write_slice(&meta))?;
         #[cfg(all(test, any(unix, windows)))]
@@ -205,6 +273,13 @@ impl<const D: usize> Subject<D> {
     /// Limit cumulative decoded array bytes, including the manifest. Geometry,
     /// relationship and transform validation are shared with the builder.
     pub fn read<R: ReadAt + Sync>(source: R, max_bytes: usize) -> Result<Self> {
+        Self::decode(source, max_bytes).map(|(subject, _)| subject)
+    }
+
+    pub(super) fn decode<R: ReadAt + Sync>(
+        source: R,
+        max_bytes: usize,
+    ) -> Result<(Self, Encoding)> {
         let mut reader = Reader {
             file: Hdf5File::open(source)?,
             remaining: max_bytes,
@@ -220,29 +295,41 @@ impl<const D: usize> Subject<D> {
             "invalid manifest length"
         );
         let meta: Manifest<D> = serde_json::from_slice(&reader.get::<u8>("meta", &size)?)?;
-        ensure!(
-            meta.format == FORMAT && meta.rank == D,
-            "unknown subject format or rank"
-        );
+        let legacy = meta.format == OLD;
+        let fields = (&meta.timepoints, &meta.history);
+        if meta.rank != D
+            || !matches!(
+                (meta.format.as_str(), fields),
+                (OLD, (None, None)) | (FORMAT, (Some(_), Some(_)))
+            )
+        {
+            return Err(issue("SUB014", "/meta#/format"));
+        }
         let mut s = Self::new(&meta.identity)?;
+        for (key, label) in meta.timepoints.unwrap_or_default() {
+            s.insert_timepoint(&key, label.as_deref())?;
+        }
         for (key, a) in meta.agents {
             s.add_agent(&key, &a)?;
         }
         for (key, g) in meta.grids {
+            if !legacy && !s.timepoints.contains_key(&g.timepoint) {
+                return Err(issue("SUB011", format!("/timepoints/{}", g.timepoint)));
+            }
             s.add_grid(&key, g)?;
         }
         for (key, g) in meta.images {
-            fresh(&s.images, &key)?;
+            fresh(&s.images, "images", &key)?;
             let data = reader.get(&format!("images/{key}"), &s.grid(&g)?.dims)?;
             s.add_image(&key, &g, data)?;
         }
         for (key, g, a, n) in meta.points {
-            fresh(&s.points, &key)?;
+            fresh(&s.points, "points", &key)?;
             let data = reader.get(&format!("points/{key}"), &[n, D])?;
             s.add_points(&key, &g, &a, data)?;
         }
         for edge in meta.transforms {
-            fresh(&s.transforms, &edge.id)?;
+            fresh(&s.transforms, "transforms", &edge.id)?;
             let mut chain = CompositeTransform::new(D);
             chain.description = edge.description;
             let mut dirs = Vec::with_capacity(edge.steps.len());
@@ -288,15 +375,51 @@ impl<const D: usize> Subject<D> {
                 });
                 dirs.push(dir);
             }
+            let boundary = match (legacy, edge.itk_dense_boundary) {
+                (true, None) | (false, Some(false)) => DenseBoundary::Replicate,
+                (false, Some(true)) => DenseBoundary::Itk,
+                _ => return Err(issue("SUB014", "/meta#/format")),
+            };
             s.add_mapping(
                 &edge.id,
                 &edge.from,
                 &edge.to,
-                LiveComposite::with_directions(chain, &dirs)?,
+                LiveComposite::with_boundary(chain, &dirs, boundary)?,
             )?;
         }
-        Ok(s)
+        for event in meta.history.unwrap_or_default() {
+            s.record(event)?;
+        }
+        let encoding = if legacy {
+            Encoding::First {
+                manifest_bytes: size[0],
+            }
+        } else {
+            Encoding::Current
+        };
+        Ok((s, encoding))
     }
+}
+// Count just the new JSON row and delimiter, without encoding any pixel or
+// coefficient data. Commit the counter only after checking the bound.
+pub(super) fn charge(used: &mut usize, entry: &impl Serialize, comma: bool) -> Result<()> {
+    struct Count(usize);
+    impl std::io::Write for Count {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0 = self.0.saturating_add(b.len());
+            if self.0 > META_LIMIT {
+                return Err(std::io::Error::other("manifest too large"));
+            }
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut n = Count(*used + usize::from(comma));
+    serde_json::to_writer(&mut n, entry).map_err(|_| issue("SUB013", "/meta"))?;
+    *used = n.0;
+    Ok(())
 }
 struct Reader<R: ReadAt> {
     file: Hdf5File<R>,

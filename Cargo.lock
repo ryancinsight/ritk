@@ -1190,9 +1190,9 @@ dependencies = [
 
 [[package]]
 name = "consus-hdf5"
-version = "0.7.2"
+version = "0.7.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "01f128649774cd82de5aefd87c83ccea8497f03373d9b4ff7f152a1888c822f3"
+checksum = "6b84831ca2637c5c6ed0176020c75e036d257d5bad38012fe3847790601865ad"
 dependencies = [
  "byteorder",
  "consus-compression 0.6.2",
@@ -1210,6 +1210,16 @@ dependencies = [
  "same-file",
  "sha2 0.10.9",
  "tempfile",
+]
+
+[[package]]
+name = "consus-mat"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e8ae4feb9158239e05f6d1b5149f52c55e67f079338f85df7862ab5a34605ee2"
+dependencies = [
+ "consus-core",
+ "consus-io",
 ]
 
 [[package]]
@@ -6876,7 +6886,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-subject"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "consus-core",
@@ -6888,6 +6898,8 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -6949,11 +6961,16 @@ name = "ritk-transform"
 version = "0.8.0"
 dependencies = [
  "aequitas 0.12.0",
+ "anyhow",
  "coeus-autograd",
  "coeus-core",
  "coeus-nn",
  "coeus-ops",
  "coeus-tensor",
+ "consus-core",
+ "consus-hdf5",
+ "consus-io",
+ "consus-mat",
  "eunomia",
  "getrandom 0.3.4",
  "leto 0.55.2",
