@@ -5,7 +5,8 @@
 use super::{AlignedPlane, DisplayValueTransform, FusionError, LoadedVolume};
 use crate::tools::interaction::Annotation;
 use crate::ui::map_view_row_col_to_voxel;
-use ritk_statistics::population::{IntensityPopulation64, IntensitySummary64};
+use aequitas::systems::si::{quantities::MassDensity, units::GramPerCubicCentimeter};
+use ritk_statistics::population::IntensityPopulation64;
 
 pub(crate) fn is_pet(volume: &LoadedVolume) -> bool {
     volume
@@ -54,7 +55,12 @@ pub(in crate::render) fn native_suv_sample(
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum SuvbwRegion {
     Unavailable,
-    Measured(IntensitySummary64),
+    Measured {
+        mean: MassDensity,
+        maximum: MassDensity,
+        count: usize,
+        selected: usize,
+    },
 }
 
 impl SuvbwRegion {
@@ -114,6 +120,20 @@ impl SuvbwRegion {
         {
             return Ok(Self::Unavailable);
         }
-        Ok(Self::Measured(summary))
+        // Use the same dimension and DICOM unit as
+        // DicomValueUnit::StandardizedUptake(BodyWeight). One mL is one
+        // cubic centimeter. Only the two final statistics cross the UI
+        // boundary, so the population is accumulated in its source units.
+        let mean = MassDensity::from_unit::<GramPerCubicCentimeter>(summary.mean);
+        let maximum = MassDensity::from_unit::<GramPerCubicCentimeter>(summary.max);
+        if !mean.into_base().is_finite() || !maximum.into_base().is_finite() {
+            return Ok(Self::Unavailable);
+        }
+        Ok(Self::Measured {
+            mean,
+            maximum,
+            count: summary.count,
+            selected: summary.count + summary.excluded,
+        })
     }
 }

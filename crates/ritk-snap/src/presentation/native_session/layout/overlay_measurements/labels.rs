@@ -90,6 +90,7 @@ impl Pane<'_> {
     ) -> Result<()> {
         use super::{image_point, Annotation};
         use crate::render::fusion::quantitative::SuvbwRegion;
+        use aequitas::systems::si::units::GramPerCubicCentimeter;
         let anchor = match annotation {
             Annotation::RoiRect { bottom_right, .. } => image_point(*bottom_right),
             Annotation::RoiEllipse { center, .. } => image_point(*center),
@@ -101,22 +102,28 @@ impl Pane<'_> {
                 Some(SuvbwRegion::Unavailable) => {
                     self.label(labels, anchor, format!("{source} SUVbw unavailable"))?;
                 }
-                Some(SuvbwRegion::Measured(stats)) => {
+                Some(SuvbwRegion::Measured {
+                    mean,
+                    maximum,
+                    count,
+                    selected,
+                }) => {
                     // Separate lines let narrow comparison panels place the
                     // primary measurement and PET statistics independently.
                     self.label(
                         labels,
                         anchor,
-                        format!("{source} SUVbw mean {:.3} g/mL", stats.mean),
+                        format!(
+                            "{source} SUVbw mean {:.3} g/mL",
+                            mean.in_unit::<GramPerCubicCentimeter>()
+                        ),
                     )?;
                     self.label(
                         labels,
                         anchor,
                         format!(
-                            "{source} SUVbw max {:.3} n={}/{}",
-                            stats.max,
-                            stats.count,
-                            stats.count + stats.excluded,
+                            "{source} SUVbw max {:.3} n={count}/{selected}",
+                            maximum.in_unit::<GramPerCubicCentimeter>(),
                         ),
                     )?;
                 }

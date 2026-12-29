@@ -3,9 +3,9 @@
 
 mod adjust;
 mod opacity;
+mod regions;
 pub(crate) use adjust::{Adjustment, WindowChange};
 pub(crate) use opacity::Opacity;
-mod regions;
 pub(crate) use regions::PetRegions;
 
 use super::{Comparison, LoadedVolume, Overlays, PresentationFrame, SnapApp, WindowLevel};
