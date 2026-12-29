@@ -15,7 +15,7 @@
 //! Then [`FastMarchingFilter`] propagates unit speed
 //! from the *outside* seeds (`centerVal > 0`) and the *inside* seeds
 //! (`centerVal <= 0`); the output is `+T_out` on outside voxels and `-T_in` on
-//! inside voxels: a signed distance to the level set. Float-exact to SimpleITK.
+//! inside voxels. A grid sample on the interface seeds both fronts at zero.
 
 use anyhow::{ensure, Result};
 use ritk_image::tensor::Backend;
@@ -99,47 +99,32 @@ impl ReinitializeLevelSetFilter {
 
         let (mut out_pts, mut out_vals) = (Vec::new(), Vec::new());
         let (mut in_pts, mut in_vals) = (Vec::new(), Vec::new());
-        let axes: [([i64; 3], usize); 3] = [([1, 0, 0], 0), ([0, 1, 0], 1), ([0, 0, 1], 2)];
 
         for z in 0..nz {
             for y in 0..ny {
                 for x in 0..nx {
-                    let i = idx(z, y, x);
-                    let cv = cval(i);
+                    let p = [z, y, x];
+                    let cv = cval(idx(z, y, x));
                     if cv == 0.0 {
-                        in_pts.push([z, y, x]);
+                        // A sample on the interface is a zero-time boundary
+                        // for both fronts, including a line with no strict cut.
+                        in_pts.push(p);
                         in_vals.push(0.0);
+                        out_pts.push(p);
+                        out_vals.push(0.0);
                         continue;
                     }
-                    let inside = cv <= 0.0;
-                    let mut node = [f64::MAX; 3];
-                    for (j, (d, spj)) in axes.iter().enumerate() {
-                        let mut best = f64::MAX;
-                        for s in [-1i64, 1] {
-                            let (zz, yy, xx) = (
-                                z as i64 + s * d[0],
-                                y as i64 + s * d[1],
-                                x as i64 + s * d[2],
-                            );
-                            if zz < 0
-                                || yy < 0
-                                || xx < 0
-                                || zz >= nz as i64
-                                || yy >= ny as i64
-                                || xx >= nx as i64
-                            {
-                                continue;
-                            }
-                            let nv = cval(idx(zz as usize, yy as usize, xx as usize));
-                            if (nv > 0.0 && inside) || (nv < 0.0 && !inside) {
-                                let dist = cv / (cv - nv) * sp[*spj];
-                                if best > dist {
-                                    best = dist;
-                                }
-                            }
-                        }
-                        node[j] = best;
-                    }
+                    let inside = cv < 0.0;
+                    let adjacent = crate::fast_marching::neighbours(p, dims);
+                    let node = std::array::from_fn(|axis| {
+                        adjacent[axis]
+                            .into_iter()
+                            .flatten()
+                            .map(cval)
+                            .filter(|&nv| if inside { nv > 0.0 } else { nv < 0.0 })
+                            .map(|nv| cv / (cv - nv) * sp[axis])
+                            .reduce(f64::min)
+                    });
                     let Some(trial) = seed_distance(node) else {
                         continue;
                     };

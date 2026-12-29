@@ -100,7 +100,7 @@ impl FastMarchingFilter {
         let coords = |i: usize| {
             let z = i / (ny * nx);
             let r = i % (ny * nx);
-            (z, r / nx, r % nx)
+            [z, r / nx, r % nx]
         };
 
         // 0 = far, 1 = trial, 2 = alive.
@@ -121,45 +121,21 @@ impl FastMarchingFilter {
             heap.push(Reverse((v.to_bits(), i)));
         }
 
-        // Per-axis ±1 neighbour offsets in (z, y, x).
-        let axis_neighbors = |z: usize, y: usize, x: usize, axis: usize| -> [Option<usize>; 2] {
-            let (zi, yi, xi) = (z as isize, y as isize, x as isize);
-            let step = |s: isize| -> Option<usize> {
-                let (mut nz_, mut ny_, mut nx_) = (zi, yi, xi);
-                match axis {
-                    0 => nz_ += s,
-                    1 => ny_ += s,
-                    _ => nx_ += s,
-                }
-                if nz_ < 0
-                    || ny_ < 0
-                    || nx_ < 0
-                    || nz_ >= nz as isize
-                    || ny_ >= ny as isize
-                    || nx_ >= nx as isize
-                {
-                    None
-                } else {
-                    Some(idx(nz_ as usize, ny_ as usize, nx_ as usize))
-                }
-            };
-            [step(-1), step(1)]
-        };
-
-        // Upwind quadratic solve for the arrival time at (z, y, x).
-        let solve = |z: usize, y: usize, x: usize, t: &[f64], label: &[u8]| -> f64 {
-            // Smallest alive neighbour per axis (LARGE_VALUE if none).
-            let mut nodes = [LARGE_VALUE; 3];
-            for (axis, node) in nodes.iter_mut().enumerate() {
-                let mut best = LARGE_VALUE;
-                for ni in axis_neighbors(z, y, x, axis).into_iter().flatten() {
-                    if label[ni] == 2 && t[ni] < best {
-                        best = t[ni];
-                    }
-                }
-                *node = best;
+        // Only accepted samples participate in the local upwind equation.
+        // An absent axis contributes no term, even at a singleton boundary.
+        let solve = |i: usize, t: &[f64], label: &[u8]| {
+            let speed = f64::from(spd[i]) / nf;
+            if speed == 0.0 {
+                return None;
             }
-            arrival(nodes, sp, spd[idx(z, y, x)] as f64 / nf)
+            let nodes = neighbours(coords(i), dims).map(|pair| {
+                pair.into_iter()
+                    .flatten()
+                    .filter(|&j| label[j] == 2)
+                    .map(|j| t[j])
+                    .reduce(f64::min)
+            });
+            arrival(nodes, sp, speed)
         };
 
         while let Some(Reverse((bits, i))) = heap.pop() {
@@ -171,27 +147,34 @@ impl FastMarchingFilter {
                 break;
             }
             label[i] = 2; // alive — `t[i]` is now final
-            let (z, y, x) = coords(i);
-            for axis in 0..3 {
-                for ni in axis_neighbors(z, y, x, axis).into_iter().flatten() {
-                    if label[ni] == 2 {
-                        continue;
-                    }
-                    let (nz_, nny, nnx) = coords(ni);
-                    let nv = solve(nz_, nny, nnx, &t, &label);
-                    if nv < t[ni] {
-                        t[ni] = nv;
-                        label[ni] = 1;
-                        heap.push(Reverse((nv.to_bits(), ni)));
-                    }
+            for ni in neighbours(coords(i), dims).into_iter().flatten().flatten() {
+                if label[ni] == 2 {
+                    continue;
+                }
+                if let Some(nv) = solve(ni, &t, &label).filter(|&nv| nv < t[ni]) {
+                    t[ni] = nv;
+                    label[ni] = 1;
+                    heap.push(Reverse((nv.to_bits(), ni)));
                 }
             }
         }
-
         // ITK solves in double precision and stores times in the input
         // sample format. Round once when constructing the output image.
         t.into_iter().map(|v| v as f32).collect()
     }
+}
+
+/// Return both neighbours on each axis in storage order. Map to a flat
+/// index only after checking the corresponding coordinate.
+#[inline]
+pub(super) fn neighbours(p: [usize; 3], dims: [usize; 3]) -> [[Option<usize>; 2]; 3] {
+    std::array::from_fn(|axis| {
+        [-1, 1].map(|offset| {
+            let mut q = p;
+            q[axis] = q[axis].checked_add_signed(offset)?;
+            (q[axis] < dims[axis]).then(|| (q[0] * dims[1] + q[1]) * dims[2] + q[2])
+        })
+    })
 }
 
 #[cfg(test)]
