@@ -48,9 +48,6 @@ impl SnapApp {
     }
 }
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
-mod histogram;
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -28,6 +28,9 @@ impl crate::app::SnapApp {
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
+    #[cfg(test)]
+    mod phases;
+
     use super::{measure, Histogram};
     use crate::app::{load_tasks::LoadCancellation, SnapApp};
     use crate::LoadedVolume;

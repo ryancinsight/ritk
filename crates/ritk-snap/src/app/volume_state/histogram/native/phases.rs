@@ -6,10 +6,19 @@ use anyhow::Result;
 use ritk_dicom::dataset::{DicomFile, DicomTag, VR};
 use std::time::{Duration, Instant};
 
+fn live_job(app: &SnapApp) -> crate::app::load_tasks::LoadCancellation {
+    let super::Job {
+        _cancel: super::CancelOnDrop(token),
+        ..
+    } = app.histogram_job.as_ref().expect("pending histogram");
+    assert!(!token.is_cancelled(), "the active population must be live");
+    token.clone()
+}
+
 fn settle(app: &mut SnapApp) {
     // Only polling can publish a finished worker, including when the
     // decoded volume is small enough to finish before its first poll.
-    assert!(app.histogram_job.is_some());
+    let active = live_job(app);
     let deadline = Instant::now() + Duration::from_secs(3);
     while app.histogram_job.is_some() {
         assert!(
@@ -19,6 +28,7 @@ fn settle(app: &mut SnapApp) {
         app.poll_histogram();
         std::thread::yield_now();
     }
+    assert!(active.is_cancelled(), "the finished job must be retired");
     assert!(!app.status_message.contains("failed"));
 }
 
@@ -75,7 +85,7 @@ fn phase_histogram_supersedes_an_unpublished_load_and_preserves_edits() -> Resul
     let paths = ritk_io::write_dynamic_gated_pet_concatenation(dir.path());
     let mut app = SnapApp::default();
     app.load_interactive(load_volume_from_path(&paths[1])?, String::new());
-    assert!(app.histogram_job.is_some());
+    let first = live_job(&app);
     let editor = app.ensure_label_editor().expect("loaded grid");
     assert_eq!(editor.paint_voxel([1, 0, 0]).expect("in bounds"), 1);
     drop(arrange);
@@ -83,7 +93,10 @@ fn phase_histogram_supersedes_an_unpublished_load_and_preserves_edits() -> Resul
     // Advance before the initial worker can publish. The intermediate gate
     // is superseded as well, without an intervening idle tick.
     assert!(app.select_enhanced_pet_phase(1));
+    assert!(first.is_cancelled());
+    let second = live_job(&app);
     assert!(app.select_enhanced_pet_phase(2));
+    assert!(second.is_cancelled());
     assert!(app.cached_histogram.is_none());
     settle(&mut app);
     drop(act);
