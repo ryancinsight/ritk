@@ -1168,9 +1168,9 @@ dependencies = [
 
 [[package]]
 name = "consus-compression"
-version = "0.6.1"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6091d10fe6dcf7de355f7643bda49cacd535c69668000bf17bfb80ffc93331f4"
+checksum = "0507785fa8bec855bdc4d191dfb2b0b0ed3a98b0edd06687f379314819e16636"
 dependencies = [
  "byteorder",
  "consus-core",
@@ -1190,12 +1190,12 @@ dependencies = [
 
 [[package]]
 name = "consus-hdf5"
-version = "0.7.2"
+version = "0.7.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "01f128649774cd82de5aefd87c83ccea8497f03373d9b4ff7f152a1888c822f3"
+checksum = "6b84831ca2637c5c6ed0176020c75e036d257d5bad38012fe3847790601865ad"
 dependencies = [
  "byteorder",
- "consus-compression 0.6.1",
+ "consus-compression 0.6.2",
  "consus-core",
  "consus-io",
 ]
@@ -1210,6 +1210,16 @@ dependencies = [
  "same-file",
  "sha2 0.10.9",
  "tempfile",
+]
+
+[[package]]
+name = "consus-mat"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e8ae4feb9158239e05f6d1b5149f52c55e67f079338f85df7862ab5a34605ee2"
+dependencies = [
+ "consus-core",
+ "consus-io",
 ]
 
 [[package]]
@@ -6853,11 +6863,16 @@ dependencies = [
 name = "ritk-transform"
 version = "0.7.1"
 dependencies = [
+ "anyhow",
  "coeus-autograd",
  "coeus-core",
  "coeus-nn",
  "coeus-ops",
  "coeus-tensor",
+ "consus-core",
+ "consus-hdf5",
+ "consus-io",
+ "consus-mat",
  "eunomia",
  "getrandom 0.3.4",
  "ritk-core",
