@@ -26,7 +26,7 @@ Target: AsterSlice and RITK 1.0.0. The [sprint plan](docs/ritk-v1-sprint-plan.md
 
 [major] [PR #1752](https://github.com/ryancinsight/ritk/pull/1752) shipped [28 aligned versions](CHANGELOG.md#ritk-libraries-for-ritk-io-0190). All [registry checks](docs/ritk-stable-qualification.md#asterslice-0130-desktop-preview-and-ritk-io-0190) passed, including the RGB and grayscale precision test for ritk-png 0.7.0 (#1219).
 
-[patch] [Shared colormaps](gap_audit.md#scalar-display-range) preserve finite endpoint contrast. Follow [#1875](https://github.com/ryancinsight/ritk/issues/1875) for the separate geometry and codec work.
+[patch] [Shared colormaps](gap_audit.md#scalar-display-range) preserve finite endpoint contrast. Recheck [rigid fits](docs/ritk-stable-qualification.md#rigid-registration) for registration 0.61.1 and spatial 0.10.1 before release. Track remaining geometry and codec work in [#1875](https://github.com/ryancinsight/ritk/issues/1875) and [#1868](https://github.com/ryancinsight/ritk/issues/1868).
 
 ## Active release sequence
 

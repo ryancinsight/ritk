@@ -572,10 +572,31 @@ jobs:
           done
           git worktree remove --force "$previous"
 
+  rigid-comparison:
+    name: Rigid fits, pose mean and allocation comparison
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.head_ref == 'fix/1875-shared-rigid')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 062399e851251e43421a3f2af5f4dae3d7e9c87a
+          path: baseline
+          sparse-checkout: crates/ritk-registration/src
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: 1.97.0
+      - name: Compare paired release trials and instrument heap requests separately
+        run: python3 scripts/bench/rigid.py baseline
+
   aggregate:
     name: RITK Required CI Gate
     if: always()
-    needs: [changes, semver, lockfile, fmt, clippy, rustdoc, dependency-alignment, test, python-wheel, dvh-release-comparison, hard-information-release-comparison]
+    needs: [changes, semver, lockfile, fmt, clippy, rustdoc, dependency-alignment, test, python-wheel, dvh-release-comparison, hard-information-release-comparison, rigid-comparison]
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:

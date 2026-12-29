@@ -105,6 +105,11 @@ Forcing a minor comparison with default features found one change in ritk-io,
 - [ ] [patch] Verify the macOS system folder picker with an early switch. Windows passed in 0.7.0. Follow [the import checklist](../backlog/RITK-SNAP-NATIVE-LOAD-001.md).
 - [x] [minor] Verify the combined changes in the 0.19.0 registry consumer on a fresh resolution.
 
+### Rigid registration
+
+- [x] [patch] Compare [registration and camera fits](../scripts/bench/rigid.py) against `062399e85`. At `deabf87f5` all 27 extracted tests and ten paired timing cases passed on Apple silicon. Successful means, landmark fits and refits requested no heap storage. The full trimmed fit still allocates.
+- [ ] [patch] Recheck the Linux allocation and timing job before merging. Qualify the registration 0.61.1 and spatial 0.10.1 registry consumer before publishing dependents.
+
 ### Scalar color mapping
 
 - [x] [patch] Compare all four channel layouts at both finite extremes and at the smallest subnormal magnitudes. Check the values bracketing the first truncated display code and the all-invalid case. See the [range analysis](../gap_audit.md#scalar-display-range).

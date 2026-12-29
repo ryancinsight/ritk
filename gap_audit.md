@@ -437,6 +437,10 @@ With the same locked Métis revision and release WebAssembly bundles, the [#1233
 
 Comparing the [#1444 decoder update](https://github.com/ryancinsight/ritk/pull/1444) to published ritk-dicom 0.6.0 under an explicit minor compatibility check flags fields added to constructible structs and variants added to an exhaustive enum. Both definitions are unchanged from main `64c9986bf`. Comparing the same candidate to that source passes 196 checks with 57 skipped. The default pre-1.0 version comparison runs no checks. The owner approved [ADR 0072](docs/adr/0072-dicom-frame-migration.md) and a publication hold for both providers. The planner rejected the stale ritk-codecs 0.8.0 entry. Excluding the two approved providers preserves every other enrolled version and all validation steps. Package release remains a separate decision.
 
+## Shared rigid fits
+
+[patch] The landmark path built two centered arrays. The shared fit borrows paired triples and the retained-index path gathers directly. Landmark transforms map moving to fixed. The trimmed estimator maps fixed to moving and averages the forward and negated reverse logarithms away from the half-turn cut. Camera alignment requires rank at least two to determine a rotation. [Check the fit and timing separately](docs/ritk-stable-qualification.md#rigid-registration).
+
 ## Scalar display range
 
 [PR #1907](https://github.com/ryancinsight/ritk/pull/1907) mapped the middle of a symmetric full-range ramp to black. The unscaled difference overflowed. Scale both differences by the same power of two only when required. The [public filter regression](crates/ritk-filter/tests/native_colormap.rs) also checks the smallest subnormal limits, invalid samples and adjacent inputs at the first quantization boundary.
