@@ -448,7 +448,6 @@ fn selected_handle_wins_over_newer_interior_and_phase_switch_cancels_preview() {
             app.annotations[0],
             Annotation::RoiRect {
                 bottom_right: [4., 4.],
-
                 ..
             }
         ));

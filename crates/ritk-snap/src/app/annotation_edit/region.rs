@@ -106,7 +106,7 @@ pub(super) fn candidate(
 
 /// One geometry-only undo. Re-read the active phase even after a phase switch.
 pub(crate) struct Undo {
-    pub(super) index: usize,
+    pub(crate) index: usize,
     pub(super) location: AnnotationLocation,
     pub(super) before: RoiShape,
     pub(super) after: RoiShape,

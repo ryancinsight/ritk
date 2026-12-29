@@ -84,7 +84,7 @@ pub(crate) struct SnapApp {
     pub(crate) presentation_dispatcher: PresentationDispatcher,
     /// Completed measurement annotations.
     pub(crate) annotations: Vec<Annotation>,
-    pub(super) phase_readings: Vec<super::pet_volume::Reading>,
+    pub(super) phase_readings: super::pet_volume::Readings,
     pub(super) roi_undo: Option<super::annotation_edit::region::Undo>,
     pub(super) length_calibrations: Vec<(crate::tools::interaction::AnnotationLocation, f64)>,
 

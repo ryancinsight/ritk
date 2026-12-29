@@ -54,6 +54,12 @@ impl SnapApp {
             return false;
         }
         self.annotations.remove(index);
+        self.phase_readings.polygon_removed(index);
+        if let Some(undo) = self.roi_undo.as_mut()
+            && undo.index > index
+        {
+            undo.index -= 1;
+        }
         self.bump_visual_revision();
         true
     }
