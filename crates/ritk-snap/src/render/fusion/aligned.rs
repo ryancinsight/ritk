@@ -169,6 +169,10 @@ impl<'a> AlignedPlane<'a> {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl AlignedPlane<'_> {
+    pub(crate) fn secondary_index(&self) -> usize {
+        self.source.slice
+    }
+
     pub(crate) fn with_threshold(mut self, minimum: u8) -> Self {
         self.minimum = minimum;
         self
