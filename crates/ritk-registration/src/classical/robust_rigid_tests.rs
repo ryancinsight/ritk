@@ -377,3 +377,68 @@ fn symmetric_mean_preserves_half_turn_exclusion() {
     assert!(lie::symmetric_mean(&id, &at(2. * limits::ROTATION_LOG_BRANCH_TOLERANCE)).is_ok());
     assert!(lie::symmetric_mean(&id, &at(f64::NAN)).is_err());
 }
+
+#[test]
+fn symmetric_mean_of_noncommuting_motions() {
+    // Independent scipy.linalg.expm of the angular-first twist matrices
+    // F = (0.2,-0.4,0.1,4,-2,1), B = (0.6,0.5,-0.1,1,2,3)
+    // and (F-B)/2. Neither translation is parallel to its rotation axis.
+    let forward = AffineTransform([
+        0.9164771264559104,
+        -0.13584144845272259,
+        -0.3763200467227112,
+        3.8192751002332384,
+        0.0572316851171089,
+        0.9754344489576207,
+        -0.2127255744037349,
+        -1.9446183975410507,
+        0.3959724875566146,
+        0.17342069273592803,
+        0.9017377958304829,
+        1.5829762093693234,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+    ]);
+    let reverse = AffineTransform([
+        0.876579381855314,
+        0.23239071731242164,
+        0.4214298776939927,
+        1.8328330634738266,
+        0.052426093790699756,
+        0.8243629664864085,
+        -0.5636286048237593,
+        1.0027504842848678,
+        -0.47839323991461696,
+        0.5161591363065722,
+        0.71043624204516,
+        3.0107508022672973,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+    ]);
+    let expected = AffineTransform([
+        0.8959669447412459,
+        -0.051783419881021434,
+        -0.4410914999821046,
+        1.7394284253659464,
+        0.1399055372766719,
+        0.9755216340567637,
+        0.1696584278087807,
+        -1.9783973363225262,
+        0.4215088072275155,
+        -0.2137194865066059,
+        0.8812799251753042,
+        -0.42393116271947495,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+    ]);
+    let got = lie::symmetric_mean(&forward, &reverse).expect("well-defined mean");
+    for (actual, reference) in got.0.into_iter().zip(expected.0) {
+        assert!((actual - reference).abs() < 128.0 * f64::EPSILON);
+    }
+}

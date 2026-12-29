@@ -1,6 +1,6 @@
 [package]
 name = "ritk-morphology"
-version = "0.2.2"
+version = "0.3.0"
 authors.workspace = true
 repository.workspace = true
 publish = true
@@ -10,6 +10,13 @@ description = "Structuring element types for mathematical morphology — ZST sha
 keywords.workspace = true
 categories.workspace = true
 homepage.workspace = true
+
+[features]
+default = ["parallel"]
+parallel = ["dep:moirai-parallel"]
+
+[dependencies]
+moirai-parallel = { workspace = true, optional = true }
 
 [lints]
 workspace = true

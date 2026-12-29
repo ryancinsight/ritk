@@ -72,6 +72,19 @@ pub(super) fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     ]
 }
 
+/// Distance to the line through the reconstruction origin along a unit
+/// slice normal. The cross product removes only the along-normal component.
+/// Use base lengths throughout and a scaled norm to avoid squaring overflow.
+pub(in crate::format::dicom) fn transverse_offset(
+    origin: [Length; 3],
+    position: [Length; 3],
+    normal: [f64; 3],
+) -> Length {
+    let delta = std::array::from_fn(|i| (position[i] - origin[i]).into_base());
+    let [x, y, z] = cross(delta, normal);
+    Length::from_base(x.hypot(y).hypot(z))
+}
+
 /// Relative deviation threshold above which adjacent-pair spacing is non-uniform (1%).
 pub(super) const NONUNIFORM_SPACING_THRESHOLD: f64 = 0.01;
 

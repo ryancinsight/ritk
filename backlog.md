@@ -1,6 +1,8 @@
 # RITK execution backlog
 
-[minor] AsterSlice 0.17.0 uses [shared desktop ownership](https://github.com/ryancinsight/ritk/issues/1813), [native picker cancellation](https://github.com/ryancinsight/ritk/issues/1814) and [a third fusion pane](https://github.com/ryancinsight/ritk/issues/1815). The [installed executable matrix](docs/ritk-stable-qualification.md#asterslice-0170-desktop-consumer) passes with platform 0.7.1. Track [remaining viewer features](https://github.com/ryancinsight/ritk/issues/1383) and [interactive fusion and SUV controls](https://github.com/ryancinsight/ritk/issues/1293) separately.
+[minor] AsterSlice 0.18.0 — [Fuse two series and read PET regions](docs/manual/viewer.md#fuse-two-series-and-read-pet-uptake). Protect phase changes, active gestures and stored exclusions. Qualify the [desktop preview](docs/ritk-stable-qualification.md#asterslice-0180-interactive-fusion) from one integrated revision and verify both public downloads.
+
+[minor] AsterSlice 0.17.0 uses [shared desktop ownership](https://github.com/ryancinsight/ritk/issues/1813), [native picker cancellation](https://github.com/ryancinsight/ritk/issues/1814) and [a third fusion pane](https://github.com/ryancinsight/ritk/issues/1815). The [installed executable matrix](docs/ritk-stable-qualification.md#asterslice-0170-desktop-consumer) passes with platform 0.7.1. See [remaining viewer features](https://github.com/ryancinsight/ritk/issues/1383).
 
 [minor] AsterSlice 0.16.0 — The study command creates [decoded review copies](crates/ritk-io/src/format/dicom/anonymize/coded_study/design.md#local-review-after-compression) automatically. All [503 images](docs/ritk-stable-qualification.md#asterslice-0160-desktop-preview) match the independently decoded JPEG 2000 sources in both modes. Verify Windows 10 and 11 and test approved lossless copies on the receiving workstation.
 
@@ -33,6 +35,7 @@ Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately ch
 ### Priority work
 
 - [minor] ritk-model 0.7.0 — Maintain the seeded S6 API for one migration release. Verify downstream checkpoints before its planned removal in 0.8 (#1485).
+- [minor] ritk-morphology 0.3.0 — [Qualify binary closing](gap_audit.md#binary-closing) before coordinated publication to the registry and verification of the filter and core consumers.
 - [x] [patch] RITK Filter 0.7.1. Correct [nearest-site selection](gap_audit.md#physical-distance-transform-patch) at ties in physical space ([#1535](https://github.com/ryancinsight/ritk/issues/1535)).
 - [major] RITK I/O 0.10.0. [Study repair](gap_audit.md#native-dataset-recovery-minor) recovers three native encodings and protects correction history. [Ordinary import](https://github.com/ryancinsight/ritk/pull/1443) follows the accepted [source framing decision](docs/adr/0073-dicom-input-framing.md). Verify strict parsing, five Windows cases, [export provenance](gap_audit.md#import-source-framing-patch) and installed viewers for [#1432](https://github.com/ryancinsight/ritk/issues/1432).
 - [patch] Extend four-cycle MRI replay to Firefox. A failed replacement must retain the last accepted frame.
@@ -141,7 +144,7 @@ Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately ch
 <a id="RITK-SNAP-NATIVE-DYNAMIC-001"></a>- [RITK-SNAP-NATIVE-DYNAMIC-001](backlog/RITK-SNAP-NATIVE-DYNAMIC-001.md) — Add time-intensity curves and DSA — todo
 <a id="RITK-SNAP-NATIVE-EXPORT-001"></a>- [RITK-SNAP-NATIVE-EXPORT-001](backlog/RITK-SNAP-NATIVE-EXPORT-001.md) — Export and copy displayed images — todo
 <a id="RITK-SNAP-NATIVE-FILTERS-001"></a>- [RITK-SNAP-NATIVE-FILTERS-001](backlog/RITK-SNAP-NATIVE-FILTERS-001.md) — Apply image filters natively — todo
-<a id="RITK-SNAP-NATIVE-FUSION-001"></a>- [RITK-SNAP-NATIVE-FUSION-001](backlog/RITK-SNAP-NATIVE-FUSION-001.md) — Fuse series and read SUV natively — todo [minor]
+<a id="RITK-SNAP-NATIVE-FUSION-001"></a>- [RITK-SNAP-NATIVE-FUSION-001](backlog/RITK-SNAP-NATIVE-FUSION-001.md) — Fuse series and read SUV natively — qualification [minor]
 <a id="RITK-SNAP-NATIVE-LOAD-001"></a>- [RITK-SNAP-NATIVE-LOAD-001](backlog/RITK-SNAP-NATIVE-LOAD-001.md) — [minor] 0.7.0 links ready series during indexed import. Windows folder selection passed. Verify the Mac folder dialogs next.
 <a id="RITK-SNAP-NATIVE-INPUT-PARITY-001"></a>- [RITK-SNAP-NATIVE-INPUT-PARITY-001](backlog/RITK-SNAP-NATIVE-INPUT-PARITY-001.md) — Finish native input parity — todo
 <a id="RITK-SNAP-NATIVE-OPEN-001"></a>- [RITK-SNAP-NATIVE-OPEN-001](backlog/RITK-SNAP-NATIVE-OPEN-001.md) — Open files, archives and drops natively — todo

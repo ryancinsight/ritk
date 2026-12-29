@@ -12,8 +12,7 @@ pub(crate) use preview::load_volume_from_preview_bytes;
 use ritk_io::format::dicom::StandaloneCt;
 use ritk_io::{
     decode_dicom_series, load_color_multiframe_flat, load_color_multiframe_flat_from_bytes,
-    load_dicom_multiframe_flat, load_dicom_multiframe_flat_from_bytes,
-    load_enhanced_pet_volumes_from_instances, read_multiframe_info,
+    load_dicom_multiframe_flat, load_dicom_multiframe_flat_from_bytes, read_multiframe_info,
     read_multiframe_info_from_bytes, EnhancedPetSelection,
 };
 use tracing::info;
@@ -197,13 +196,11 @@ fn volume_metadata(series: Cow<'_, ritk_io::ScannedDicomSeries>) -> ritk_io::Dic
 fn load_enhanced_pet_from_scanned_series(
     series: Cow<'_, ritk_io::ScannedDicomSeries>,
 ) -> Result<LoadedVolume> {
-    let volumes = load_enhanced_pet_volumes_from_instances(
+    let selection = EnhancedPetSelection::from_instances(
         &series.metadata.slices,
         &ritk_io::DicomReadBudget::DEFAULT,
     )?;
     let mut meta = volume_metadata(series);
-    let selection =
-        EnhancedPetSelection::new(volumes).context("Enhanced PET has no spatial volume")?;
     let first = &selection.volumes()[0];
     let data = Arc::clone(&first.data);
     let shape = first.shape;

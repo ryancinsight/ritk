@@ -5,7 +5,7 @@ use leto::Vector3;
 
 /// Proper rigid Kabsch alignment mapping `src[i] -> dst[i]`.
 pub(super) fn kabsch_rigid(src: &[[f64; 3]], dst: &[[f64; 3]]) -> Option<Camera> {
-    let fit = leto_ops_rigid::kabsch_rigid(src, dst).ok()?;
+    let fit = leto_ops_rigid::kabsch_rigid_arrays(src, dst).ok()?;
     (fit.rank >= 2).then(|| Camera {
         r: leto::FixedMatrix::from_rows(fit.rotation.into_rows()),
         t: Vector3::from(fit.translation),

@@ -5,6 +5,17 @@ opens two selected DICOM series and an independently navigable third pane.
 Replace A and B with distinct UIDs. Add `--capture frame.png` for the composed
 frame. Omitting `--fusion` retains ordinary side-by-side comparison.
 
+## Interactive source selection
+
+After loading two series with F4, choose View → Fusion → P2 over P1 or
+P1 over P2. Both orders use the selected primary's current physical plane.
+The secondary may show a different slice in its own pane. Select the
+derived pane to switch order. Each choice starts a new blend from the
+two source panes. Validate the pair before changing layout or replacing a
+blend. Refuse replacement if it would drop measurements, a live tool,
+calibration, label history or a saved preset. Never remap an annotation
+to the other grid by reinterpreting its indices.
+
 ## Ownership and admission
 
 The two source panels retain their catalog entries, samples, browse order,
@@ -18,6 +29,14 @@ fusion intact. On unmatched planes, suppress image layers including segmentation
 the map and its undo history so returning to a matched plane restores the
 label composition.
 Storing a one-off bitmap would lose the blend on the next refresh.
+
+Check each incoming Patient ID during parsing. Reject a series containing
+different values in either scan order. Keep the original identifier out of
+generic preserved tags and diagnostics. Before combining sources, compare
+the series IDs and the issuer on every instance. Match exactly after
+trimming space padding, including whether the value is present. If both
+keys are blank the study and frame checks still apply. A matching key
+alone cannot establish corresponding anatomy.
 
 Before expanding the grid, require source-qualified spacing, one explicit
 study and frame of reference across every instance in both series, parallel
@@ -39,16 +58,90 @@ The native overlay and each scalar source pane use the same display operation.
 Apply file windows and VOI tables in decoded modality units, including Bq/mL
 for calibrated PET. For a window, compute the offset from its center in source
 precision when exact samples are available. Padding contributes no coverage.
-A genuine black secondary pixel still contributes half the blend. Standalone
+A genuine black secondary pixel still contributes its selected weight. Standalone
 fusion retains its explicit SUVbw window for qualified PET.
 
 The pane blends the secondary into the primary native-size RGBA image.
-A covered channel is `round((p + s) / 2)` for display bytes p and s. The sum
-is at most 510, so binary floating point represents both it and the half
-exactly. An uncovered pixel keeps its primary value. Apply the primary
+A covered channel is `round(((4-k)p + ks) / 4)` for display bytes p and s.
+The default k is 2. F advances k modulo 5. The numerator is at most 1020,
+so binary32 represents both products, the sum and the quotient exactly.
+Changing the weight of a sample cannot change whether the grids overlap.
+The state belongs to the derived pane so it survives layout changes and
+cannot affect another pair. Repeated keydown events do not advance it. An uncovered pixel keeps its primary value. Apply the primary
 reading orientation and physical spacing once, after the blend. Scrolling
 beyond the shared field produces an explicitly unavailable pane until
 a matching plane is selected. The original panels remain accessible.
+
+## Secondary display settings
+
+Use a manual width and level in the secondary modality's own units. Start
+from the window of the mapped acquisition, falling back to the secondary
+opening window when there is no numeric file window. Hold this setting
+across navigation. Restoring the file VOI removes the override, including
+on slices with a lookup table. The selected palette and minimum code are
+independent of file following. Reject a nonfinite or unrepresentable
+change before modifying the previous setting.
+
+After the VOI, suppress display codes below the inclusive minimum and
+palette-map the rest. Unlike an overlap test, this comparison acts on the
+display byte. Suppressing every secondary pixel still leaves the primary
+visible. Thresholding calibrated activity directly would mix acquisition
+units with a generic display control and would change the ROI population.
+
+## Measurement population
+
+The annotation mask is the existing viewer rectangle or ellipse on one
+physical plane. A source PET measurement samples each admitted pixel
+once. For a PET secondary, map each selected primary pixel center through
+the same `AlignedPlane` transform as the display. A coarser secondary
+voxel can therefore contribute more than once. This is a two-dimensional
+primary-grid statistic, distinct from a volumetric PET segmentation.
+
+Require PET identity and calibrated body-weight SUV from the existing
+reader. Exclude padding, uncovered and nonfinite samples. With no usable
+sample or no conversion, report unavailable. Accumulate in g/mL through
+the statistics library and carry the mean and maximum as typed mass
+densities. At 350 MBq and 70 kg with ADMIN correction the test's 5000
+Bq/mL corresponds to exactly 1 g/mL. Values 1, 1.5, 0 and 0.8 give a
+mean of 0.825. A missing column changes the count, never the denominator
+of the admitted mean.
+
+Cache the visible population by source allocations, phase, availability
+and annotation geometry including plane and slice. This avoids rescanning
+a large ROI when only the display transfer changes. Project raw values
+for the displayed Enhanced PET phase without overwriting the annotation
+recorded at acquisition. The S numbers in the pane header are one-based
+catalog rows, secondary over primary. They survive panel reordering.
+
+## Enhanced PET selection
+
+A concatenation member can span several times and gates. Its instance
+position cannot qualify a phase grid. Keep Enhanced PET in the source
+pane until the selected frames can independently establish that contract.
+A phase on another grid cannot replace a viewer with work to preserve.
+Check each origin against the normal through the first plane in patient
+order. For a unit normal n and displacement d the transverse error is
+‖d × n‖. Use the reader’s existing collinearity limit. Projected depth
+alone would silently discard shear. Whole-grid translations remain valid.
+
+Reconstruction orders samples, padding and quantitative data together.
+The reader retains each packed mask in that same order and charges its
+word storage to the decoded-byte budget. The selected index addresses
+the same phase for all three. Unavailable calibration cannot identify
+padding. Use stored exclusions for raw statistics even when no SUV exists.
+
+## Resize and selection
+
+Place measurement text at detail size and then annotation size. When a line
+is too wide, split it at word boundaries and place all rows as one block.
+Keep glyphs inside the pane and avoid existing overlays. If no block fits,
+maximize the pane to read the measurement. Verify both complete strings
+and painted glyphs during resize. A label clipped after composition could
+otherwise appear to pass a command-only check.
+
+A selection that would replace a derived pane must first check the pane
+that owns the edits, even when hidden or maximized. Recheck at installation
+after a background load. An explicit close relinquishes that pane.
 
 ## Synthetic verification
 

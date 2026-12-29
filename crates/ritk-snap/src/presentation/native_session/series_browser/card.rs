@@ -1,7 +1,7 @@
 //! A pending card belongs to its catalog. Appends preserve indices. Dropping
 //! that catalog, cancelling, or choosing again retires the receiver before
 //! the previous decode can install a volume in another workspace.
-use super::super::NativeViewerSession;
+use super::super::{series::ensure_series_replacement, NativeViewerSession};
 use crate::dicom::loader::load_volume_from_series_info;
 use crate::dicom::study_open::{StudyOpen, StudyOpenStatus};
 use crate::LoadedVolume;
@@ -26,6 +26,7 @@ impl NativeViewerSession {
     ) -> Result<bool> {
         let browser = self.series_browser.as_mut().context("no study catalog")?;
         let choice = browser.choice(index).context("series outside the study")?;
+        ensure_series_replacement(&self.app)?;
         let info = Arc::clone(&choice.acquisition);
         self.app.status_message = format!(
             "Loading {} series ({} images)…",
@@ -61,6 +62,11 @@ impl NativeViewerSession {
         browser.pending = None;
         match result {
             StudyOpenStatus::Ready(volume) => {
+                // The user may edit the current image while decoding runs.
+                if let Err(error) = ensure_series_replacement(&self.app) {
+                    self.app.status_message = error.to_string();
+                    return true;
+                }
                 let choice = &browser.choices[index];
                 let status = format!(
                     "Loaded {} series ({} images).",

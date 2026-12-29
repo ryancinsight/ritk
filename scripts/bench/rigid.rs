@@ -126,7 +126,7 @@ fn bench() {
         }
         if cfg!(feature = "count") {
             let fit = measure(
-                &|| leto_ops_rigid::umeyama_similarity(bb(&x), bb(&y)).expect("valid"),
+                &|| leto_ops_rigid::umeyama_similarity_arrays(bb(&x), bb(&y)).expect("valid"),
                 1,
             );
             assert_eq!(fit.1, 0);

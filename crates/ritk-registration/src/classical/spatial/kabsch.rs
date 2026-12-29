@@ -15,7 +15,7 @@ pub(crate) fn landmark_fit(
         ));
     }
     let fit = if let (Some(src), Some(dst)) = (moving.as_slice(), fixed.as_slice()) {
-        leto_ops_rigid::kabsch_rigid(src.as_chunks::<3>().0, dst.as_chunks::<3>().0)
+        leto_ops_rigid::kabsch_rigid_arrays(src.as_chunks::<3>().0, dst.as_chunks::<3>().0)
     } else {
         leto_ops_rigid::kabsch_rigid_by(fixed.shape()[0], |i| {
             (

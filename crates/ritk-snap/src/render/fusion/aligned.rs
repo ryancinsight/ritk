@@ -22,7 +22,8 @@ enum SecondaryDisplay<'a> {
 pub(crate) struct AlignedPlane<'a> {
     primary: AffineTransform,
     secondary: AffineTransform,
-    source: FusedSliceParams<'a>,
+    pub(super) source: FusedSliceParams<'a>,
+    minimum: u8,
     display: SecondaryDisplay<'a>,
     colors: [[u8; 4]; 256],
 }
@@ -69,6 +70,7 @@ impl<'a> AlignedPlane<'a> {
         Ok(Self {
             primary: target,
             secondary,
+            minimum: 0,
             display,
             colors: palette(source.colormap),
             source,
@@ -77,7 +79,7 @@ impl<'a> AlignedPlane<'a> {
 
     // A near-parallel plane can drift at the edges, so verify coincidence
     // at each sample, beyond the shared center check.
-    fn sample(&self, voxel: [f64; 3]) -> Result<Option<u8>, FusionError> {
+    pub(super) fn mapped_voxel(&self, voxel: [f64; 3]) -> Result<Option<[usize; 3]>, FusionError> {
         let point = self
             .secondary
             .patient_to_voxel(self.primary.voxel_to_patient(voxel));
@@ -88,9 +90,17 @@ impl<'a> AlignedPlane<'a> {
         {
             return Err(FusionError::PlaneMismatch);
         }
-        let Some(sample @ [z, y, x]) =
-            nearest_secondary_voxel(source.volume, point, source.axis, source.slice)
-        else {
+        Ok(nearest_secondary_voxel(
+            source.volume,
+            point,
+            source.axis,
+            source.slice,
+        ))
+    }
+
+    fn sample(&self, voxel: [f64; 3]) -> Result<Option<u8>, FusionError> {
+        let source = &self.source;
+        let Some(sample @ [z, y, x]) = self.mapped_voxel(voxel)? else {
             return Ok(None);
         };
         let value = source.volume.pixel_at(z, y, x);
@@ -114,6 +124,11 @@ impl<'a> AlignedPlane<'a> {
         let Some(byte) = self.sample(voxel)? else {
             return Ok(false);
         };
+        // A threshold hides the color but does not remove geometric
+        // coverage. Even a fully suppressed plane still shows the primary.
+        if byte < self.minimum {
+            return Ok(true);
+        }
         let color = self.colors[usize::from(byte)];
         for (p, s) in rgb[..3].iter_mut().zip(color) {
             *p = ((1.0 - alpha) * f32::from(*p) + alpha * f32::from(s)).round() as u8;
@@ -124,6 +139,11 @@ impl<'a> AlignedPlane<'a> {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl AlignedPlane<'_> {
+    pub(crate) fn with_threshold(mut self, minimum: u8) -> Self {
+        self.minimum = minimum;
+        self
+    }
+
     pub(crate) fn intersects(
         &self,
         primary: &LoadedVolume,
@@ -156,6 +176,7 @@ impl AlignedPlane<'_> {
         primary: &LoadedVolume,
         axis: usize,
         slice: usize,
+        alpha: f32,
         image: &mut [u8],
     ) -> Result<bool, FusionError> {
         let (width, height) = primary.slice_dimensions(axis);
@@ -165,7 +186,7 @@ impl AlignedPlane<'_> {
         let mut covered = false;
         for (i, pixel) in image.chunks_exact_mut(4).enumerate() {
             let voxel = super::voxel_for_slice(axis, slice, i / width, i % width);
-            covered |= self.blend(voxel, 0.5, pixel)?;
+            covered |= self.blend(voxel, alpha, pixel)?;
         }
         Ok(covered)
     }

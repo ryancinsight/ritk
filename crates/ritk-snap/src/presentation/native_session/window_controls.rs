@@ -27,27 +27,8 @@ use crate::tools::kind::ToolKind;
 use anyhow::Result;
 use metis_platform::Framebuffer;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Menu {
-    File,
-    View,
-    Tools,
-    Window,
-    Display,
-    Labels(usize),
-    Anonymize,
-    AdvancedAnonymize,
-    GridPicker,
-}
-
-impl Menu {
-    fn tab(self) -> Self {
-        match self {
-            Self::AdvancedAnonymize => Self::Anonymize,
-            other => other,
-        }
-    }
-}
+mod menu;
+pub(super) use menu::Menu;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum WindowAction {
@@ -64,6 +45,8 @@ pub(super) enum WindowAction {
     Labels(super::labels::LabelAction),
     #[cfg(not(target_arch = "wasm32"))]
     Overlay(super::overlays::Action),
+    #[cfg(not(target_arch = "wasm32"))]
+    Fuse(super::fusion::Order),
     SetImageSort(ritk_io::format::dicom::ImageSortMode),
 
     Anonymize(AnonymizationScope, Deidentification),

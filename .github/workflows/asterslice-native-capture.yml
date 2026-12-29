@@ -139,7 +139,8 @@ jobs:
       - name: Exercise the remaining native session regressions
         run: >-
           cargo test --locked -p ritk-snap --lib
-          presentation::native_session::tests:: -- --skip native_manual_annotation_frames
+          presentation::native_session::tests:: -- presentation::native_session::fusion::tests::
+          --skip native_manual_annotation_frames
       - name: Compile the existing browser session
         if: matrix.platform == 'linux'
         shell: bash

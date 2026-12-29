@@ -345,6 +345,8 @@ pub struct DicomSeriesInfo {
 /// Accumulator for first-seen series-level fields during multi-file scanning.
 #[derive(Default)]
 pub(super) struct SeriesFirstSeen {
+    /// A missing ID on the first image is a fact to check on later images.
+    pub patient_checked: bool,
     pub rows: Option<u32>,
     pub cols: Option<u32>,
     pub pixel_spacing: Option<[Length; 2]>,

@@ -24,6 +24,8 @@ pub(super) fn pet_series(folder: &Path) -> Result<()> {
         let mut file = DicomFile::open(&path)?;
         let position = format!(r"{}\20\30", 8 + instance * 2);
         for (group, element, vr, value) in [
+            (0x10, 0x20, VR::LO, "RITK-TEST-001"),
+            (0x10, 0x10, VR::PN, "FIXTURE^PATIENT"),
             (0x20, 0x0d, VR::UI, "2.25.20260905"),
             (0x20, 0x52, VR::UI, "2.25.181590"),
             (0x20, 0x32, VR::DS, position.as_str()),
@@ -150,9 +152,31 @@ fn pet_table_indexes_activity_even_when_suv_calibration_is_available() -> Result
         [0, 0, 255, 255].map(|v| [v, v, v, 255]).as_flattened()
     );
     check(session.views[0].frame(), PRIMARY_BYTES);
-    check(
-        session.compare_panels[1].view.frame(),
-        [41, 44, 94, 100, 157, 160, 70, 76],
+    let table = [41, 44, 94, 100, 157, 160, 70, 76];
+    check(session.compare_panels[1].view.frame(), table);
+    drop(_assert);
+    // A table has no numeric width. Starting a manual adjustment must use
+    // the acquisition's opening window, even if the P2 user selected a
+    // white-only interval before creating this comparison.
+    let mut changed = comparison(dir.path(), PET)?;
+    let white = crate::render::FileWindow::try_new(-1000., 2.).expect("finite source VOI");
+    assert!(changed.compare_panels[0].app.assign_user_window(white));
+    changed.open_fusion()?;
+    for viewer in [&mut session, &mut changed] {
+        viewer.active_panel = 2;
+        viewer.refresh_frame()?;
+        check(viewer.compare_panels[1].view.frame(), table);
+        super::controls::select(viewer, 12)?;
+    }
+    let adjusted = session.compare_panels[1].view.frame().rgba();
+    let actual = changed.compare_panels[1].view.frame().rgba();
+    assert_ne!(adjusted, table.map(|v| [v, v, v, 255]).as_flattened());
+    assert_eq!(actual, adjusted);
+    super::controls::select(&mut changed, 16)?;
+    check(changed.compare_panels[1].view.frame(), table);
+    assert_eq!(
+        changed.compare_panels[0].app.viewer_state.window,
+        Some(white)
     );
     Ok(())
 }

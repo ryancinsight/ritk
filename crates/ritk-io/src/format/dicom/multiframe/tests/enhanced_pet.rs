@@ -395,7 +395,27 @@ fn enhanced_pet_interpolates_a_spatial_gap_between_complete_members() {
         second
     });
     let reconstructions = tracing::info_span!("act").in_scope(|| {
-        crate::load_enhanced_pet_volumes(selected).expect("load the reconstructed spatial volume")
+        // Five reconstructed voxels carry two sample planes, one provenance
+        // record per slice and a packed exclusion word, even at a single gate.
+        let bytes =
+            5 * (2 * size_of::<f32>() + size_of::<crate::SliceProvenance>()) + size_of::<u64>();
+        let scan = crate::scan_dicom_path(&selected).expect("scan both members");
+        let decode = |limit| {
+            let b = crate::DicomReadBudget::DEFAULT;
+            let budget = crate::DicomReadBudget::try_new(b.parser(), b.max_retained_bytes(), limit)
+                .expect("valid spatial output budget");
+            crate::load_enhanced_pet_volumes_from_instances(&scan.metadata.slices, &budget)
+        };
+        let error = decode(bytes - 1).expect_err("resampled output is one byte too large");
+        assert!(
+            format!("{error:#}").contains("resampled volume exceeds budget"),
+            "{error:#}"
+        );
+        let exact = decode(bytes).expect("admit the exact reconstructed output");
+        let reference = crate::load_enhanced_pet_volumes(selected)
+            .expect("load the reconstructed spatial volume");
+        assert_eq!(exact, reference);
+        reference
     });
     let _assert = tracing::info_span!("assert").entered();
     let [volume] = reconstructions.as_slice() else {
@@ -421,4 +441,55 @@ fn enhanced_pet_interpolates_a_spatial_gap_between_complete_members() {
             .in_unit::<GramPerCubicCentimeter>()),
         [0.5, 1.0, 1.25, 1.5, 2.0]
     );
+}
+
+#[test]
+fn pet_stack_rejects_transverse_drift_before_phase_measurement() -> anyhow::Result<()> {
+    let _trace = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_span_events(FmtSpan::FULL)
+            .with_test_writer()
+            .finish(),
+    );
+    // Only the upper plane of time 2 moves. Its depth projection remains
+    // 7 mm, so sorting by that projection alone cannot detect the shear.
+    for shift in ["0.0000999999999", "0.0001", "0.0001000000001", "1", "-1"] {
+        let directory = tempfile::tempdir()?;
+        let first = tracing::info_span!("arrange", shift).in_scope(|| -> anyhow::Result<_> {
+            let [first, _] = write_dynamic_gated_pet_concatenation(directory.path());
+            let mut part = (*DicomFile::open(&first)?).clone();
+            let tag = Tag::new(0x5200, 0x9230);
+            let mut frames = part
+                .element(tag)?
+                .items()
+                .expect("per-frame sequence")
+                .to_vec();
+            for frame in &mut frames[..2] {
+                let plane = Dataset::from_elements([DataElement::new(
+                    Tag::new(0x20, 0x32),
+                    VR::DS,
+                    PrimitiveValue::from(format!(r"{shift}\0\7")),
+                )]);
+                item_with_items(frame, Tag::new(0x20, 0x9113), vec![plane]);
+            }
+            item_with_items(&mut part, tag, frames);
+            write_pet_instance(&part, &first);
+            Ok(first)
+        })?;
+        let result =
+            tracing::info_span!("act", shift).in_scope(|| crate::load_enhanced_pet_volumes(first));
+        let _assert = tracing::info_span!("assert", shift).entered();
+        if matches!(shift, "0.0000999999999" | "0.0001") {
+            let phases = result?;
+            assert_eq!(phases.len(), 4);
+            assert_eq!(phases[2].data.as_slice(), [2., 3.]);
+        } else {
+            let error = result.expect_err("unsupported transverse offset");
+            assert!(
+                format!("{error:#}").contains("in-plane displacement"),
+                "{error:#}"
+            );
+        }
+    }
+    Ok(())
 }

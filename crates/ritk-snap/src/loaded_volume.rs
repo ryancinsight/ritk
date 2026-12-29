@@ -168,9 +168,9 @@ impl LoadedVolume {
     /// Replace the active PET reconstruction and its SUV and geometry together.
     pub fn select_enhanced_pet_volume(&mut self, index: usize) -> Option<()> {
         let metadata = self.metadata.as_deref_mut()?;
-        let volume = metadata.enhanced_pet_selection.as_mut()?.select(index)?;
+        let selection = metadata.enhanced_pet_selection.as_mut()?;
+        let volume = selection.select(index)?;
         self.data = std::sync::Arc::clone(&volume.data);
-        self.padding = ritk_io::StoredPaddingMask::new(volume.data.len());
         self.shape = volume.shape;
         self.origin = volume.origin.to_array();
         self.spacing = volume.spacing.to_array();
@@ -180,6 +180,7 @@ impl LoadedVolume {
         metadata.spacing = self.spacing.map(Length::from_unit::<Millimeter>);
         metadata.direction = volume.direction.to_column_major();
         metadata.enhanced_pet_suv = volume.suv_bw.clone();
+        self.padding = selection.selected_padding().clone();
         Some(())
     }
 
