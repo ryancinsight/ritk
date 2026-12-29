@@ -30,8 +30,10 @@ fn open_fdg_native_regions() -> Result<()> {
     ] {
         let mut session = tracing::info_span!("arrange", name)
             .in_scope(|| pet_comparison(&folder, first, second))?;
-        // More than one screen pixel per source pixel. Rounding the pointer
-        // position leaves both edges between the same neighbouring centres.
+        // visit_rect covers every touched pixel. Aim at the centres of
+        // the two extreme pixels of [centre - 8, centre + 8). The panel
+        // exceeds 512 px on each axis, so rounding each pointer to the
+        // nearest screen pixel moves it by less than half a source pixel.
         session.handle_events(&[WindowEvent::Resized {
             width: 2304,
             height: 1024,
@@ -41,7 +43,7 @@ fn open_fdg_native_regions() -> Result<()> {
                 &mut session,
                 2,
                 ToolKind::RoiRect,
-                [[centre - 8.; 2], [centre + 8.; 2]],
+                [[centre - 7.5; 2], [centre + 7.5; 2]],
             )
         })?;
         let _assert = tracing::info_span!("assert", name).entered();
