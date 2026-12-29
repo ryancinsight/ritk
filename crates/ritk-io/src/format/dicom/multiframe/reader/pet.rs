@@ -21,6 +21,7 @@ use crate::format::dicom::{
     reader::{scan_dicom_path_with_budget, DicomReadBudget, DicomSliceMetadata},
     SliceProvenance,
 };
+use crate::StoredPaddingMask;
 
 /// One spatial volume in a temporal or gated Enhanced PET object.
 #[derive(Debug, Clone, PartialEq)]
@@ -47,16 +48,50 @@ pub struct EnhancedPetVolume {
 #[derive(Debug, Clone, PartialEq)]
 pub struct EnhancedPetSelection {
     volumes: Arc<[EnhancedPetVolume]>,
+    // Decoding appends each mask and its volume in the same iteration.
+    // Sharing the packed words also makes switching phases constant time.
+    padding: Arc<[StoredPaddingMask]>,
     selected: usize,
 }
 
 impl EnhancedPetSelection {
-    /// Select the first volume in a decoded set.
+    /// Select the first of a set of caller-provided volumes without stored
+    /// exclusions. Use [Self::from_instances] for padding-aware measurements.
     pub fn new(volumes: Vec<EnhancedPetVolume>) -> Option<Self> {
         (!volumes.is_empty()).then(|| Self {
+            padding: volumes
+                .iter()
+                .map(|v| StoredPaddingMask::new(v.data.len()))
+                .collect(),
             volumes: volumes.into(),
             selected: 0,
         })
+    }
+
+    /// Decode the scanned acquisition with each phase's stored padding mask.
+    /// Samples and masks undergo the same reconstruction and reordering.
+    ///
+    /// # Errors
+    /// Rejects invalid acquisitions, empty phase sets and inputs exceeding
+    /// the read budget including retained packed padding words.
+    pub fn from_instances(
+        instances: &[DicomSliceMetadata],
+        budget: &DicomReadBudget,
+    ) -> Result<Self> {
+        let mut padding = Vec::new();
+        let volumes = decode_instances(instances, budget, Some(&mut padding))?;
+        ensure!(!volumes.is_empty(), "Enhanced PET has no spatial volume");
+        Ok(Self {
+            volumes: volumes.into(),
+            padding: padding.into(),
+            selected: 0,
+        })
+    }
+
+    /// Packed stored-value exclusions on the selected reconstruction grid.
+    #[must_use]
+    pub fn selected_padding(&self) -> &StoredPaddingMask {
+        &self.padding[self.selected]
     }
 
     /// Spatial volumes ordered by their nonspatial dimension ordinals.
@@ -99,7 +134,7 @@ pub fn load_enhanced_pet_volumes(path: impl AsRef<Path>) -> Result<Vec<EnhancedP
         let series = scan_dicom_path_with_budget(path, &budget)?;
         return load_enhanced_pet_volumes_from_instances(&series.metadata.slices, &budget);
     }
-    decode_pet(&[(path, obj)], &budget)
+    decode_pet(&[(path, obj)], &budget, None)
 }
 
 /// Decode the spatial volumes in one named Enhanced PET byte payload.
@@ -119,7 +154,7 @@ pub fn load_enhanced_pet_volumes_from_bytes(
     let mut retained = 0;
     charge_retained_bytes(&mut retained, bytes.len(), budget)?;
     let obj = parse_bytes_with_budget::<NativeBackend>(bytes, &budget.parser())?;
-    decode_pet(&[(name.as_ref(), obj)], budget)
+    decode_pet(&[(name.as_ref(), obj)], budget, None)
 }
 
 /// Decode the spatial volumes from the exact scanned members of one
@@ -132,6 +167,14 @@ pub fn load_enhanced_pet_volumes_from_bytes(
 pub fn load_enhanced_pet_volumes_from_instances(
     instances: &[DicomSliceMetadata],
     budget: &DicomReadBudget,
+) -> Result<Vec<EnhancedPetVolume>> {
+    decode_instances(instances, budget, None)
+}
+
+fn decode_instances(
+    instances: &[DicomSliceMetadata],
+    budget: &DicomReadBudget,
+    padding: Option<&mut Vec<StoredPaddingMask>>,
 ) -> Result<Vec<EnhancedPetVolume>> {
     ensure!(
         !instances.is_empty() && instances.len() <= budget.max_instances(),
@@ -152,7 +195,7 @@ pub fn load_enhanced_pet_volumes_from_instances(
             .with_context(|| format!("Failed to parse Enhanced PET member {:?}", instance.path))?;
         objects.push((instance.path.as_path(), object));
     }
-    decode_pet(&objects, budget)
+    decode_pet(&objects, budget, padding)
 }
 
 fn charge_retained_bytes(total: &mut usize, bytes: usize, budget: &DicomReadBudget) -> Result<()> {
@@ -198,6 +241,7 @@ pub(super) fn decode_single_spatial_pet(
 fn decode_pet(
     objects: &[(&Path, DicomFile)],
     budget: &DicomReadBudget,
+    mut masks: Option<&mut Vec<StoredPaddingMask>>,
 ) -> Result<Vec<EnhancedPetVolume>> {
     let mut original_bytes = 0usize;
     let sources = objects
@@ -239,9 +283,21 @@ fn decode_pet(
                 bytes.checked_add(planes.checked_mul(size_of::<SliceProvenance>())?)
             })
             .context("Enhanced PET decoded volume size overflows usize")?;
+        // A nonempty mask owns ceil(samples / 64) packed words. Account
+        // for the retained payload before budgeting the next phase.
+        let mask_bytes = if masks.is_some() && !spatial.padding.is_empty() {
+            spatial.padding.capacity_bytes()
+        } else {
+            0
+        };
         remaining = remaining
             .checked_sub(bytes)
+            .and_then(|left| left.checked_sub(mask_bytes))
             .context("Enhanced PET volume set exceeds decoded-byte budget")?;
+        if let Some(padding) = masks.as_deref_mut() {
+            padding.try_reserve(1)?;
+            padding.push(spatial.padding.into_shared());
+        }
         volumes.push(EnhancedPetVolume {
             dimensions,
             data: Arc::new(spatial.data),

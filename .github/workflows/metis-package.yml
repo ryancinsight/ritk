@@ -18,6 +18,8 @@ permissions:
 env:
   CARGO_INCREMENTAL: 0
   RUST_BACKTRACE: 1
+  METIS_REVISION: ${{ inputs.metis_revision }}
+  VERIFY_PACKAGE_RUN: ${{ inputs.verify_package_run }}
 
 concurrency:
   group: ritk-snap-package-${{ github.ref }}
@@ -38,17 +40,11 @@ jobs:
           path: ritk
           persist-credentials: false
 
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
       - name: Confirm the framework revision is locked
-        shell: pwsh
-        run: |
-          $revision = "${{ inputs.metis_revision }}"
-          if ($revision -notmatch '^[0-9a-f]{40}$') {
-            throw "metis_revision must be a 40-character commit SHA"
-          }
-          $lock = Get-Content ritk/Cargo.lock -Raw
-          if (-not $lock.Contains("#$revision")) {
-            throw "RITK Cargo.lock does not resolve Métis at $revision"
-          }
+        run: python ritk/scripts/preview_identity.py
 
       - name: Check out the pinned Métis revision
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -57,6 +53,9 @@ jobs:
           ref: ${{ inputs.metis_revision }}
           path: metis
           persist-credentials: false
+      - name: Match the checked out packager to Cargo.lock
+        shell: bash
+        run: test "$(git -C metis rev-parse HEAD)" = "$METIS_REVISION"
 
       - name: Install the pinned Rust toolchain
         uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
@@ -74,6 +73,41 @@ jobs:
           path: metis/target/release/metis.exe
           if-no-files-found: error
           retention-days: 1
+
+  macos:
+    if: ${{ !inputs.verify_package_run }}
+    name: Package and reopen the Apple silicon preview
+    runs-on: macos-26
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          path: ritk
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - run: python3 ritk/scripts/preview_identity.py
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: ryancinsight/metis
+          ref: ${{ inputs.metis_revision }}
+          path: metis
+          persist-credentials: false
+      - name: Match the checked out packager to Cargo.lock
+        shell: bash
+        run: test "$(git -C metis rev-parse HEAD)" = "$METIS_REVISION"
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: 1.97.0
+      - run: python3 -m pip install -r ritk/scripts/requirements-test.txt
+      - run: bash ritk/scripts/preview_macos.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: asterslice-macos
+          path: ritk/macos-arm64.zip
+          if-no-files-found: error
+          retention-days: 14
 
   package:
     needs: framework
@@ -163,43 +197,42 @@ jobs:
       contents: read
       actions: read
     runs-on: windows-latest
-    timeout-minutes: 10
+    # Includes compiling the synthetic study producer from this same checkout.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - run: python scripts/preview_identity.py
       - name: Check the source of the Windows artifact
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.verify_package_run }}
-          METIS: ${{ inputs.metis_revision }}
         run: |
-          if ($env:RUN_ID -notmatch '^[0-9]+$' -or $env:METIS -cnotmatch '^[0-9a-f]{40}$') {
-            throw 'Expected a numeric package run and full framework commit'
+          if ($env:VERIFY_PACKAGE_RUN -notmatch '^[1-9][0-9]*\z') {
+            throw 'Expected a numeric package run'
           }
-          $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:RUN_ID" | ConvertFrom-Json
+          $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:VERIFY_PACKAGE_RUN" | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0 -or $run.path -cne '.github/workflows/metis-package.yml' -or
               $run.event -cne 'workflow_dispatch' -or $run.conclusion -cne 'success' -or
+              $run.head_sha -cne $env:GITHUB_SHA -or
               $run.head_branch -cne $env:GITHUB_REF_NAME -or
               $run.head_repository.full_name -cne $env:GITHUB_REPOSITORY -or
               $run.head_branch -cnotlike 'release/asterslice-*') {
             throw 'Expected a successful package from this AsterSlice release branch'
           }
-          $revision = $run.head_sha
-          $sourceLock = gh api "repos/$env:GITHUB_REPOSITORY/contents/Cargo.lock?ref=$revision" -H 'Accept: application/vnd.github.raw+json'
-          if ($LASTEXITCODE -ne 0 -or -not ($sourceLock -match "#$env:METIS")) {
-            throw 'Unexpected Métis revision in the package source'
-          }
-          Write-Output "Package source $revision"
+          Write-Output "Package source $env:GITHUB_SHA"
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
         with:
           run-id: ${{ inputs.verify_package_run }}
           name: ritk-snap-package
           path: package
           github-token: ${{ github.token }}
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
         with:
-          python-version: '3.13'
+          toolchain: 1.97.0
       - name: Install the fixture writer and native client readers
         run: >-
           python -m pip install --only-binary=:all: pywin32==312 Pillow==12.1.1 pydicom==3.0.2
@@ -214,7 +247,9 @@ jobs:
           $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($hash -cne $inventory.files[0].sha256) { throw 'Wrong portable hash' }
           Write-Output "Portable SHA-256 $hash"
-          (Get-AuthenticodeSignature $exe).Status
+          if ((Get-AuthenticodeSignature $exe).Status -ne 'NotSigned') {
+            throw 'Unexpected Authenticode status for the unsigned preview'
+          }
           Add-Type -AssemblyName System.Drawing
           $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($exe)
           if (!$icon) { throw 'Windows shell found no application icon' }
@@ -238,6 +273,17 @@ jobs:
             & $env:APP_EXE --metis-native --capture $frame --capture-application "test_data/$study/DICOM" | Out-Null
             if ($LASTEXITCODE -ne 0 -or !(Test-Path $frame)) { throw "Unable to open $study" }
           }
+      - name: Validate source panes and fusion in the portable EXE
+        run: python scripts/metis_synthetic.py --native "$env:APP_EXE"
+      - name: Bind the successful tests to the verified executable and package run
+        run: |
+          @{
+            build = $env:VERIFY_PACKAGE_RUN
+            verify = $env:GITHUB_RUN_ID
+            sha = $env:GITHUB_SHA
+            metis = $env:METIS_REVISION
+            exe = (Get-FileHash $env:APP_EXE -Algorithm SHA256).Hash.ToLowerInvariant()
+          } | ConvertTo-Json | Set-Content -Encoding utf8NoBOM evidence/verified.json
       - name: Retain client frames and qualification records
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

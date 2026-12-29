@@ -33,6 +33,7 @@ mod manual_capture;
 mod measurement_overlay;
 mod overlay_text;
 mod pencil_overlay;
+mod pet_roi;
 mod pointer_capture;
 mod polygon_double_click;
 mod polygon_edge_insert;

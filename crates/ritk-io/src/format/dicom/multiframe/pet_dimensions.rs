@@ -16,7 +16,10 @@ use crate::format::dicom::sop_class::{classify_sop_class, SopClassKind};
 
 use super::reader::frame_source::{FrameAddress, FrameSource};
 use super::temporal::reject_temporal_organization;
-use crate::format::dicom::reader::slice_normal_from_iop;
+use crate::format::dicom::reader::{
+    geometry::{transverse_offset, COLLINEAR_TOLERANCE},
+    slice_normal_from_iop,
+};
 
 pub(super) const DIMENSIONS: Tag = Tag::new(0x0020, 0x9222);
 pub(super) const POINTER: Tag = Tag::new(0x0020, 0x9165);
@@ -348,7 +351,7 @@ fn order_planes(planes: SpatialPlanes, sources: &[FrameSource<'_>]) -> Result<Ve
                 projected.as_base().is_finite(),
                 "Enhanced PET slice has a nonfinite position"
             );
-            Ok((projected, address))
+            Ok((projected, address, position))
         })
         .collect::<Result<Vec<_>>>()?;
     positions.sort_by(|a, b| a.0.as_base().total_cmp(b.0.as_base()));
@@ -356,5 +359,18 @@ fn order_planes(planes: SpatialPlanes, sources: &[FrameSource<'_>]) -> Result<Ve
         positions.windows(2).all(|pair| pair[0].0 < pair[1].0),
         "Enhanced PET volume contains duplicate patient slice positions"
     );
-    Ok(positions.into_iter().map(|(_, address)| address).collect())
+    // A reconstruction uses one in-plane origin for every depth. Compare
+    // with the actual first plane after sorting, not successive pairs (small
+    // per-step shifts can accumulate). Whole-phase translations are valid.
+    let origin = positions[0].2;
+    ensure!(
+        positions
+            .iter()
+            .all(|&(_, _, p)| transverse_offset(origin, p, normal) <= COLLINEAR_TOLERANCE),
+        "Enhanced PET has unsupported in-plane displacement within one volume"
+    );
+    Ok(positions
+        .into_iter()
+        .map(|(_, address, _)| address)
+        .collect())
 }

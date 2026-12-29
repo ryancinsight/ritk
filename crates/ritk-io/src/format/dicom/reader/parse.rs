@@ -1,5 +1,7 @@
 //! Metadata extraction after image SOP and series identity selection.
 
+mod patient;
+
 use super::super::value_units::{resolve_value_unit, DicomValueUnit};
 use super::types::Radioactivity;
 use aequitas::systems::si::{
@@ -331,11 +333,7 @@ pub(super) fn extract_dicom_metadata(
     {
         first.modality = elem.to_str().ok().map(|s| cs_to_arraystring(s.trim()));
     }
-    if first.patient_id.is_none()
-        && let Ok(elem) = obj.element(DicomTag::new(0x0010, 0x0020))
-    {
-        first.patient_id = elem.to_str().ok().map(String::from);
-    }
+    patient::observe(first, obj)?;
     if first.patient_name.is_none()
         && let Ok(elem) = obj.element(DicomTag::new(0x0010, 0x0010))
     {

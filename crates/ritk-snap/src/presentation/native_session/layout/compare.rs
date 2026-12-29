@@ -9,7 +9,7 @@ use super::composition::blit_frame;
 use super::geometry::{
     placement_with_bounds, NativeViewport, ScreenRect, ViewportArea, VIEW_GAP_PIXELS,
 };
-use super::text::{draw_text, text_style};
+use super::text::{draw_text, text_style, DICOM_ANNOTATION_SIZE};
 use crate::tools::interaction::ViewportOffset;
 use anyhow::{anyhow, bail, Result};
 use arrayvec::ArrayVec;
@@ -240,8 +240,8 @@ pub(in crate::presentation::native_session) fn surface_frames_grid(
     framebuffer.clear(WORKSPACE_BACKGROUND);
     let header_style = text_style(HEADER_TEXT, 12)?;
     let placeholder_style = text_style(PLACEHOLDER_TEXT, 13)?;
-    let annotation_style = text_style(DICOM_ANNOTATION_TEXT, 11)?;
-    let annotation_shadow = text_style(DICOM_ANNOTATION_SHADOW, 11)?;
+    let annotation_style = text_style(DICOM_ANNOTATION_TEXT, DICOM_ANNOTATION_SIZE)?;
+    let annotation_shadow = text_style(DICOM_ANNOTATION_SHADOW, DICOM_ANNOTATION_SIZE)?;
     let mut viewports = ArrayVec::new();
 
     for (index, panel) in panels.iter().enumerate() {

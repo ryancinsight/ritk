@@ -5,6 +5,7 @@
 //! Canonical labels remain integers in the primary grid and are never resampled
 //! through a floating-point image or cloned into editable per-pane maps.
 
+use super::fusion::quantitative::{finite_suv, qualified_suv};
 use super::fusion::DisplayValueTransform;
 use super::grayscale::{map_display_value, opening_window};
 use super::reslice::sampling::validate_volume;
@@ -62,20 +63,6 @@ struct PreparedImage {
     suv: Option<DisplayValueTransform>,
 }
 
-// Only source-qualified PT data can enter the SUV display path. The
-// reference (primary) image keeps its existing modality-window contract.
-fn secondary_suv(volume: &LoadedVolume) -> Option<DisplayValueTransform> {
-    if !volume
-        .modality
-        .as_deref()
-        .is_some_and(|m| m.eq_ignore_ascii_case("PT"))
-    {
-        return None;
-    }
-    let transform = DisplayValueTransform::for_volume(volume);
-    transform.is_suv().then_some(transform)
-}
-
 fn suv_window() -> WindowLevel {
     let preset = crate::ui::window_presets::WindowPreset::pt_presets()[0];
     WindowLevel::new(preset.center, preset.width)
@@ -114,7 +101,7 @@ impl RegisteredViewer {
                     volume.shape,
                 );
                 let axis = protocol.preferred_axis.min(2);
-                let suv = (index != 0).then(|| secondary_suv(volume)).flatten();
+                let suv = (index != 0).then(|| qualified_suv(volume)).flatten();
                 let window = if suv.is_some() {
                     suv_window()
                 } else {
@@ -395,7 +382,7 @@ impl RegisteredViewer {
             return Ok(None);
         }
         if let Some(suv) = image.suv {
-            return Ok(quantitative::finite_suv(suv, volume, voxel, value)
+            return Ok(finite_suv(suv, volume, voxel, value)
                 .map(|v| map_display_value(v, image.presentation, image.window, map)));
         }
         Ok(Some(map_scalar_value(

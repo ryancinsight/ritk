@@ -5,7 +5,7 @@ mod benchmark;
 mod monotone_blocks;
 
 use super::{PreparedImage, RegisteredImage, RegisteredViewer};
-use crate::render::fusion::DisplayValueTransform;
+use crate::render::fusion::quantitative::native_suv_sample;
 use crate::render::reslice::sampling::nearest_voxel;
 use crate::render::ResliceError;
 use crate::LoadedVolume;
@@ -32,18 +32,6 @@ impl PreparedImage {
             Err(error) => Err(error.into()),
         }
     }
-}
-
-#[inline]
-pub(super) fn finite_suv(
-    transform: DisplayValueTransform,
-    volume: &LoadedVolume,
-    voxel: [usize; 3],
-    value: f32,
-) -> Option<f64> {
-    transform
-        .apply(volume, voxel, value)
-        .filter(|v| v.is_finite())
 }
 
 impl RegisteredViewer {
@@ -250,19 +238,6 @@ impl RegisteredViewer {
         }
         population.summary().context("native SUVbw box is empty")
     }
-}
-
-#[inline]
-fn native_suv_sample(
-    transform: DisplayValueTransform,
-    volume: &LoadedVolume,
-    voxel @ [z, y, x]: [usize; 3],
-) -> Option<f64> {
-    let value = volume.pixel_at(z, y, x);
-    if !value.is_finite() || volume.is_padding_at(voxel) {
-        return None;
-    }
-    finite_suv(transform, volume, voxel, value)
 }
 
 // Exact zero structure is required: approximate rotations must not prune.

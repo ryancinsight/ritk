@@ -207,8 +207,8 @@ fn colorbar_labels_clear_orientation_and_scale_ruler_lanes() {
     let extent = style.extent(0, 0, "5.0 mm").expect("measurement extent");
     let mut measurement = OverlayCommands::with_capacity(1).expect("measurement label");
     measurement
-        .push_text_inside(
-            "5.0 mm".into(),
+        .push_lines_inside(
+            &["5.0 mm"],
             style,
             (histogram.x - extent.x, histogram.y - extent.y),
             frame,

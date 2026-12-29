@@ -95,8 +95,8 @@ pub enum FusionError {
         #[source]
         source: AffineError,
     },
-    /// The two volumes have different explicit DICOM frame identifiers.
-    #[error("primary and secondary frame of reference identifiers differ")]
+    /// The two volumes do not establish a common patient coordinate frame.
+    #[error("primary and secondary frame of reference identifiers differ or patient identifiers conflict")]
     IncompatibleFrameOfReference,
     /// A differing grid cannot be trusted without two explicit frame identifiers.
     #[error("a differing grid requires frame of reference identifiers on both volumes")]

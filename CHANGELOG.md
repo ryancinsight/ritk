@@ -8,7 +8,23 @@
 
 # CHANGELOG
 
-## AsterSlice 0.17.0 (unreleased)
+## AsterSlice 0.18.0
+
+### Added
+- [minor] Open either series order from View → Fusion after loading two series. Protect measurements, labels and saved presets on the original grid when changing order.
+- [minor] Choose the secondary palette and minimum display code. Set its independent window and level or restore the mapped file window or VOI table.
+- [minor] On a selected fusion pane, press F to cycle secondary opacity in 25% steps. Keep uncovered pixels, measurements and both source panes unchanged.
+- [minor] Show SUVbw mean, maximum and admitted pixel counts for source and aligned PET rectangles and ellipses. Withhold results without calibrated samples.
+
+### Fixed
+- [patch] Refuse inconsistent patient identifiers and issuers before opening a fusion pane, attaching a PET folder or changing overlay pixels.
+- [patch] Refuse Enhanced PET comparison when instance positions cannot establish the reconstructed frame grid. Preserve edits across attempted grid changes and exclude stored padding after a phase change.
+- [patch] Refresh raw and calibrated ROI labels on each Enhanced PET phase while retaining acquisition-time measurements in stored annotations.
+- [patch] Protect edited comparisons through layout changes, asynchronous series loading, the picker and series navigation. Keep a captured region live after rejected navigation.
+- [patch] Recompute histograms from the selected phase and its padding mask. Retain saved window presets on the same viewer when moving to a different phase grid.
+- [patch] Wrap long measurements between words in narrow panes, keeping the source, values, units and sample counts together.
+
+## AsterSlice 0.17.0 (included in 0.18.0)
 
 ### Added
 - [minor] Keep both source panes with `--fusion` on a two-UID comparison. Display an additional 50% blend at matched patient coordinates and reject incompatible frame identities, noncoincident planes and disjoint support.
@@ -21,6 +37,18 @@
 
 ### Breaking
 - [minor] On Linux the default launch now opens the viewer. For unattended use pass `--capture` with a destination and select the series explicitly for mixed inputs. Browser startup remains separate.
+
+## ritk-io (next minor, unreleased)
+
+### Added
+- [minor] `EnhancedPetSelection::from_instances` retains stored padding on each reconstructed phase under the decoded-byte budget. `selected_padding` returns that phase’s mask. AsterSlice 0.18.0 builds this source directly. [Registry release](https://github.com/ryancinsight/ritk/issues/1899) follows the coordinated Gaia update.
+
+### Fixed
+- [patch] Check storage for simultaneous display, uptake and padding buffers before decoding or resampling.
+
+### Breaking
+- [minor] The reader now rejects conflicting patient IDs within a selected series. Split the source records by patient before importing. The reader keeps the series summary and adds no second identifier to the preserved tag inventory.
+- [minor] Reject Enhanced PET phase stacks whose per-frame origins drift from the normal by more than the reader’s existing 0.0001 mm collinearity limit. The former projection could assign measurements to the wrong physical position. Supply a qualified reconstruction before measuring such a stack.
 
 ## ritk-filter and the libraries that use Gaia (unreleased)
 

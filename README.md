@@ -97,8 +97,9 @@ a single DICOM file, a `DICOMDIR` file, or a NIfTI, MetaImage, NRRD, or FreeSurf
 I/O in `ritk-io` and presentation logic in `ritk-snap`, with a vertical module
 split for input path normalization, hanging-protocol selection, series
 discovery, metadata row construction, session snapshot persistence, rendering,
-and tools. In the 0.17.0 source build, Métis owns the native window on
-Windows, macOS and Linux.
+and tools. AsterSlice 0.18.0 uses Métis for Windows, macOS and Linux.
+[Compare PET, CT and MR series](docs/manual/viewer.md#fuse-two-series-and-read-pet-uptake)
+with independent display settings and calibrated SUVbw region measurements.
 Linux supports X11 and Wayland. Install Zenity for file and folder dialogs.
 See [desktop startup and three-pane comparison](crates/ritk-snap/README.md).
 To capture a deterministic frame, run

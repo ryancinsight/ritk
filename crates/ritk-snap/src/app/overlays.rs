@@ -1,5 +1,6 @@
 //! Patient-space overlays belong to one panel and are discarded on volume replacement.
-mod fusion;
+pub(crate) mod fusion;
+pub(crate) use fusion::PetRegions;
 
 use super::SnapApp;
 use crate::{
@@ -16,7 +17,7 @@ use std::path::Path;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Comparison {
     Source,
-    Matched,
+    Matched(fusion::Opacity),
     Unavailable,
 }
 
@@ -24,7 +25,7 @@ impl Comparison {
     pub(crate) fn label(self) -> Option<&'static str> {
         match self {
             Self::Source => None,
-            Self::Matched => Some("Fusion 50%"),
+            Self::Matched(opacity) => Some(opacity.label()),
             Self::Unavailable => Some("Fusion unavailable"),
         }
     }

@@ -13,7 +13,26 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from metis_synthetic import fusion_cells
 
 
-def check(image, comparison, changed, selected):
+def comparison_cells(quarters):
+    """Expected P3 from the acquired samples and a secondary weight in quarters."""
+    primary, secondary, midpoint = fusion_cells()
+    fused = list(primary)
+    # The overlapping field is the left two columns. Display rows run
+    # superior first. P2 starts two columns earlier, and its first plane
+    # uses center 107, so LINEAR after rescale gives 2*stored + 1.
+    for row in range(2):
+        for col in range(2):
+            index = row * 4 + col
+            sample = (1 - row) * 4 + col + 2
+            aligned = 2 * ((53 + 17 * sample) % 113 + 2) + 1
+            # Nonnegative bytes, integer numerator, ties round up.
+            fused[index] = ((4 - quarters) * primary[index] + quarters * aligned + 2) // 4
+    if quarters == 2 and fused != midpoint:
+        raise ValueError("live and captured midpoint references disagree")
+    return primary, secondary, fused
+
+
+def check(image, comparison, changed, selected, quarters=2):
     """Check the retained content inside native application chrome."""
     if not comparison:
         inactive = image.getpixel((338 if changed else 402, 40))
@@ -32,7 +51,7 @@ def check(image, comparison, changed, selected):
     origin = 276
     borders = []
     mismatch = None
-    for pane, values in enumerate(fusion_cells()):
+    for pane, values in enumerate(comparison_cells(quarters)):
         cell = available // 3 + int(pane < available % 3)
         borders.append(image.getpixel((origin + cell//2, 78)))
         width = min(cell, content*2/3)
@@ -64,14 +83,14 @@ def check(image, comparison, changed, selected):
     raise ValueError(f"no unique active pane: {borders}")
 
 
-def present(surface, size, comparison, changed=False, selected=None):
+def present(surface, size, comparison, changed=False, selected=None, quarters=2):
     deadline = time.monotonic()+15
     failure = "no frame"
     while time.monotonic() < deadline:
         image = surface.capture()
         if image.size == size:
             try:
-                panel = check(image.convert("RGB"), comparison, changed, selected)
+                panel = check(image.convert("RGB"), comparison, changed, selected, quarters)
             except ValueError as error:
                 failure = str(error)
             else:
@@ -79,7 +98,8 @@ def present(surface, size, comparison, changed=False, selected=None):
         else:
             failure = f"observed {image.size}"
         time.sleep(.12)
-    raise TimeoutError(f"expected {size}, comparison={comparison}, changed={changed}, {failure}")
+    raise TimeoutError(f"expected {size}, comparison={comparison}, changed={changed}, "
+                       f"secondary={25*quarters}%, {failure}")
 
 
 def exercise(host, executable, study):
@@ -105,6 +125,17 @@ def exercise(host, executable, study):
             present(surface, size, bool(study), changed=True, selected=0)
             if study:
                 surface.key("i")
+                present(surface, size, True, selected=0)
+                for panel in (1, 2):
+                    surface.key("Tab")
+                    present(surface, size, True, selected=panel)
+                # Require each intermediate frame before advancing. Every
+                # step checks all 16 source cells and all eight P3 cells.
+                for quarters in (3, 4, 0, 1, 2):
+                    surface.key("f")
+                    present(surface, size, True, selected=2, quarters=quarters)
+                    print(f"Verified P3 secondary {25*quarters}% and both sources", flush=True)
+                surface.key("Tab")
                 present(surface, size, True, selected=0)
             surface.close()
             if app.wait(timeout=15):
