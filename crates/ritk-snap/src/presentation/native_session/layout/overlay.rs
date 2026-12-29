@@ -25,6 +25,7 @@ pub(crate) const OVERLAY_TEXT: Color = Color::rgba(255, 255, 160, 255);
 /// The session builds this from the loaded volume beside the rendered views
 /// so the overlay builder stays pure over plain data.
 pub(crate) struct ClinicalOverlay<'a> {
+    pub(crate) pet: Option<&'a ritk_io::EnhancedPetSelection>,
     /// Volume direction cosines in row-major order.
     pub(crate) direction: [f64; 9],
     /// Patient name for the top-left corner; blanked when anonymized.
@@ -127,6 +128,12 @@ pub(crate) fn application_overlay(
             ),
             (false, Some(label)) => format!("{}  {label}", view.plane_name),
             (false, None) => format!("{PRODUCT_NAME}  {}", view.plane_name),
+        };
+        let title = if let Some(pet) = clinical.and_then(|info| info.pet) {
+            let selected = super::super::compare::dimensions::key(Some(pet), false)?;
+            format!("{selected} {title}")
+        } else {
+            title
         };
         let title_style = text_style(OVERLAY_TEXT, PANEL_TITLE_SIZE)?;
         let detail_style = text_style(OVERLAY_TEXT, PANEL_DETAIL_SIZE)?;

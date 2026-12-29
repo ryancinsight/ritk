@@ -3,7 +3,7 @@ use super::types::{DicomReadMetadata, DicomSliceMetadata};
 use crate::format::dicom::identity::uid_is_valid;
 use ritk_dicom::DicomTag;
 
-fn uid(slice: &DicomSliceMetadata, element: u16) -> Option<&str> {
+pub(in crate::format::dicom) fn uid(slice: &DicomSliceMetadata, element: u16) -> Option<&str> {
     let node = slice
         .preservation
         .object

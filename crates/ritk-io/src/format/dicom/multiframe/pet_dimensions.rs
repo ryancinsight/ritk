@@ -8,7 +8,7 @@ use aequitas::systems::si::{
 };
 use anyhow::{bail, ensure, Context, Result};
 use ritk_dicom::{
-    dataset::{Dataset, PrimitiveValue, Value},
+    dataset::{DataElement, Dataset, PrimitiveValue, Value},
     DicomTag as Tag,
 };
 
@@ -24,8 +24,12 @@ use crate::format::dicom::reader::{
 pub(super) const DIMENSIONS: Tag = Tag::new(0x0020, 0x9222);
 pub(super) const POINTER: Tag = Tag::new(0x0020, 0x9165);
 const GROUP: Tag = Tag::new(0x0020, 0x9167);
+const STACK_ID: Tag = Tag::new(0x0020, 0x9056);
+const FRAME_LABEL: Tag = Tag::new(0x0020, 0x9453);
+const CARDIAC: Tag = Tag::new(0x0018, 0x9118);
+const RESPIRATORY: Tag = Tag::new(0x0020, 0x9253);
 pub(super) const PER_FRAME: Tag = Tag::new(0x5200, 0x9230);
-const SHARED: Tag = Tag::new(0x5200, 0x9229);
+pub(super) const SHARED: Tag = Tag::new(0x5200, 0x9229);
 pub(super) const CONTENT: Tag = Tag::new(0x0020, 0x9111);
 pub(super) const INDICES: Tag = Tag::new(0x0020, 0x9157);
 pub(super) const IN_STACK: Tag = Tag::new(0x0020, 0x9057);
@@ -58,9 +62,38 @@ pub struct EnhancedPetDimension {
     pub coordinate: Option<EnhancedPetCoordinate>,
 }
 
+impl EnhancedPetDimension {
+    /// Functional group required by PS3.3 C.7.6.16.2 and Table C.7.6.17-1
+    /// for a recognized nested dimension. This describes the standard,
+    /// independently of the pointer declared by the source object.
+    #[must_use]
+    pub fn required_functional_group(&self) -> Option<Tag> {
+        required_group(self.attribute)
+    }
+}
+
+fn required_group(attribute: Tag) -> Option<Tag> {
+    let required = match attribute {
+        TEMPORAL | STACK_ID | FRAME_LABEL | IN_STACK => CONTENT,
+        POSITION => Tag::new(0x0020, 0x9113),
+        Tag {
+            group: 0x0020,
+            element: 0x9153..=0x9155 | 0x9241 | 0x9251 | 0x9252,
+        } => CARDIAC,
+        Tag {
+            group: 0x0020,
+            element: 0x9245..=0x9249 | 0x9254 | 0x9255 | 0x9257,
+        } => RESPIRATORY,
+        // Other categorical dimensions may identify a sequence itself.
+        _ => return None,
+    };
+    Some(required)
+}
+
 pub(super) struct PetFrameGroup {
     pub dimensions: Vec<EnhancedPetDimension>,
     pub frames: Vec<FrameAddress>,
+    pub coordinates_agree: bool,
 }
 
 pub(super) fn is_enhanced_pet(uid: &str) -> bool {
@@ -95,18 +128,43 @@ struct Axis {
 }
 
 impl Axis {
+    // Validate the pointer independently of the value. Misdirected
+    // lookups could turn contradictory coordinates into two absences.
+    fn has_valid_owner(&self) -> bool {
+        required_group(self.attribute).is_none_or(|owner| self.group == Some(owner))
+    }
+
+    // PS3.3 C.7.6.17.1 assigns missing and empty values the same
+    // absence category. Borrow the encoded value so we compare categorical
+    // labels, sequence contents and physical coordinates without cloning
+    // labels per plane or rounding through a display unit conversion.
+    fn indexed_value<'a>(
+        self,
+        frame: &'a Dataset,
+        shared: Option<&'a Dataset>,
+    ) -> Option<&'a DataElement> {
+        let owner = match self.group {
+            Some(group) => {
+                one_item(frame, group).or_else(|| shared.and_then(|obj| one_item(obj, group)))?
+            }
+            None => frame,
+        };
+        let element = owner.get(self.attribute)?;
+        if let Value::Primitive(value) = element.value()
+            && (value.cardinality() == 0
+                || matches!(value, PrimitiveValue::Str(s) if s.trim().is_empty()))
+        {
+            return None;
+        }
+        Some(element)
+    }
+
     fn coordinate(
         self,
         frame: &Dataset,
         shared: Option<&Dataset>,
     ) -> Option<EnhancedPetCoordinate> {
-        let attr = match self.group {
-            Some(group) => one_item(frame, group)
-                .or_else(|| shared.and_then(|obj| one_item(obj, group)))?
-                .element(self.attribute)
-                .ok()?,
-            None => frame.element(self.attribute).ok()?,
-        };
+        let attr = self.indexed_value(frame, shared)?;
         match self.attribute {
             TEMPORAL => attr
                 .to_num::<u32>()
@@ -153,7 +211,14 @@ impl Axis {
 }
 
 type SpatialPlanes = BTreeMap<Vec<u32>, FrameAddress>;
-type Partitions = BTreeMap<Vec<u32>, (Vec<EnhancedPetDimension>, SpatialPlanes)>;
+struct Partition<'a> {
+    dimensions: Vec<EnhancedPetDimension>,
+    planes: SpatialPlanes,
+    first: &'a Dataset,
+    coordinates_agree: bool,
+}
+
+type Partitions<'a> = BTreeMap<Vec<u32>, Partition<'a>>;
 
 /// Group by nonspatial ordinals before sorting each volume by patient position.
 /// Source-local addresses preserve encoding and calibration across concatenations.
@@ -171,25 +236,34 @@ pub(super) fn frame_groups(
             );
             return Ok(vec![PetFrameGroup {
                 dimensions: Vec::new(),
-                frames: (0..instance.info.n_frames)
-                    .map(|local| FrameAddress { source, local })
-                    .collect(),
+                coordinates_agree: true,
+                // A static acquisition can also be stored in descending order.
+                // Use the same address permutation as the scalar volume reader,
+                // before decoding stored values, transforms and padding.
+                frames: super::reader::ascending_frame_order(instance).unwrap_or_else(|| {
+                    (0..instance.info.n_frames)
+                        .map(|local| FrameAddress { source, local })
+                        .collect()
+                }),
             }]);
         }
     }
     partitions
         .into_values()
-        .map(|(dimensions, planes)| {
-            let frames = order_planes(planes, sources)?;
-            Ok(PetFrameGroup { dimensions, frames })
+        .map(|partition| {
+            Ok(PetFrameGroup {
+                dimensions: partition.dimensions,
+                frames: order_planes(partition.planes, sources)?,
+                coordinates_agree: partition.coordinates_agree,
+            })
         })
         .collect()
 }
 
-fn partition_instance(
-    partitions: &mut Partitions,
+fn partition_instance<'a>(
+    partitions: &mut Partitions<'a>,
     source: usize,
-    instance: &FrameSource<'_>,
+    instance: &'a FrameSource<'_>,
 ) -> Result<bool> {
     let FrameSource {
         obj, path, info, ..
@@ -208,10 +282,7 @@ fn partition_instance(
         .into_iter()
         .flatten()
         .chain(items(obj, SHARED).into_iter().flatten())
-        .any(|group| {
-            group.element(Tag::new(0x0018, 0x9118)).is_ok()
-                || group.element(Tag::new(0x0020, 0x9253)).is_ok()
-        });
+        .any(|group| group.element(CARDIAC).is_ok() || group.element(RESPIRATORY).is_ok());
     if obj.element(DIMENSIONS).is_err() {
         reject_temporal_organization(path, obj)?;
         ensure!(
@@ -244,16 +315,9 @@ fn partition_instance(
     );
     ensure!(
         !gated
-            || axes.iter().any(|axis| !matches!(
-                axis.attribute,
-                IN_STACK
-                    | POSITION
-                    | TEMPORAL
-                    | Tag {
-                        group: 0x0020,
-                        element: 0x9056
-                    }
-            )),
+            || axes
+                .iter()
+                .any(|axis| !matches!(axis.attribute, IN_STACK | POSITION | TEMPORAL | STACK_ID)),
         "Gated Enhanced PET has no timing or gate dimension"
     );
     let spatial: Vec<_> = axes
@@ -271,6 +335,7 @@ fn partition_instance(
         !spatial.is_empty(),
         "Enhanced PET dimensions require an in-stack or patient-position axis"
     );
+    let owners_valid = axes.iter().all(Axis::has_valid_owner);
     let shared = one_item(obj, SHARED);
     for (index, frame) in groups.iter().enumerate() {
         let content =
@@ -286,21 +351,38 @@ fn partition_instance(
             .filter_map(|(i, &ordinal)| (!spatial.contains(&i)).then_some(ordinal))
             .collect();
         let plane: Vec<_> = spatial.iter().map(|&i| ordinals[i]).collect();
-        let (_, planes) = partitions.entry(key).or_insert_with(|| {
-            let dimensions = axes
-                .iter()
+        let nonspatial = || {
+            axes.iter()
                 .enumerate()
                 .filter(|(i, _)| !spatial.contains(i))
+        };
+        let partition = partitions.entry(key).or_insert_with(|| {
+            let dimensions = nonspatial()
                 .map(|(i, axis)| EnhancedPetDimension {
                     attribute: axis.attribute,
                     ordinal: ordinals[i],
                     coordinate: axis.coordinate(frame, shared),
                 })
                 .collect();
-            (dimensions, BTreeMap::new())
+            Partition {
+                dimensions,
+                planes: BTreeMap::new(),
+                first: frame,
+                coordinates_agree: owners_valid,
+            }
         });
+        // The ordinal tuple determines membership, never the nominal value.
+        // The concatenation reader already proved shared groups identical.
+        // A contradiction with the first frame invalidates only this tuple,
+        // independent of source order. Preserve standalone reconstruction.
+        if partition.coordinates_agree && !partition.planes.is_empty() {
+            partition.coordinates_agree = nonspatial().all(|(_, axis)| {
+                axis.indexed_value(partition.first, shared) == axis.indexed_value(frame, shared)
+            });
+        }
         ensure!(
-            planes
+            partition
+                .planes
                 .insert(
                     plane,
                     FrameAddress {

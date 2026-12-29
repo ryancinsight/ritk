@@ -116,9 +116,26 @@ catalog rows, secondary over primary. They survive panel reordering.
 ## Enhanced PET selection
 
 A concatenation member can span several times and gates. Its instance
-position cannot qualify a phase grid. Keep Enhanced PET in the source
-pane until the selected frames can independently establish that contract.
-A phase on another grid cannot replace a viewer with work to preserve.
+position cannot qualify a phase grid. Admit either role only when the
+selected frames supply patient geometry and a common study, series and
+frame that agree with the scanned objects. Bind the proof to the decoded
+sample allocation and affine. Manual selections and display defaults do
+not establish patient coordinates.
+
+The derived pane snapshots both selections. Change time or gate in a
+source pane, then explicitly recreate the fusion to compare another
+reconstruction. Never step the derived primary in place. Reprojecting a
+measurement on each source change could silently change its physical
+support or calibration. A new selection must pass admission again and
+cannot replace a pane with edits. In each pane identify the selected
+volume using one-based dimension ordinals. Use a unique volume index
+when the complete key would exceed the available label budget.
+
+Given a concatenation with plausible member positions, changing only a
+gate's frame positions must move its overlap or reject it. With missing
+functional groups, refuse fusion even if the member positions coincide.
+With a measured region on the existing blend, stepping the source must
+leave its displayed identifiers, voxels and SUV values unchanged.
 Check each origin against the normal through the first plane in patient
 order. For a unit normal n and displacement d the transverse error is
 ‖d × n‖. Use the reader’s existing collinearity limit. Projected depth
@@ -158,3 +175,31 @@ and closing the derived pane. Capture qualification is separate from
 visible desktop host qualification. Synthetic Part 10 session tests compare
 PET window and table output to analytic byte values, distinguish adjacent
 integers around 2^40 on every axis and reject padding-only overlap.
+
+### Acquired slice positions
+
+A median pitch describes a reconstruction. It cannot recover the position
+of an individual acquired frame. For example, translating only the middle
+plane of a three-plane stack changes neither endpoint nor the median of
+the two gaps. Native axial comparisons involving Enhanced PET therefore
+use acquired origins on both sides. Withhold an acquired multiframe partner
+that lacks those positions, including indexed Enhanced MR ([#1942](https://github.com/ryancinsight/ritk/issues/1942)). A resampled volume
+keeps its reconstructed grid. Reformats and caller-supplied transforms
+keep their affine semantics.
+
+For slice k, use the measured patient position as origin and evaluate the
+plane at local depth zero. Choose the secondary plane closest to the
+primary centre by ordered depth along the secondary normal. Restore its
+index after transforming into local secondary coordinates. The same
+mapping checks the centre, corners, every blended pixel and ROI visit.
+Use the retained classic position in millimetres only when it reproduces
+the decoded position in metres. Compute the origin difference before
+adding a pixel offset. This avoids moving a signed half-pixel tie across
+the field boundary by rounding an intermediate patient position.
+Require a valid mapped sample for a manual window adjustment just as at
+admission. An unavailable plane cannot replace the last window.
+The coincidence bound is unchanged. A change in acquired positions
+invalidates the common-grid annotation path even at identical pitch.
+The [open series](../../../../../../scripts/qualify_pet/README.md) and
+the opposite median-pitch cases exercise both false admission and false
+rejection.

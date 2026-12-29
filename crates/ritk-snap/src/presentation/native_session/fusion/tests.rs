@@ -1,6 +1,6 @@
 //! Real retained session, input routing and ownership across fusion transitions.
 mod controls;
-mod enhanced;
+pub(in crate::presentation::native_session) mod enhanced;
 mod identity;
 mod modality;
 mod retained;

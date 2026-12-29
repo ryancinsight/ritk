@@ -8,6 +8,29 @@
 
 # CHANGELOG
 
+## AsterSlice 0.20.0
+
+### Added
+
+- Fuse a frame-qualified Enhanced PET reconstruction in either role. The pane identifies the selected dimensions and retains its calibration and regions when a source changes phase. Select the new phase on its source and recreate the comparison to use it.
+
+### Fixed
+
+- Keep the comparison window unchanged when the displayed plane has no usable overlap. On return, use the window of the matched secondary plane.
+
+## ritk-io 0.21.0 (unreleased)
+
+### Added
+
+- Read each acquired frame origin on the selected grid. Preserve exact coordinates when median spacing loses them and charge storage against the read budget.
+- Inspect patient geometry and spatial references for the selected Enhanced PET reconstruction. Check the retained SOP instances and shared SUVbw sample ownership without scanning the volume.
+
+### Fixed
+
+- Read space-padded classic DICOM rescale coefficients and reject invalid values before calibration. RIDER Lung CT stored zero now maps to −1024 HU.
+- Recognize the current DICOM body-weight SUV code alongside its legacy spelling. Exclude sampled or distorted geometry from frame qualification.
+- Order static Enhanced PET samples, masks and calibration by patient position. Reject invalid multiframe pixel spacing without a panic.
+
 ## AsterSlice 0.19.1 desktop preview
 
 [Download the apps and illustrated manual](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.19.1). This preview includes the 0.19.0 and 0.18.1 changes below. The corresponding ritk-io 0.20.2 library remains unpublished.

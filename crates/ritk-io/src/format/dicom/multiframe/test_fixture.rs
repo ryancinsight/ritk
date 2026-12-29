@@ -306,7 +306,18 @@ pub fn write_dynamic_gated_pet_concatenation(directory: &Path) -> [PathBuf; 2] {
                 u32::try_from(4 * i).expect("the instance frame offset fits in u32"),
             ),
         ));
-        item_with_items(&mut part, Tag::new(0x5200, 0x9229), vec![Dataset::new()]);
+        part.put_value(Tag::new(0x20, 0x000d), VR::UI, "2.25.323");
+        part.put_value(Tag::new(0x20, 0x0052), VR::UI, "2.25.326");
+        let mut shared = Dataset::new();
+        for (sequence, tag) in [
+            (Tag::new(0x28, 0x9110), Tag::new(0x28, 0x0030)),
+            (Tag::new(0x20, 0x9116), Tag::new(0x20, 0x0037)),
+        ] {
+            let attribute = part.remove_element(tag).expect("dynamic grid attribute");
+            let item = Dataset::from_elements([attribute]);
+            item_with_items(&mut shared, sequence, vec![item]);
+        }
+        item_with_items(&mut part, Tag::new(0x5200, 0x9229), vec![shared]);
         let frames = obj
             .element(Tag::new(0x5200, 0x9230))
             .expect("find the fixture functional group sequence")
