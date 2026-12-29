@@ -1908,6 +1908,7 @@ version = "0.14.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "620c451f2d519bc3fe36957d1dd0f94ddf2e65bf08dd4ede4bc99406bbe5e21e"
 dependencies = [
+ "eunomia-derive",
  "libm",
 ]
 
@@ -2161,7 +2162,7 @@ dependencies = [
  "gaia-cartesian 0.6.3",
  "geometry-predicates",
  "hashbrown 0.17.2",
- "iris-viz 0.4.0",
+ "iris-viz 0.4.2",
  "leto 0.56.1",
  "melinoe 0.10.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "mnemosyne-memory 0.11.0 (registry+https://github.com/rust-lang/crates.io-index)",
@@ -2921,12 +2922,12 @@ dependencies = [
 
 [[package]]
 name = "iris-viz"
-version = "0.4.0"
+version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b2b460e31a8eb630e598ff2c13b4d5e028d1983d6162099408fe5a08dd3ac646"
+checksum = "b21ff90dc1203e3d4c33731aea9f997f206be2c81d0f1f34e31a151e1a0b2e5e"
 dependencies = [
  "aequitas 0.14.4",
- "eunomia 0.13.18",
+ "eunomia 0.14.1",
 ]
 
 [[package]]
@@ -6210,7 +6211,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-block-matching"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -6295,7 +6296,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-core"
-version = "0.16.0"
+version = "0.16.1"
 dependencies = [
  "coeus-core",
  "coeus-tensor",
@@ -6375,7 +6376,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-filter"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "apollo-fft",
@@ -6474,7 +6475,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-io"
-version = "0.20.2"
+version = "0.21.0"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -6599,7 +6600,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-minc"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "anyhow",
  "base64",
@@ -6646,7 +6647,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-nifti"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -6687,7 +6688,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-parcellation"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "aequitas 0.12.0",
  "consus-core",
@@ -6756,7 +6757,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-registration"
-version = "0.61.1"
+version = "0.62.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -6802,7 +6803,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-segmentation"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -7053,7 +7054,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-vtk"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "base64",

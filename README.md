@@ -566,8 +566,8 @@ sources, checks their public APIs against the last published archives, and uses
 trusted publishing in dependency order. Each published version gets a Git tag.
 First publication of `ritk-photogrammetry` remains separate.
 
-When using `ritk-io` 0.20.0 with other RITK libraries, follow the
-[version table](CHANGELOG.md#ritk-libraries-for-ritk-io-0200) to share one
+When using `ritk-io` 0.21.0 with other RITK libraries, follow the
+[version table](CHANGELOG.md#ritk-libraries-for-ritk-io-0210) to share one
 image and geometry type throughout the application.
 
 Ten workspace members carry `publish = false` and are not crates.io packages:

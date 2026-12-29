@@ -10,7 +10,7 @@ description = "RITK-native codec implementations: JPEG, JPEG-LS, JPEG 2000, Pack
 keywords.workspace = true
 categories.workspace = true
 homepage.workspace = true
-readme.workspace = true
+readme = "README.md"
 
 [features]
 
