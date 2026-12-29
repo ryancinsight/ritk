@@ -3308,6 +3308,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "leto"
+version = "0.57.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a10b679f35e29ecd2832dcbfef2056d62b61a25df535c40240c242ea18cf3354"
+dependencies = [
+ "aequitas 0.14.2",
+ "eunomia",
+ "mnemosyne-memory 0.11.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "leto-ops"
 version = "0.56.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3333,6 +3346,20 @@ dependencies = [
  "eunomia",
  "hermes-simd",
  "leto 0.56.1",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "leto-ops"
+version = "0.62.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "747712ae2451f96d882cc6db87d119c5d2886934699f5fbe736178d3b2977566"
+dependencies = [
+ "aequitas 0.14.2",
+ "eunomia",
+ "hermes-simd",
+ "leto 0.57.1",
  "serde",
  "thiserror 2.0.21",
 ]
@@ -6708,7 +6735,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-registration"
-version = "0.61.0"
+version = "0.61.1"
 dependencies = [
  "anyhow",
  "base64",
@@ -6725,7 +6752,9 @@ dependencies = [
  "getrandom 0.3.4",
  "image",
  "leto 0.55.2",
+ "leto 0.57.1",
  "leto-ops 0.56.1",
+ "leto-ops 0.62.1",
  "moirai-runtime",
  "proptest",
  "rand 0.9.5",
@@ -6842,13 +6871,15 @@ dependencies = [
 
 [[package]]
 name = "ritk-spatial"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "aequitas 0.12.0",
  "eunomia",
  "gaia-cartesian 0.6.1",
  "leto 0.55.2",
+ "leto 0.57.1",
  "leto-ops 0.56.1",
+ "leto-ops 0.62.1",
  "moirai-parallel 0.14.0",
  "serde",
  "thiserror 2.0.21",

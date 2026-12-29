@@ -150,6 +150,10 @@ coeus-autograd = { version = "0.17.0" }
 hermes-simd = { version = "0.12.1", default-features = false, features = ["std"] }
 leto = { version = "0.55.2" }
 leto-ops = { version = "0.56.1" }
+# Keep the array ABI used by Apollo and Coeus. Only scalar triples and
+# matrix rows cross this boundary until those dependencies converge.
+leto-rigid = { package = "leto", version = "0.57.1", default-features = false, features = ["std"] }
+leto-ops-rigid = { package = "leto-ops", version = "0.62.1", default-features = false, features = ["std"] }
 apollo-fft = { version = "0.34.0" }
 apollo-sht = { version = "0.13.0" }
 aequitas = { version = "0.12.0" }

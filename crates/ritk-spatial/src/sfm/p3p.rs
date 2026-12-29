@@ -1,47 +1,15 @@
 //! Exact Grunert P3P quartic solver and real polynomial root-finding.
 
 use super::Camera;
-use leto::{Array2, FixedMatrix, Vector3};
-use leto_ops::svd_decompose;
+use leto::Vector3;
 
 /// Proper rigid Kabsch alignment mapping `src[i] -> dst[i]`.
 pub(super) fn kabsch_rigid(src: &[[f64; 3]], dst: &[[f64; 3]]) -> Option<Camera> {
-    let n = src.len();
-    if n < 3 || n != dst.len() {
-        return None;
-    }
-    let inv_n = 1.0 / n as f64;
-    let cs = src
-        .iter()
-        .fold(Vector3::zeros(), |acc, &p| acc + Vector3::from(p))
-        * inv_n;
-    let cd = dst
-        .iter()
-        .fold(Vector3::zeros(), |acc, &p| acc + Vector3::from(p))
-        * inv_n;
-    let mut cov = FixedMatrix::<f64, 3, 3>::zeros();
-    for (&ps, &pd) in src.iter().zip(dst.iter()) {
-        cov += FixedMatrix::outer_product(Vector3::from(ps) - cs, Vector3::from(pd) - cd);
-    }
-    let cov_arr = Array2::from_shape_vec([3, 3], cov.iter().copied().collect()).ok()?;
-    let svd = svd_decompose(&cov_arr.view()).ok()?;
-    let u: FixedMatrix<f64, 3, 3> = FixedMatrix::from_rows(std::array::from_fn(|r| {
-        std::array::from_fn(|c| svd.left_singular_vectors[[r, c]])
-    }));
-    let v: FixedMatrix<f64, 3, 3> = FixedMatrix::from_rows(std::array::from_fn(|r| {
-        std::array::from_fn(|c| svd.right_singular_vectors[[r, c]])
-    }));
-    let mut r = v * u.transpose();
-    if r.determinant() < 0.0 {
-        let mut diag = FixedMatrix::<f64, 3, 3>::identity();
-        diag[(2, 2)] = -1.0;
-        r = v * diag * u.transpose();
-    }
-    let t = cd - r * cs;
-    if !r.iter().all(|x| x.is_finite()) || !t.as_array().iter().all(|x| x.is_finite()) {
-        return None;
-    }
-    Some(Camera { r, t })
+    let fit = leto_ops_rigid::kabsch_rigid_arrays(src, dst).ok()?;
+    (fit.rank >= 2).then(|| Camera {
+        r: leto::FixedMatrix::from_rows(fit.rotation.into_rows()),
+        t: Vector3::from(fit.translation),
+    })
 }
 
 /// Solve real roots of `a x^3 + b x^2 + c x + d = 0`.
@@ -311,4 +279,19 @@ pub(super) fn p3p_grunert(world: [[f64; 3]; 3], bearings: [Vector3<f64>; 3]) -> 
         }
     }
     poses
+}
+
+#[cfg(test)]
+mod rigid_tests {
+    use super::kabsch_rigid;
+
+    #[test]
+    fn camera_maps_world_to_bearing_frame() {
+        let x = [[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]];
+        let y = x.map(|[a, b, c]| [-b, a, c + 4.]);
+        let pose = kabsch_rigid(&x, &y).expect("non-collinear");
+        assert!((pose.t[2] - 4.).abs() < 1e-13);
+        assert!((pose.r[(1, 0)] - 1.).abs() < 1e-13);
+        assert!(kabsch_rigid(&[[0.; 3]; 3], &y).is_none());
+    }
 }
