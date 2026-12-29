@@ -5,7 +5,9 @@
 - [x] [patch] At `09ded0095`, the [three-file test](../crates/ritk-snap/src/presentation/native_session/tests/streaming/unindexed.rs) saw just the first header. Each callback now precedes the next probe. The final stack matches the synchronous catalog, including member order.
 - [x] [patch] Admit exactly two planes at the measured byte ceiling. Reduce the count or byte allowance by one and require one provisional header, a budget error and no complete stack.
 - [x] [patch] On [Windows 11](https://github.com/ryancinsight/atlas/actions/runs/52532148959), 16,384 cold prefix reads took 76.853 s on one worker and 4.379 s with 24. The first fix restored linked scrolling and idle updates but missed the third-card deadline. [Overlapping opens alone](https://github.com/ryancinsight/atlas/actions/runs/52533515120) allowed the reader to probe and read all 46,202,880 bytes in order in 8.465 s. These measurements exclude parsing and rendering.
-- [ ] [patch] Reopen both desktop packages. Repeat the [16,384-file import](../scripts/qualify_study/verify.py) on Windows 11 with the original deadlines and verify linked scrolling, realignment and cancellation.
+- [x] [patch] At `9695cef6d`, the [Windows 11 workstation](https://github.com/ryancinsight/atlas/actions/runs/52534434449) passed the original [16,384-file test](../scripts/qualify_study/verify.py) without deadline changes. The second series scrolled while the third was loading. Linking, idle updates, final arrival, reverse linking, realignment, cancellation, Basic and Strict export and coded CT and MR readback all passed.
+- [x] [patch] On Apple silicon at `03fc1ce87`, the bundle rendered 31 distinct 1280 × 800 views including three scouts. All 1,374 source planes retained their hashes. AppKit verified both source panes and 24 comparison cells.
+- [ ] [patch] Verify the integrated desktop packages before publication. Windows 10 and direct RadiAnt comparison remain separate workstation checks.
 
 ### AsterSlice 0.19.0 region editing
 

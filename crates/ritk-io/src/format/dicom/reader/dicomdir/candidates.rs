@@ -41,10 +41,10 @@ fn open_candidate(path: PathBuf, include_acr: bool, selected: Option<&Path>) -> 
 
 impl Candidate {
     fn probe(self) -> Result<Option<PathBuf>> {
-        if let Some(file) = self.handle {
-            if !probe(file).context("failed to probe a DICOM directory entry")? {
-                return Ok(None);
-            }
+        if let Some(file) = self.handle
+            && !probe(file).context("failed to probe a DICOM directory entry")?
+        {
+            return Ok(None);
         }
         Ok(Some(self.path))
     }
