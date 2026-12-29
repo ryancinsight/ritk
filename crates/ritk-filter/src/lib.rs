@@ -38,7 +38,7 @@ pub use diffusion::{
     CurvatureFlowConfig, CurvatureFlowImageFilter, DiffusionConfig, ExponentialConductance,
     GradientAnisotropicDiffusionFilter, GradientDiffusionConfig, MinMaxCurvatureFlowConfig,
     MinMaxCurvatureFlowImageFilter, QuadraticConductance, SpeckleReducingDiffusionFilter,
-    SradConfig,
+    SradConfig, StableSteps,
 };
 pub use discrete_gaussian::{DiscreteGaussianFilter, SpacingMode};
 pub use discrete_gaussian_derivative::DiscreteGaussianDerivativeFilter;
@@ -94,9 +94,9 @@ pub use morphology::{
     ForegroundValue, GrayscaleClosingFilter, GrayscaleDilation, GrayscaleErosion,
     GrayscaleFillholeFilter, GrayscaleGeodesicDilationFilter, GrayscaleGeodesicErosionFilter,
     GrayscaleGrindPeakFilter, GrayscaleMorphologicalGradientFilter, GrayscaleOpeningFilter,
-    HConcaveFilter, HConvexFilter, HMaximaFilter, HMinimaFilter, HitOrMissTransform, LabelClosing,
-    LabelContourImageFilter, LabelDilation, LabelErosion, LabelOpening,
-    MorphologicalReconstruction, OpeningByReconstructionFilter, ReconstructionMode,
+    HConcaveFilter, HConvexFilter, HMaximaFilter, HMinimaFilter, HitOrMissTransform,
+    HoleFillCandidates, LabelClosing, LabelContourImageFilter, LabelDilation, LabelErosion,
+    LabelOpening, MorphologicalReconstruction, OpeningByReconstructionFilter, ReconstructionMode,
     RegionalMaximaFilter, RegionalMinimaFilter, ValuedRegionalMaximaFilter,
     ValuedRegionalMinimaFilter, VotingBinaryHoleFillingImageFilter, VotingBinaryImageFilter,
     WhiteTopHatFilter,
@@ -114,7 +114,7 @@ pub use edge::{
     ZeroCrossingBasedEdgeDetectionFilter,
 };
 pub use vesselness::{
-    FrangiConfig, FrangiVesselnessFilter, SatoConfig, SatoLineFilter, VesselPolarity,
+    FrangiConfig, FrangiVesselnessFilter, LineMeasure, SatoConfig, SatoLineFilter, VesselPolarity,
 };
 
 // ── Frequency domain & deconvolution ─────────────────────────────────────────

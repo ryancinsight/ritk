@@ -1,6 +1,5 @@
 //! Tests for marching_cubes
 //! Extracted to keep the 500-line structural limit.
-use super::mc_tables::EDGE_TABLE;
 use super::*;
 use gaia::domain::core::index::VertexId;
 
@@ -18,40 +17,14 @@ fn mc_default() -> MarchingCubesFilter {
     MarchingCubesFilter::new()
 }
 
-// ─── Edge-table spot-checks (Lorensen & Cline invariants) ────────────────
-
-#[test]
-fn edge_table_fully_outside_is_zero() {
-    // All corners below isovalue → index 0 → no edges cut.
-    assert_eq!(EDGE_TABLE[0], 0x000);
-}
-
-#[test]
-fn edge_table_fully_inside_is_zero() {
-    // All corners above isovalue → index 255 → no edges cut.
-    assert_eq!(EDGE_TABLE[255], 0x000);
-}
-
-#[test]
-fn edge_table_single_corner_zero_active() {
-    // Only corner 0 above isovalue → index 1.
-    // Edges 0 (0-1), 3 (3-0), 8 (0-4) must be cut → bits 0,3,8 → 0x109.
-    assert_eq!(EDGE_TABLE[1], 0x109);
-}
-
-#[test]
-fn edge_table_single_corner_seven_active() {
-    // Only corner 7 above isovalue → index 128.
-    // Edges 6 (6-7), 7 (7-4), 11 (3-7) → bits 6,7,11 → 0x8c0.
-    assert_eq!(EDGE_TABLE[128], 0x8c0);
-}
-
 // ─── Empty volume → no geometry ──────────────────────────────────────────
 
 #[test]
 fn all_zero_volume_produces_empty_mesh() {
     let data = vec![0.0f32; 3 * 3 * 3];
-    let mesh = mc_default().extract(&data, [3, 3, 3]);
+    let mesh = mc_default()
+        .extract(&data, [3, 3, 3])
+        .expect("valid volume");
     assert_eq!(mesh.face_count(), 0);
     assert_eq!(mesh.vertex_count(), 0);
 }
@@ -59,14 +32,18 @@ fn all_zero_volume_produces_empty_mesh() {
 #[test]
 fn all_one_volume_produces_empty_mesh() {
     let data = vec![1.0f32; 3 * 3 * 3];
-    let mesh = mc_default().extract(&data, [3, 3, 3]);
+    let mesh = mc_default()
+        .extract(&data, [3, 3, 3])
+        .expect("valid volume");
     assert_eq!(mesh.face_count(), 0);
 }
 
 #[test]
 fn volume_smaller_than_two_voxels_produces_empty_mesh() {
     let data = vec![1.0f32; 1 * 3 * 3];
-    let mesh = mc_default().extract(&data, [1, 3, 3]);
+    let mesh = mc_default()
+        .extract(&data, [1, 3, 3])
+        .expect("valid volume");
     assert_eq!(mesh.face_count(), 0);
 }
 
@@ -77,7 +54,9 @@ fn single_corner_active_produces_one_triangle() {
     // 2×2×2 volume: only voxel (0,0,0) = 1.0, rest = 0.0.
     let mut data = vec![0.0f32; 8];
     data[0] = 1.0; // index 0 = iz=0, iy=0, ix=0
-    let mesh = mc_default().extract(&data, [2, 2, 2]);
+    let mesh = mc_default()
+        .extract(&data, [2, 2, 2])
+        .expect("valid volume");
     assert_eq!(
         mesh.face_count(),
         1,
@@ -106,7 +85,9 @@ fn single_corner_analytical_vertex_positions() {
     //   iz goes from 0→1 → t=0.5 → [0.0, 0.0, 0.5]
     let mut data = vec![0.0f32; 8];
     data[0] = 1.0;
-    let mesh = mc_default().extract(&data, [2, 2, 2]);
+    let mesh = mc_default()
+        .extract(&data, [2, 2, 2])
+        .expect("valid volume");
     assert_eq!(mesh.face_count(), 1);
     // Collect all vertex positions via gaia VertexId.
     let verts = collect_vertices(&mesh);
@@ -152,10 +133,12 @@ fn spacing_scales_vertex_positions() {
     data[0] = 1.0;
     let mesh_unit = MarchingCubesFilter::new()
         .with_spacing([1.0, 1.0, 1.0])
-        .extract(&data, [2, 2, 2]);
+        .extract(&data, [2, 2, 2])
+        .expect("valid volume");
     let mesh_double = MarchingCubesFilter::new()
         .with_spacing([2.0, 2.0, 2.0])
-        .extract(&data, [2, 2, 2]);
+        .extract(&data, [2, 2, 2])
+        .expect("valid volume");
     assert_eq!(mesh_unit.face_count(), 1);
     assert_eq!(mesh_double.face_count(), 1);
     let verts_unit = collect_vertices(&mesh_unit);
@@ -180,10 +163,12 @@ fn origin_shifts_vertex_positions() {
     let origin = [10.0, 20.0, 30.0];
     let mesh_orig = MarchingCubesFilter::new()
         .with_origin([0.0; 3])
-        .extract(&data, [2, 2, 2]);
+        .extract(&data, [2, 2, 2])
+        .expect("valid volume");
     let mesh_shift = MarchingCubesFilter::new()
         .with_origin(origin)
-        .extract(&data, [2, 2, 2]);
+        .extract(&data, [2, 2, 2])
+        .expect("valid volume");
     let verts_orig = collect_vertices(&mesh_orig);
     let verts_shift = collect_vertices(&mesh_shift);
     for (u, s) in verts_orig.iter().zip(verts_shift.iter()) {
@@ -208,7 +193,9 @@ fn planar_interface_produces_triangles() {
             data[iy * nx + ix] = 1.0;
         }
     }
-    let mesh = mc_default().extract(&data, [nz, ny, nx]);
+    let mesh = mc_default()
+        .extract(&data, [nz, ny, nx])
+        .expect("valid volume");
     // The (ny-1)*(nx-1) = 9 cubes at z-level 0 each intersect the surface.
     // Each such cube has configuration 0b00001111 = 15 → 2 triangles → 9*2=18 triangles.
     // face_count() is invariant under vertex welding.
@@ -235,7 +222,9 @@ fn planar_interface_vertices_at_half_z() {
             data[iy * nx + ix] = 1.0;
         }
     }
-    let mesh = mc_default().extract(&data, [nz, ny, nx]);
+    let mesh = mc_default()
+        .extract(&data, [nz, ny, nx])
+        .expect("valid volume");
     assert!(mesh.face_count() > 0);
     for v in collect_vertices(&mesh) {
         assert!(
@@ -290,7 +279,8 @@ fn oblique_direction_rotates_vertex_positions() {
         .with_origin([10.0, 20.0, 30.0])
         .with_spacing([2.0, 3.0, 4.0])
         .with_direction(direction)
-        .extract(&data, [2, 2, 2]);
+        .extract(&data, [2, 2, 2])
+        .expect("valid volume");
 
     assert_eq!(mesh.face_count(), 1);
     let verts = collect_vertices(&mesh);
@@ -320,7 +310,8 @@ fn identity_direction_matches_the_direction_free_form() {
         .with_origin([10.0, 20.0, 30.0])
         .with_spacing([2.0, 3.0, 4.0])
         .with_direction(Direction::identity())
-        .extract(&data, [2, 2, 2]);
+        .extract(&data, [2, 2, 2])
+        .expect("valid volume");
 
     let mut got = collect_vertices(&mesh);
     let mut want = vec![
@@ -389,7 +380,8 @@ fn ball_surface_is_outward_wound() {
         let mesh = MarchingCubesFilter::new()
             .with_isovalue(0.0)
             .with_direction(direction)
-            .extract(&data, [n, n, n]);
+            .extract(&data, [n, n, n])
+            .expect("valid volume");
         assert!(mesh.face_count() > 1000);
         let centre = {
             let d =
@@ -402,5 +394,50 @@ fn ball_surface_is_outward_wound() {
             "det {}: signed volume {volume}, ball {ball}",
             direction.determinant()
         );
+    }
+}
+
+// ─── Small voxels and refused volumes ────────────────────────────────────
+
+/// Vertices are shared by grid edge. Merging those closer than 1e-4 mm left 304 of
+/// the 672 vertices of this ball.
+#[test]
+fn vertices_do_not_merge_in_a_volume_of_small_voxels() {
+    let n = 20usize;
+    let mut data = Vec::with_capacity(n * n * n);
+    for index in 0..n * n * n {
+        let node = [index % n, index / n % n, index / (n * n)];
+        let r2: f64 = node.iter().map(|&i| (i as f64 - 9.5).powi(2)).sum();
+        data.push((6.0 - r2.sqrt()) as f32);
+    }
+    for voxel in [1.0, 1e-4] {
+        let mesh = MarchingCubesFilter::new()
+            .with_isovalue(0.0)
+            .with_spacing([voxel; 3])
+            .extract(&data, [n; 3])
+            .expect("valid volume");
+        // Euler's formula for a closed surface without handles: V = F/2 + 2.
+        assert_eq!((mesh.face_count(), mesh.vertex_count()), (1340, 672));
+    }
+}
+
+#[test]
+fn a_volume_that_is_not_a_grid_is_refused() {
+    let data = [1.0f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    let filter = MarchingCubesFilter::new;
+    let singular = Direction::from_rows([[1.0, 1.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 1.0]]);
+    for refused in [
+        filter().with_spacing([1.0, 0.0, 1.0]),
+        filter().with_spacing([1.0, f64::NAN, 1.0]),
+        filter().with_direction(singular),
+    ] {
+        let result = refused.extract(&data, [2; 3]);
+        assert!(matches!(result, Err(SurfaceExtractionError::Geometry(_))));
+    }
+    for result in [
+        filter().with_isovalue(f32::NAN).extract(&data, [2; 3]),
+        filter().extract(&data, [2, 2, 3]),
+    ] {
+        assert!(matches!(result, Err(SurfaceExtractionError::Field(_))));
     }
 }

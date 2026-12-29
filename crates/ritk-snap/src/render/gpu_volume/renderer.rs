@@ -338,7 +338,7 @@ impl GpuVolumeRenderer {
             return GpuRenderResultRef::Failed;
         };
         let rx = {
-            let Some(cache) = &self.mip_cache else {
+            let Some(cache) = &mut self.mip_cache else {
                 return GpuRenderResultRef::Failed;
             };
             submit_mip_async(
@@ -465,7 +465,7 @@ impl GpuVolumeRenderer {
             return GpuRenderResultRef::Failed;
         };
         let rx = {
-            let Some(cache) = &self.vr_cache else {
+            let Some(cache) = &mut self.vr_cache else {
                 return GpuRenderResultRef::Failed;
             };
             submit_vr_async(

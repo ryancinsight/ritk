@@ -93,6 +93,14 @@ pub(in crate::presentation::native_session) fn apply(
             state.overlay = index.checked_sub(1).map(from_index);
         }
         Control::ImageOpacity(value) => state.opacity = f32::from(value) / 100.,
+        Control::TogglePetPalette => {
+            use crate::render::NamedColorMap;
+            model.pet_maps[pane] = match model.pet_maps[pane] {
+                NamedColorMap::Hot => NamedColorMap::Grayscale,
+                _ => NamedColorMap::Hot,
+            };
+            return Ok(());
+        }
         Control::ToggleLabels => state.labels_visible = !state.labels_visible,
         Control::LabelOpacity(value) => state.label_opacity = f32::from(value) / 100.,
         Control::RotateSurface { .. } | Control::SurfacePreset(_) => {

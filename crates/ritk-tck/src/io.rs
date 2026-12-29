@@ -1,8 +1,8 @@
 use consus_core::{read_integer, write_to};
 use std::io::{BufRead, BufReader, Read, Write};
 
+use gaia::domain::core::scalar::Point3r;
 use gaia::Polyline;
-use leto::geometry::Point3;
 
 use crate::types::{TckDatatype, TckTractogram};
 
@@ -122,7 +122,7 @@ impl TckTractogram {
 
         // ── Streamlines ─────────────────────────────────────────────────
         let mut streamlines: Vec<Polyline<f64>> = Vec::new();
-        let mut current_points: Vec<Point3<f64>> = Vec::new();
+        let mut current_points: Vec<Point3r> = Vec::new();
         let mut buf = [0u8; 24];
         let point_size = header.datatype.bytes_per_point();
 
@@ -158,7 +158,7 @@ impl TckTractogram {
                 });
             }
 
-            current_points.push(Point3::new(x, y, z));
+            current_points.push(Point3r::new(x, y, z));
         }
 
         if !current_points.is_empty() {

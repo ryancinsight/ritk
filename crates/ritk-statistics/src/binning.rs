@@ -30,16 +30,26 @@ fn map_error(error: GridError, bins: usize) -> StatisticsError {
 }
 
 impl<O: OutOfRange> BinGrid<O> {
-    /// Build equal-width bins over the given closed range.
+    /// Build equal-width bins over the given closed `f32` range.
     pub fn uniform(min: f32, max: f32, bins: usize) -> Result<Self, StatisticsError> {
-        SharedGrid::uniform(f64::from(min), f64::from(max), bins)
+        Self::uniform_f64(f64::from(min), f64::from(max), bins)
+    }
+
+    /// Build equal-width bins over the given closed `f64` range.
+    pub fn uniform_f64(min: f64, max: f64, bins: usize) -> Result<Self, StatisticsError> {
+        SharedGrid::uniform(min, max, bins)
             .map(Self)
             .map_err(|error| map_error(error, bins))
     }
 
     /// Build bins with an explicit width and closed final edge.
     pub fn with_width(min: f32, width: f64, bins: usize) -> Result<Self, StatisticsError> {
-        SharedGrid::with_width(f64::from(min), width, bins)
+        Self::with_width_f64(f64::from(min), width, bins)
+    }
+
+    /// Build bins with an explicit `f64` origin, width, and closed final edge.
+    pub fn with_width_f64(min: f64, width: f64, bins: usize) -> Result<Self, StatisticsError> {
+        SharedGrid::with_width(min, width, bins)
             .map(Self)
             .map_err(|error| map_error(error, bins))
     }
@@ -58,11 +68,18 @@ impl<O: OutOfRange> BinGrid<O> {
         self.0.width()
     }
 
-    /// Index a finite sample according to the selected policy.
+    /// Index a finite `f32` sample according to the selected policy.
     #[inline]
     #[must_use]
     pub fn index(&self, value: f32) -> Option<usize> {
         self.0.index(f64::from(value))
+    }
+
+    /// Index a finite `f64` sample according to the selected policy.
+    #[inline]
+    #[must_use]
+    pub fn index_f64(&self, value: f64) -> Option<usize> {
+        self.0.index(value)
     }
 
     /// Accumulate counts for finite samples.

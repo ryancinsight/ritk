@@ -20,6 +20,7 @@ chapter for the category-by-category accounting and its caveats.
 
 ## Documentation
 
+- [AsterSlice 0.16.0 desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.16.0) for [Apple silicon](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.16.0/AsterSlice-0.16.0-macOS-arm64.zip) and [Windows x64](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.16.0/AsterSlice-0.16.0-Windows-x64.exe). The [illustrated PDF](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.16.0/AsterSlice-0.16.0-Anonymization-Manual.pdf) covers automatic conversion and review warnings, the study code, optional local OCR, frame review and import checks. The Mac app has an ad hoc signature without notarization. The Windows executable is unsigned.
 - [DICOM anonymization manual](docs/manual/dicom-workflow.md) for preparing a CT or MRI study, reviewing one assigned code and verifying the saved copy.
 - [DICOM viewer manual](docs/manual/viewer.md) for Windows controls,
   measurements, annotation editing, and current screenshots.
@@ -98,10 +99,11 @@ a single DICOM file, a `DICOMDIR` file, or a NIfTI, MetaImage, NRRD, or FreeSurf
 I/O in `ritk-io` and presentation logic in `ritk-snap`, with a vertical module
 split for input path normalization, hanging-protocol selection, series
 discovery, metadata row construction, session snapshot persistence, rendering,
-and tools. On Windows the default shell is Métis. The `ritk-snap` graph has
-no eframe, egui, or rfd dependency; the legacy eframe shell and its
-`eframe-shell` feature were removed. Capture a deterministic frame from the
-Métis host with:
+and tools. In the 0.17.0 source build, Métis owns the native window on
+Windows, macOS and Linux.
+Linux supports X11 and Wayland. Install Zenity for file and folder dialogs.
+See [desktop startup and three-pane comparison](crates/ritk-snap/README.md).
+To capture a deterministic frame, run
 
 ```console
 cargo run --locked -p ritk-snap -- \
@@ -286,8 +288,10 @@ metadata from silently shipping to a destination PACS:
   profiles. Treat the salt as secret when protecting against linkage to known
   source UIDs. Basic retains source entity UIDs.
 - `format::dicom::anonymize::CodedStudyProfile` — one classic CT or MRI
-  study, one assigned code, verified source pixels and a report
-  distinguishing preserved study fields from local substitutes for unknown dates or times.
+  study, one assigned code and verified stored samples by default.
+  [Automatic conversion](docs/manual/dicom-workflow.md#automatic-conversion-to-uncompressed-dicom)
+  writes eligible JPEG 2000 images to uncompressed DICOM. AsterSlice limits
+  lossy and mixed-mode copies to local review. The delivery profile rejects them.
   See the [limits and review steps](docs/manual/dicom-workflow.md).
 - `anonymize_dicom_file` / `anonymize_dicom_directory` — single-object and
   directory-batch de-identification with per-run statistics and optional
@@ -325,8 +329,13 @@ metadata from silently shipping to a destination PACS:
 
 Filename protection and metadata rules address different sources of identifying
 information. Pixel bytes are preserved by default. The optional pixel cleaning
-zero-fills readable flat pixel data. Burned-in identifier detection and full
-PS 3.15 Annex E conformance are outside these checks.
+zero-fills readable flat pixel data. Separately, the selection and buffer exports
+with `_with_text_masking` detect and overwrite high-contrast text lines locally.
+AsterSlice uses the `_with_editor` exports to select likely identifiers with
+local OCR and optionally review each frame before writing.
+See the [masking controls and limits](docs/manual/dicom-workflow.md#mask-burned-in-text)
+and [validation datasets and results](docs/manual/dicom-workflow.md#datasets-and-validation).
+Every copy requires review. These operations make no claim of full PS3.15 Annex E conformance.
 
 See `crates/ritk-io/examples/anonymize_pacs_export.rs` for the complete
 PACS-bound export pipeline.
@@ -418,6 +427,10 @@ not fitted, because a tensor fitted to noise is strongly anisotropic and would
 otherwise trace a bright rim around the skull. Fits outside the physical
 diffusivity bounds are rejected rather than written; see
 `ritk_diffusion::maps::DiffusionMapsConfig` for the derivations.
+
+Both commands read `--bvec` by FSL's convention, which reverses x for an image whose
+affine has a positive determinant. Pass `--bvec-axes voxel` for vectors that are
+stated along the voxel axes.
 
 `ritk tract dti` fits the same field and tracks streamlines through it, writing
 MRtrix `.tck` in the image's physical frame:
@@ -548,12 +561,15 @@ and revisions have one home in `Cargo.toml` and `Cargo.lock`.
 
 ### Rust package distribution
 
-RITK publishes its 29 reusable Rust library packages to crates.io in local
-dependency order. Publishing a GitHub Release whose tag is
-`crate-<package>-v<version>` triggers the `Crates.io Release` workflow, which
-verifies the packaged source and uses crates.io trusted publishing to obtain a
-short-lived credential. The matching GitHub Release is the source and artifact
-record for that package version.
+RITK has 32 libraries on crates.io. The [release workflow](.github/workflows/rust-release.yml)
+selects reviewed package versions after a merge to main. It verifies the packaged
+sources, checks their public APIs against the last published archives, and uses
+trusted publishing in dependency order. Each published version gets a Git tag.
+First publication of `ritk-photogrammetry` remains separate.
+
+When using `ritk-io` 0.20.0 with other RITK libraries, follow the
+[version table](CHANGELOG.md#ritk-libraries-for-ritk-io-0200) to share one
+image and geometry type throughout the application.
 
 Ten workspace members carry `publish = false` and are not crates.io packages:
 `ritk-cli`, `ritk-snap`, `ritk-python`, `ritk-diffusion`, `ritk-tractography`,
@@ -617,7 +633,7 @@ and LF output on every supported version.
 
 - [x] ONNX model import for DL registration (RITK 0.20.1+, `onnx-ir` parsing, initializers, graph validation)
 - [ ] Expand Python bindings to cover model inference
-- [x] Publish to crates.io and PyPI (29 library packages on crates.io; `ritk-python` wheels on PyPI via Trusted Publishing)
+- [x] Publish to crates.io and PyPI (32 library packages on crates.io; `ritk-python` wheels on PyPI via Trusted Publishing)
 
 ## License
 

@@ -12,6 +12,8 @@ on:
       - 'scripts/*capture*.py'
       - 'scripts/metis_synthetic.py'
       - 'scripts/metis_pixels.py'
+      - 'scripts/asterslice_desktop/**'
+      - 'scripts/native_picker*'
       - 'scripts/tests/test_metis_synthetic.py'
       - '.github/workflows/asterslice-native-capture.yml'
   # Main writes the one cache that pull requests restore (#1631).
@@ -76,13 +78,63 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo build --locked -p ritk-snap --bin asterslice
+          cargo test --locked -p ritk-snap --test desktop_host
+          cargo install --locked --debug --path crates/ritk-snap --bin asterslice --root "$RUNNER_TEMP/aster" --target-dir target
           suffix=""
           if [[ "$RUNNER_OS" == Windows ]]; then suffix=".exe"; fi
-          python scripts/metis_synthetic.py --native "target/debug/asterslice${suffix}" --output .qualification/synthetic
+          binary="$RUNNER_TEMP/aster/bin/asterslice${suffix}"
+          python scripts/metis_synthetic.py --native "$binary" --output .qualification/synthetic
+      - name: Exercise the installed Windows client and both chooser cancellations
+        if: runner.os == 'Windows'
+        shell: bash
+        timeout-minutes: 5
+        run: |
+          python scripts/asterslice_desktop/verify.py windows "$RUNNER_TEMP/aster/bin/asterslice.exe" .qualification/synthetic/comparison
+          python scripts/native_picker_smoke.py --desktop windows
+      - name: Exercise the installed X11 and Wayland clients and chooser cancellations
+        if: runner.os == 'Linux'
+        timeout-minutes: 8
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth xdotool x11-utils openbox wmctrl imagemagick libxkbcommon-x11-0 sway grim wtype zenity python3-gi gir1.2-atspi-2.0 at-spi2-core dbus-x11
+          bash scripts/asterslice_desktop/linux.sh "$RUNNER_TEMP/aster/bin/asterslice" .qualification/synthetic/comparison
+      - name: Typecheck the local targeted AppKit probes
+        if: runner.os == 'macOS'
+        run: |
+          swiftc -warnings-as-errors -typecheck scripts/asterslice_desktop/appkit.swift
+          swiftc -warnings-as-errors -typecheck scripts/native_picker_cancel.swift
+      - name: Read the reviewed capture runtime revision and file set
+        id: runtime
+        shell: bash
+        run: |
+          python - <<'PYTHON' >> "$GITHUB_OUTPUT"
+          from scripts.standalone_capture_runtime import REVISION, SHA256
+          print(f"revision={REVISION}")
+          print("paths<<FILES")
+          for name in SHA256:
+              print(f"/scripts/{name}")
+          print("FILES")
+          PYTHON
+      - name: Check out the three pinned process modules outside the evidence directory
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        env:
+          # Preserve the bytes covered by the module digests on Windows.
+          GIT_CONFIG_COUNT: '2'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+          GIT_CONFIG_KEY_1: core.eol
+          GIT_CONFIG_VALUE_1: lf
+        with:
+          repository: ryancinsight/atlas
+          ref: ${{ steps.runtime.outputs.revision }}
+          sparse-checkout: ${{ steps.runtime.outputs.paths }}
+          sparse-checkout-cone-mode: false
+          path: .atlas-capture
+          persist-credentials: false
       - name: Generate and validate exactly four real manual frames
         run: >-
           python scripts/capture_manual_images.py --source-root . --repository .
+          --runtime-root .atlas-capture/scripts
           --capture-root .qualification/frames --capture-record .qualification/record.json
       - name: Exercise the remaining native session regressions
         run: >-

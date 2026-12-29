@@ -1,4 +1,4 @@
-"""Compile a separate client against the packaged public geometry types."""
+"""Compile independent consumers against published and candidate RITK packages."""
 
 import json
 import os
@@ -26,8 +26,7 @@ pub fn direction(bvec: &str) -> ritk_spatial::Vector<3> {
 """
 
 
-# The published graph is an independent compatibility check while the next
-# spatial API and its public consumers are held outside automatic publication.
+# Keep the last pre-typed-index graph as a separate, registry-only control.
 PUBLISHED = {
     "ritk-spatial": "0.9.0",
     "ritk-annotation": "0.8.0",
@@ -42,19 +41,37 @@ pub fn voxel(grid: &ritk_spatial::CartesianGridGeometry<3>) -> ritk_spatial::Poi
 """
 
 
+EXPORT_CLIENT = """
+use ritk_io::format::dicom::anonymize::{
+    CodedExportError, CodedStudyExport, CodedStudyFiles, CodedStudyProfile,
+};
+
+pub fn coded(
+    profile: CodedStudyProfile,
+    files: Vec<(&std::path::Path, &[u8])>,
+) -> Result<CodedStudyExport<CodedStudyFiles>, CodedExportError> {
+    let CodedStudyExport { output, clock } = profile.export_buffers(files)?;
+    Ok(CodedStudyExport { output, clock })
+}
+"""
+
+
 def main():
     metadata = json.loads(subprocess.check_output(
         ["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"]
     ))
     target = Path(metadata["target_directory"])
-    pending = set(os.environ["PENDING"].split(","))
+    pending = set(filter(None, os.environ["PENDING"].split(",")))
+    cohort = json.loads(os.environ["COHORT"])
     versions = {p["name"]: p["version"] for p in metadata["packages"]
                 if p["name"] in PUBLISHED}
     check_client(PUBLISHED, target, set(), CLIENT)
-    # Keep any pending archives exactly as produced by the release planner.
-    if pending.intersection(PUBLISHED):
-        check_client(versions, target, pending, CLIENT + TYPED_CLIENT)
-    # Package the complete graph together, including deliberately held versions.
+    # Use the planner's exact archives. A dependency omitted from the plan
+    # must already resolve at its reviewed version from the public index.
+    if not pending <= cohort.keys():
+        raise ValueError("Planner selected a package outside the reviewed release")
+    check_client(cohort, target, pending, CLIENT + TYPED_CLIENT + EXPORT_CLIENT)
+    # Package the complete geometry graph together as an independent check.
     # A published direction vector must have the same spatial type as the client.
     packages = [arg for name in PUBLISHED for arg in ("-p", name)]
     subprocess.run(["cargo", "package", "--locked", *packages], check=True)
@@ -66,8 +83,7 @@ def check_client(versions, target, archives, code):
         root = Path(tmp)
         deps = ['aequitas = "0.12"', 'eunomia = "0.13.5"']
         patches = []
-        for name in PUBLISHED:
-            version = versions[name]
+        for name, version in versions.items():
             deps.append(f'{name} = "={version}"')
             if name in archives:
                 folder = f"{name}-{version}"
@@ -82,6 +98,13 @@ def check_client(versions, target, archives, code):
         (root / "src").mkdir()
         (root / "src/lib.rs").write_text(code, encoding="utf8")
         subprocess.run(["cargo", "check", "--lib"], cwd=root, check=True)
+        graph = json.loads(subprocess.check_output(
+            ["cargo", "metadata", "--locked", "--format-version", "1"], cwd=root
+        ))
+        for name, expected in versions.items():
+            resolved = [p["version"] for p in graph["packages"] if p["name"] == name]
+            if resolved != [expected]:
+                raise ValueError(f"{name} must resolve only to {expected}, got {resolved}")
 
 
 if __name__ == "__main__":

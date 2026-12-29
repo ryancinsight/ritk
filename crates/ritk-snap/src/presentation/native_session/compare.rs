@@ -202,6 +202,22 @@ impl NativeViewerSession {
             (compare.series_index, &compare.app)
         };
         let mut label = ArrayString::<96>::new();
+        #[cfg(not(target_arch = "wasm32"))]
+        if app.overlays.has_fusion() {
+            let view = if panel == 0 {
+                &self.views[app.axis]
+            } else {
+                self.compare_panels[panel - 1].rendered_view()
+            };
+            write!(
+                &mut label,
+                "P{}  |  {}  |  Primary measurements",
+                panel + 1,
+                view.slice_label.context("missing fusion status")?
+            )
+            .map_err(|_| anyhow!("fusion panel label exceeds its buffer"))?;
+            return Ok(label);
+        }
         // Show actual correspondence, not just whether linking is enabled.
         if panel != self.active_panel
             && self

@@ -298,7 +298,7 @@ fn read_streamlines(path: &Path) -> Result<Vec<Polyline<f64>>> {
                 .points()
                 .iter()
                 // RAS -> LPS negates x and y, the inverse of `super::lps_to_ras`.
-                .map(|p| leto::geometry::Point3::new(-p.x, -p.y, p.z))
+                .map(|p| gaia::domain::core::scalar::Point3r::new(-p.x, -p.y, p.z))
                 .collect();
             Polyline::new(points).context("mapping a streamline from RAS to LPS")
         })

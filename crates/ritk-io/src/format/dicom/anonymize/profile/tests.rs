@@ -163,3 +163,22 @@ fn uid_replacement_supersedes_the_basic_removal_of_uid_attributes() {
         );
     }
 }
+
+#[test]
+fn overrides_supersede_the_profile_but_never_keep_deidentification_assertions() {
+    let issuer = DicomTag::new(0x0010, 0x0021);
+    let protocol = DicomTag::new(0x0011, 0x0010);
+    let assertion = DicomTag::new(0x0012, 0x0062);
+    let base = AnonymizationProfile::Enhanced.tag_actions();
+    assert_eq!(find_action(&base, issuer), Some(TagAction::Empty));
+    let actions = AnonymizationProfile::Enhanced.tag_actions_with(&[
+        (issuer, TagAction::Remove),
+        (protocol, TagAction::Empty),
+        (assertion, TagAction::Keep),
+    ]);
+    assert_eq!(find_action(&actions, issuer), Some(TagAction::Remove));
+    assert_eq!(find_action(&actions, protocol), Some(TagAction::Empty));
+    assert_eq!(find_action(&actions, assertion), Some(TagAction::Remove));
+    assert!(actions.windows(2).all(|pair| pair[0].0 < pair[1].0));
+    assert_eq!(actions.len(), base.len() + 1);
+}

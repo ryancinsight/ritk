@@ -3,7 +3,7 @@
 use pyo3::prelude::*;
 
 use ritk_diffusion::maps::{fit_diffusion_maps, DiffusionMapsConfig};
-use ritk_diffusion_scheme::{from_fsl_parts, DiffusionWeighting, GradientScheme};
+use ritk_diffusion_scheme::{from_fsl_parts, DiffusionWeighting, FslAxes, GradientScheme};
 
 use crate::diffusion::maps::PyDiffusionMaps;
 use crate::errors::{RitkPyError, RitkResult};
@@ -22,14 +22,19 @@ use crate::image::{image_to_vec, PyImage};
 ///     volumes: Diffusion-weighted volumes in acquisition order, one Image per
 ///         b-value. Every volume must share one grid.
 ///     bvals: One b-value per volume, in s/mm².
-///     bvecs: One gradient direction per volume, each a 3-sequence in
-///         image-axis order. A b = 0 volume takes any direction, conventionally
+///     bvecs: One gradient direction per volume, each a 3-sequence as in an FSL
+///         bvec file. A b = 0 volume takes any direction, conventionally
 ///         (0, 0, 0).
 ///     background_fraction: Voxels whose b = 0 signal falls below this fraction
 ///         of the reference volume's upper percentile are not fitted. Outside
 ///         the head the signal is noise and a tensor fitted to noise is
 ///         strongly anisotropic, so an unmasked map is dominated by a bright rim
 ///         tracing the skull. Pass 0.0 to fit every voxel.
+///     bvec_axes: "fsl" (default) applies FSL's convention, which reverses x for
+///         an image whose NIfTI affine has a positive determinant. "voxel" takes
+///         the directions along the voxel axes. An image made from an array
+///         counts as positive, so pass "voxel" for it unless its array came from
+///         an image with such an affine and the directions follow FSL.
 ///
 /// Returns:
 ///     DiffusionMaps: the fitted field and its derived maps.
@@ -39,13 +44,14 @@ use crate::image::{image_to_vec, PyImage};
 ///         volumes do not share a grid, the scheme has no b = 0 reference, or
 ///         `background_fraction` is not a usable number.
 #[pyfunction]
-#[pyo3(signature = (volumes, bvals, bvecs, background_fraction=None))]
+#[pyo3(signature = (volumes, bvals, bvecs, background_fraction=None, bvec_axes="fsl"))]
 pub fn fit_tensor_maps(
     py: Python<'_>,
     volumes: Vec<PyRef<'_, PyImage>>,
     bvals: Vec<f64>,
     bvecs: Vec<[f64; 3]>,
     background_fraction: Option<f64>,
+    bvec_axes: &str,
 ) -> RitkResult<PyDiffusionMaps> {
     if volumes.len() != bvals.len() || volumes.len() != bvecs.len() {
         return Err(RitkPyError::value(format!(
@@ -56,7 +62,16 @@ pub fn fit_tensor_maps(
         )));
     }
 
-    let scheme = scheme_from(&bvals, &bvecs)?;
+    let axes = match (bvec_axes, volumes.first()) {
+        ("fsl", Some(volume)) => FslAxes::of_image(volume.inner.direction()),
+        ("fsl", None) | ("voxel", _) => FslAxes::Voxel,
+        _ => {
+            return Err(RitkPyError::value(format!(
+                "bvec_axes must be \"fsl\" or \"voxel\", got {bvec_axes:?}"
+            )))
+        }
+    };
+    let scheme = scheme_from(&bvals, &bvecs, axes)?;
 
     let mut shape = None;
     let mut data = Vec::with_capacity(volumes.len());
@@ -95,7 +110,7 @@ pub fn fit_tensor_maps(
 }
 
 /// Build a gradient scheme from paired b-values and directions.
-fn scheme_from(bvals: &[f64], bvecs: &[[f64; 3]]) -> RitkResult<GradientScheme> {
+fn scheme_from(bvals: &[f64], bvecs: &[[f64; 3]], axes: FslAxes) -> RitkResult<GradientScheme> {
     if bvals.len() != bvecs.len() {
         return Err(RitkPyError::value(
             "b-values and b-vectors have different counts",
@@ -116,6 +131,7 @@ fn scheme_from(bvals: &[f64], bvecs: &[[f64; 3]]) -> RitkResult<GradientScheme> 
             .copied()
             .map(ritk_spatial::Vector::new)
             .collect(),
+        axes,
     )
     .map_err(|error| RitkPyError::value(format!("building the gradient scheme: {error}")))
 }
@@ -131,7 +147,8 @@ pub fn diagnose_dki_scheme(
     bvals: Vec<f64>,
     bvecs: Vec<[f64; 3]>,
 ) -> RitkResult<Py<PyAny>> {
-    let scheme = scheme_from(&bvals, &bvecs)?;
+    // Rank and conditioning do not change when an axis is reversed.
+    let scheme = scheme_from(&bvals, &bvecs, FslAxes::Voxel)?;
     let report = py
         .detach(|| {
             ritk_diffusion::dki::diagnose_dki_scheme(

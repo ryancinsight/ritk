@@ -18,7 +18,7 @@
 //! - A no-op paint/erase does not create a new undo history entry.
 //! - Out-of-bounds brush centers are rejected before touching the label map.
 
-use ritk_annotation::{AnnotationError, LabelId, LabelMap, LabelTable, UndoRedoStack};
+use ritk_annotation::{AnnotationError, LabelId, LabelImage, LabelTable, UndoRedoStack};
 use ritk_annotation::{RgbaBytes, Visibility};
 
 pub(crate) mod brush;
@@ -32,7 +32,7 @@ const DEFAULT_LABEL_COLOR: RgbaBytes = RgbaBytes([255, 0, 0, 180]);
 /// Application-level segmentation editor for a single 3-D label map.
 #[derive(Debug, Clone)]
 pub struct LabelEditor {
-    map: LabelMap,
+    map: LabelImage,
     history: UndoRedoStack<Option<Edit>>,
     stroke: Option<Vec<VoxelChange>>,
     active_label_id: LabelId,
@@ -42,7 +42,7 @@ impl LabelEditor {
     /// Construct an editor with a background-filled label map and default label.
     pub fn new(shape: [usize; 3]) -> Self {
         Self::start(
-            LabelMap::new(shape, default_label_table()),
+            LabelImage::new(shape, default_label_table()),
             DEFAULT_LABEL_ID,
         )
     }
@@ -58,13 +58,13 @@ impl LabelEditor {
     ) -> Result<Self, String> {
         let active_label_id = active_label_id.into();
         validate_label_exists(&table, active_label_id)?;
-        Ok(Self::start(LabelMap::new(shape, table), active_label_id))
+        Ok(Self::start(LabelImage::new(shape, table), active_label_id))
     }
 
     /// Preserve supplied metadata and append missing foreground IDs in
     /// ascending order. Start on the smallest nonzero ID in the union of
     /// the table and voxels. If that set is empty, install the default label.
-    pub fn from_label_map(mut map: LabelMap) -> Self {
+    pub fn from_label_map(mut map: LabelImage) -> Self {
         let present = map.present_labels();
         map.table.fill_missing(present);
         let active = map
@@ -78,7 +78,7 @@ impl LabelEditor {
         Self::start(map, active)
     }
 
-    fn start(map: LabelMap, active_label_id: LabelId) -> Self {
+    fn start(map: LabelImage, active_label_id: LabelId) -> Self {
         Self {
             map,
             history: UndoRedoStack::new(None),
@@ -88,7 +88,7 @@ impl LabelEditor {
     }
 
     /// Current immutable label map snapshot.
-    pub fn current_map(&self) -> &LabelMap {
+    pub fn current_map(&self) -> &LabelImage {
         &self.map
     }
 

@@ -10,6 +10,7 @@
 //! - [`hanging_protocol`] — deterministic load-time protocol selection.
 
 pub mod hanging_protocol;
+pub mod identifiers;
 pub mod input_path;
 pub mod loader;
 pub mod metadata_table;

@@ -377,7 +377,7 @@ impl LoadedVolume {
         (width, height)
     }
 
-    fn slice_dimensions(&self, axis: usize) -> (usize, usize) {
+    pub(crate) fn slice_dimensions(&self, axis: usize) -> (usize, usize) {
         match axis {
             0 => (self.shape[2], self.shape[1]),
             1 => (self.shape[2], self.shape[0]),

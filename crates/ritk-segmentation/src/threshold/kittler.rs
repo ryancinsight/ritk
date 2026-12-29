@@ -7,7 +7,9 @@
 use ritk_image::tensor::Backend;
 use ritk_image::Image;
 
-use super::auto_threshold::{bin_center, itk_bin_width, threshold_from_slice, AutoThreshold};
+use super::auto_threshold::{
+    bin_center, itk_bin_grid, itk_bin_width, threshold_from_slice, AutoThreshold,
+};
 
 /// Kittler–Illingworth minimum-error threshold.
 #[derive(Debug, Clone)]
@@ -73,10 +75,13 @@ impl AutoThreshold for KittlerIllingworthThreshold {
 
     fn compute_threshold(&self, hist: &[u32], n_bins: usize, x_min: f32, x_max: f32) -> f32 {
         let bw = itk_bin_width(x_min, x_max, n_bins);
+        let grid = itk_bin_grid(x_min, bw, n_bins);
         let meas = |i: usize| bin_center(x_min, bw, i) as f64;
-        let index_of =
-            |v: f64| (((v - x_min as f64) / bw).floor().max(0.0) as usize).min(n_bins - 1) as isize;
+        let index_of = |v: f64| grid.and_then(|g| g.index_f64(v)).unwrap_or(0) as isize;
         let eps = f64::EPSILON;
+        // Variances and the coefficients below are compared with it in bins, so
+        // that the result does not depend on the unit of intensity (#1180).
+        let bin_area = bw * bw;
 
         // Cumulative moment functions A (freq), B (meas·freq), C (meas²·freq).
         let mut a = vec![0.0_f64; n_bins];
@@ -119,7 +124,7 @@ impl AutoThreshold for KittlerIllingworthThreshold {
             let q = (as1 - at) / as1;
             let sigma2 = ct / at - mu * mu;
             let tau2 = (cs1 - ct) / (as1 - at) - nu * nu;
-            if sigma2 < eps || tau2.abs() < eps || p.abs() < eps {
+            if sigma2 < eps * bin_area || tau2.abs() < eps * bin_area || p.abs() < eps {
                 break;
             }
             let w0 = 1.0 / sigma2 - 1.0 / tau2;
@@ -127,10 +132,10 @@ impl AutoThreshold for KittlerIllingworthThreshold {
             let w2 =
                 mu * mu / sigma2 - nu * nu / tau2 + (sigma2 * (q * q) / (tau2 * (p * p))).log10();
             let sqterm = w1 * w1 - w0 * w2;
-            if sqterm < eps {
+            if sqterm * bin_area < eps {
                 break;
             }
-            if w0.abs() < eps {
+            if w0.abs() * bin_area < eps {
                 threshold = index_of(-w2 / w1);
             } else {
                 tprev = threshold;

@@ -3,8 +3,8 @@
 
 use std::collections::HashMap;
 
+use gaia::domain::core::scalar::Point3r;
 use gaia::Polyline;
-use leto::geometry::Point3;
 
 use crate::{TrxError, TrxHeader, TrxTractogram};
 
@@ -176,7 +176,7 @@ pub(crate) fn build_streamlines(
                     if !x.is_finite() || !y.is_finite() || !z.is_finite() {
                         return Err(TrxError::NonFiniteCoordinate { index, point_index });
                     }
-                    points.push(Point3::new(x, y, z));
+                    points.push(Point3r::new(x, y, z));
                 }
             }
             "float64" => {
@@ -201,7 +201,7 @@ pub(crate) fn build_streamlines(
                     if !x.is_finite() || !y.is_finite() || !z.is_finite() {
                         return Err(TrxError::NonFiniteCoordinate { index, point_index });
                     }
-                    points.push(Point3::new(x, y, z));
+                    points.push(Point3r::new(x, y, z));
                 }
             }
             other => return Err(TrxError::UnsupportedDtype(other.into())),

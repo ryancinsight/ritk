@@ -1,7 +1,7 @@
 //! Rasterize closed outlines in the fixed image, then expand in millimetres.
 use super::*;
 use crate::label::{default_label_table, LabelEditor};
-use ritk_annotation::LabelMap;
+use ritk_annotation::LabelImage;
 use ritk_filter::distance::DistanceTransformImageFilter;
 #[cfg(test)]
 mod tests;
@@ -218,7 +218,7 @@ pub(super) fn verify_reference(v: &LoadedVolume, s: &Segmentation) -> Result<()>
 pub(super) fn segment(dir: Option<&Path>, v: &LoadedVolume, s: &Segmentation) -> Result<()> {
     let core = rasterize(v.shape, &s.outlines)?;
     let editor = LabelEditor::from_label_map(
-        LabelMap::from_data(v.shape, core, default_label_table()).map_err(anyhow::Error::msg)?,
+        LabelImage::from_data(v.shape, core, default_label_table()).map_err(anyhow::Error::msg)?,
     );
     let mask = editor.current_map().as_slice();
     let mut target = expand(mask, v.shape, v.spacing, v.direction, s.margin_mm)?;

@@ -9,6 +9,7 @@
 use coeus_core::{Backend, CpuAddressableStorage, CpuAddressableStorageMut};
 use coeus_nn::Conv3d;
 use coeus_ops::{BackendOps, CpuBackend};
+use tyche_core::{Counter, Seed, SplitMix64, UserDomain};
 
 use crate::transmorph::{
     integration::VecInt, model::TransMorph, spatial_transform::SpatialTransformer,
@@ -23,8 +24,8 @@ const NUM_HEADS: usize = 4;
 const MLP_RATIO: f64 = 4.0;
 /// Base seed for deterministic weight initialization.
 const INIT_SEED: u64 = 0x0BAD_F00D;
-/// Golden-ratio odd increment decorrelating successive layers' weight draws.
-const SEED_STEP: u64 = 0x9E37_79B9_7F4A_7C15;
+/// Stable Tyche stream domain separating TransMorph layer seed derivation.
+type TransMorphInitDomain = UserDomain<{ u64::from_le_bytes(*b"rtktmcn1") }>;
 
 /// Whether the flow field is integrated (diffeomorphic) or used directly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -91,11 +92,12 @@ impl TransMorphConfig {
         B: Backend + BackendOps<f32> + Default + CpuBackend,
         B::DeviceBuffer<f32>: CpuAddressableStorage<f32> + CpuAddressableStorageMut<f32>,
     {
-        let seed = std::cell::Cell::new(INIT_SEED);
+        let base_seed = Seed::new(INIT_SEED);
+        let layer_index = std::cell::Cell::new(0_u64);
         let next_seed = || {
-            let s = seed.get().wrapping_add(SEED_STEP);
-            seed.set(s);
-            s
+            let index = layer_index.get();
+            layer_index.set(index.wrapping_add(1));
+            Counter::<TransMorphInitDomain, SplitMix64>::word(base_seed, index, 0)
         };
         let conv = |in_ch: usize, out_ch: usize, kernel: usize, stride: usize, pad: usize| {
             let mut layer =

@@ -322,3 +322,35 @@ fn registered_surface_single_winding_release_comparison() -> Result<()> {
     std::fs::write(std::env::var("RITK_SURFACE_WINDING_COMPARISON")?, csv)?;
     Ok(())
 }
+
+#[test]
+#[ignore = "explicit same-runner raster comparison"]
+fn registered_surface_raster_release_comparison() -> Result<()> {
+    use std::{fmt::Write as _, hint::black_box, time::Instant};
+    let mut timings = String::new();
+    let output = std::path::PathBuf::from(std::env::var("RITK_RASTER_OUTPUT")?);
+    std::fs::create_dir_all(&output)?;
+    let material = PhongMaterial::default();
+    let lights = [DirectionalLight::default()];
+    let renderer = MeshRenderer::new(512, 512);
+    for (name, side) in [("large_faces", 2), ("dense_mesh", 96)] {
+        let mesh = wavy_mesh(side);
+        for (view, eye) in [
+            ("front", [0., 0., 3.]),
+            ("back", [0., 0., -3.]),
+            ("oblique", [2., 1., 3.]),
+        ] {
+            let camera = surface_camera(eye, 512, 512);
+            let warm = renderer.render_double_sided(&mesh, &camera, &material, &lights);
+            let start = Instant::now();
+            let frame = black_box(renderer.render_double_sided(&mesh, &camera, &material, &lights));
+            let elapsed = start.elapsed().as_nanos();
+            assert_eq!(warm, frame);
+            assert!(frame.chunks_exact(4).any(|p| p[3] == 255));
+            std::fs::write(output.join(format!("{name}-{view}.rgba")), frame)?;
+            writeln!(timings, "RASTER_CASE {name}-{view} {elapsed}")?;
+        }
+    }
+    std::fs::write(std::env::var("RITK_RASTER_METRICS")?, timings)?;
+    Ok(())
+}

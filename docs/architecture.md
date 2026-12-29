@@ -381,7 +381,7 @@ For every public metric function `f` moved from the flat module, the new module 
 - `ritk-vtk::io::{stl,obj,ply,gltf}` own `VtkPolyData`-based I/O for VTK pipeline interchange (triangle soup, no welding); these are retained for Paraview/ITK-SNAP round-trip compatibility.
 
 **Invariants**:
-1. Every surface mesh produced by `MarchingCubesFilter`, CSG operations, or primitive generation is an `IndexedMesh<f64>` with VertexPool-welded vertices.
+1. Every surface mesh produced by `MarchingCubesFilter`, CSG operations, or primitive generation is an `IndexedMesh<f64>` whose faces share vertices. `MarchingCubesFilter` gives one vertex per cut grid edge; the others weld in a `VertexPool`.
 2. Writing an `IndexedMesh` to any supported format (STL, OBJ, PLY, GLB) must use `ritk-vtk::io::mesh_indexed`; writing a `VtkPolyData` to a format uses the corresponding `ritk-vtk::io::{stl,obj,ply}` function.
 3. The `VtkPolyData` representation is permissible only at VTK interchange boundaries; internal algorithm state must use `IndexedMesh<f64>`.
 

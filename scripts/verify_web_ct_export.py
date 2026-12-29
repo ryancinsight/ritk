@@ -37,7 +37,9 @@ def inventory(source, folder, profile):
         for key in ("SOPClassUID", "SeriesNumber", "ImagePositionPatient", "ImageOrientationPatient",
                     "PixelSpacing", "Rows", "Columns", "RescaleSlope", "RescaleIntercept"):
             assert a.get(key) == b.get(key)
-        for key in TEMPORAL + DESCRIPTIONS:
+        for key in DESCRIPTIONS:
+            assert key not in b, key
+        for key in TEMPORAL:
             assert (not b.get(key)) if profile == "Strict" else a.get(key) == b.get(key)
         old_refs, new_refs = ([e.value for e in ds.iterall() if e.keyword == "ReferencedSOPInstanceUID"]
                               for ds in (a, b))

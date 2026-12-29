@@ -24,6 +24,9 @@ use ritk_tensor_ops::{extract_vec_infallible, rebuild};
 
 use crate::FastMarchingFilter;
 
+pub use coeus_spatial::redistance_sample;
+use coeus_spatial::seed_distance;
+
 fn validate_finite_input(values: &[f32], level: f64) -> Result<()> {
     ensure!(
         level.is_finite(),
@@ -115,18 +118,9 @@ impl ReinitializeLevelSetFilter {
                         }
                         node[j] = best;
                     }
-                    node.sort_by(f64::total_cmp);
-                    let mut dsum = 0.0;
-                    for &nd in &node {
-                        if nd >= f64::MAX {
-                            break;
-                        }
-                        dsum += 1.0 / (nd * nd);
-                    }
-                    if dsum == 0.0 {
-                        continue; // not adjacent to a crossing
-                    }
-                    let trial = 1.0 / dsum.sqrt();
+                    let Some(trial) = seed_distance(node) else {
+                        continue;
+                    };
                     if inside {
                         in_pts.push([z, y, x]);
                         in_vals.push(trial);
@@ -241,18 +235,9 @@ impl ReinitializeLevelSetFilter {
                         }
                         node[j] = best;
                     }
-                    node.sort_by(f64::total_cmp);
-                    let mut dsum = 0.0;
-                    for &nd in &node {
-                        if nd >= f64::MAX {
-                            break;
-                        }
-                        dsum += 1.0 / (nd * nd);
-                    }
-                    if dsum == 0.0 {
+                    let Some(trial) = seed_distance(node) else {
                         continue;
-                    }
-                    let trial = 1.0 / dsum.sqrt();
+                    };
                     if inside {
                         in_pts.push([z, y, x]);
                         in_vals.push(trial);

@@ -118,6 +118,19 @@ fn native_overlay_text_shows_demographics_corners() {
 }
 
 #[test]
+fn native_overlay_text_labels_only_the_study_date_as_a_date() {
+    // A series named after its study date has the same text as the date field.
+    let mut dated = clinical();
+    dated.series_description = Some("20240101");
+    dated.modality = Some("20240101");
+    let text = overlay_commands(&dated).join("\n");
+    let views = text.matches("ID: ID-1").count();
+    assert!(views > 0, "{text}");
+    assert_eq!(text.matches("20240101").count(), 3 * views, "{text}");
+    assert_eq!(text.matches("Date: 20240101").count(), views, "{text}");
+}
+
+#[test]
 fn native_overlay_text_anonymized_mode_hides_patient_text() {
     let mut anonymized = clinical();
     anonymized.anonymize = true;

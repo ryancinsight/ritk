@@ -13,7 +13,7 @@ fn stored_n_count(bytes: &[u8]) -> i32 {
 }
 
 /// Assert `actual` is within `1e-5` of each component of `expected`.
-fn assert_point(actual: &leto::geometry::Point3<f64>, expected: [f64; 3]) {
+fn assert_point(actual: &gaia::domain::core::scalar::Point3r, expected: [f64; 3]) {
     let got = [actual.x, actual.y, actual.z];
     for (axis, (g, e)) in got.iter().zip(expected).enumerate() {
         assert!(
@@ -27,7 +27,7 @@ fn polyline(points: &[[f64; 3]]) -> gaia::Polyline<f64> {
     gaia::Polyline::new(
         points
             .iter()
-            .map(|&[x, y, z]| leto::geometry::Point3::new(x, y, z))
+            .map(|&[x, y, z]| gaia::domain::core::scalar::Point3r::new(x, y, z))
             .collect(),
     )
     .unwrap()

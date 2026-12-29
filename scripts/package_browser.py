@@ -14,6 +14,8 @@ def package(metis: pathlib.Path, modules: pathlib.Path, output: pathlib.Path) ->
     # Métis checks the module header, byte limits and same-origin policy.
     metis_browser.OUTPUT = output.resolve()
     metis_browser.package_consumer(modules.resolve(), web / "workstation")
+    models = pathlib.Path(__file__).resolve().parents[1] / "crates/ritk-snap/models"
+    shutil.copyfile(models / "README.md", output / "ocr-models.md")
     # The mounted host creates a picture element even while its header is hidden.
     assets = output / "assets"
     assets.mkdir(exist_ok=True)

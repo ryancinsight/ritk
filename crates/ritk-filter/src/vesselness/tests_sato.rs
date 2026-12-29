@@ -33,7 +33,7 @@ fn native_sato_preserves_geometry_and_matches_multiscale_kernel() {
     .expect("invariant: valid native image");
     let config = SatoConfig {
         scales: vec![1.0],
-        alpha: 0.5,
+        measure: LineMeasure::default(),
         polarity: VesselPolarity::Bright,
     };
 
@@ -101,7 +101,7 @@ fn test_cylindrical_tube_detects_line() {
 
     let config = SatoConfig {
         scales: vec![1.5, 3.0],
-        alpha: 0.5,
+        measure: LineMeasure::default(),
         polarity: VesselPolarity::Bright,
     };
     let filter = SatoLineFilter::new(config);
@@ -137,15 +137,14 @@ fn test_cylindrical_tube_detects_line() {
 
 // ── Test 2 ────────────────────────────────────────────────────────────────
 
-/// A bright sphere has a lower peak Sato response than the cylinder tube
-/// produced by test 1, because spheres are blob-like, not line-like.
+/// The middle of a bright sphere scores far below the middle of a tube.
 #[test]
 fn test_sphere_lower_response_than_tube() {
     const N: usize = 32;
 
     let config = SatoConfig {
         scales: vec![1.5, 3.0],
-        alpha: 0.5,
+        measure: LineMeasure::default(),
         polarity: VesselPolarity::Bright,
     };
     let tube_data = make_tube(N, N, N, 16.0, 16.0, 3.0);
@@ -168,19 +167,16 @@ fn test_sphere_lower_response_than_tube() {
         .to_vec()
         .expect("test tensor is valid");
 
-    let tube_peak = tube_out.iter().cloned().fold(0.0_f32, f32::max);
-    let sphere_peak = sphere_out.iter().cloned().fold(0.0_f32, f32::max);
-
-    assert!(
-        tube_peak > sphere_peak,
-        "tube peak ({tube_peak:.6}) should exceed sphere peak ({sphere_peak:.6})"
-    );
+    // The middle of the sphere used to score as high as a tube (#1245).
+    let centre = (16 * N + 16) * N + 16;
+    let (tube, sphere) = (tube_out[centre], sphere_out[centre]);
+    assert!(sphere < 0.25 * tube, "sphere {sphere} against tube {tube}");
 }
 
 // ── Test 3 ────────────────────────────────────────────────────────────────
 
-/// With `bright_tubes = true`, a dark tube (intensity 0, background 1)
-/// must produce near-zero response everywhere.
+/// With `VesselPolarity::Bright`, a dark tube (intensity 0, background 1) must
+/// produce near-zero response everywhere.
 #[test]
 fn test_dark_tube_rejected_by_bright_gate() {
     const N: usize = 24;
@@ -191,7 +187,7 @@ fn test_dark_tube_rejected_by_bright_gate() {
 
     let config = SatoConfig {
         scales: vec![1.5],
-        alpha: 0.5,
+        measure: LineMeasure::default(),
         polarity: VesselPolarity::Bright, // bright gate — should reject the dark tube
     };
     let filter = SatoLineFilter::new(config);
@@ -205,6 +201,29 @@ fn test_dark_tube_rejected_by_bright_gate() {
         max_resp < 0.05,
         "bright-gate must reject dark tube; max response = {max_resp:.6}"
     );
+}
+
+/// `VesselPolarity::Dark` scores a dark tube as `Bright` scores its negative.
+#[test]
+fn test_dark_polarity_scores_the_negative_image() {
+    const N: usize = 24;
+    let response = |sign: f32, polarity| -> Vec<f32> {
+        let tube = make_tube(N, N, N, 12.0, 12.0, 2.5);
+        let values = tube.iter().map(|&value| sign * value).collect();
+        let filter = SatoLineFilter::new(SatoConfig {
+            scales: vec![1.5],
+            measure: LineMeasure::default(),
+            polarity,
+        });
+        let output = filter.apply(&make_image(values, [N, N, N]));
+        output.expect("valid input").data().to_vec().expect("host")
+    };
+    let bright = response(1.0, VesselPolarity::Bright);
+    assert!(bright[(12 * N + 12) * N + 12] > 0.1);
+    let dark = response(-1.0, VesselPolarity::Dark);
+    let gap = bright.iter().zip(&dark).map(|(b, d)| (b - d).abs());
+    let gap = gap.fold(0.0_f32, f32::max);
+    assert!(gap < 1e-6, "largest difference {gap:e}");
 }
 
 // ── Test 4 ────────────────────────────────────────────────────────────────
@@ -250,7 +269,11 @@ fn test_response_all_finite() {
 
     let config = SatoConfig {
         scales: vec![1.0, 2.0],
-        alpha: 1.0,
+        measure: LineMeasure::Generalized {
+            gamma23: 1.0,
+            gamma12: 0.5,
+            alpha: 0.25,
+        },
         polarity: VesselPolarity::Bright,
     };
     let filter = SatoLineFilter::new(config);
@@ -262,4 +285,16 @@ fn test_response_all_finite() {
     for (i, &v) in out.iter().enumerate() {
         assert!(v.is_finite(), "voxel {i} is non-finite: {v}");
     }
+}
+
+#[test]
+fn an_invalid_measure_is_an_error() {
+    let filter = SatoLineFilter::new(SatoConfig {
+        measure: LineMeasure::Gaussian {
+            alpha1: 0.0,
+            alpha2: 2.0,
+        },
+        ..SatoConfig::default()
+    });
+    assert!(filter.apply(&make_image(vec![0.0; 27], [3; 3])).is_err());
 }

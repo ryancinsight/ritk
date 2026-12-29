@@ -28,8 +28,10 @@ use ritk_statistics::label_shape_extended::compute_label_shape_statistics_extend
 ///         13-direction Crofton estimator)
 ///       - roundness (float): equivalent_spherical_perimeter / perimeter (ITK
 ///         `GetRoundness`); 1.0 ≈ sphere, not clamped
-///       - flatness (float): √(λ₁/λ₀) — ITK convention, ≥ 1, 1.0 = isotropic
-///       - elongation (float): √(λ₂/λ₁) — ITK convention, ≥ 1, 1.0 = isotropic
+///       - flatness (float): √(λ₁/λ₀) — ITK convention, ≥ 1, 1.0 = isotropic;
+///         0.0 when λ₀ = 0 (a single slice, line or voxel), as ITK
+///       - elongation (float): √(λ₂/λ₁) — ITK convention, ≥ 1, 1.0 = isotropic;
+///         0.0 when λ₁ = 0 (a line or voxel), as ITK
 ///       - principal_moments (list\[float\]): eigenvalues [λ₀, λ₁, λ₂] ascending, mm²
 ///       - centroid (list\[float\]): [z, y, x] in voxel index coordinates
 ///       - feret_diameter (float): max physical distance between surface voxels,

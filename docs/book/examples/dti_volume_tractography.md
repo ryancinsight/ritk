@@ -11,8 +11,8 @@ The first panel plots the fitted FA for every voxel. Blue bars are the values
 returned by `DiffusionMaps::fractional_anisotropy`; the red line is the seed
 threshold. The orange points are the seeds returned by
 `dti_volume_seed_points`, not hand-selected coordinates. The second panel
-plots the streamlines returned by `dti_volume_tractography`; its boundary marks
-the first low-anisotropy voxel where `DtiVolume` stops the field.
+plots the streamlines returned by `dti_volume_tractography_in_geometry`; its
+boundary marks the first low-anisotropy voxel where `DtiVolume` stops the field.
 
 The example asserts before writing the SVG that:
 

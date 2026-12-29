@@ -17,6 +17,8 @@
 use anyhow::bail;
 use coeus_core::{ComputeBackend, Scalar};
 
+use ritk_spatial::{CoordinateMap, Direction, Point, Spacing};
+
 use crate::Image;
 
 /// ITK's default coordinate tolerance, applied here as a fraction of the
@@ -25,17 +27,81 @@ pub const COORDINATE_TOLERANCE: f64 = 1e-6;
 /// ITK's default direction-cosine tolerance.
 pub const DIRECTION_TOLERANCE: f64 = 1e-6;
 
+/// Where a grid sits in physical space: origin, spacing, direction and
+/// acquisition coordinate map, borrowed from an [`Image`] or any other grid
+/// holder (such as a label map), so one check owns the comparison.
+#[derive(Debug, Clone, Copy)]
+pub struct PhysicalSpace<'a, const D: usize> {
+    /// Physical position of the first voxel.
+    pub origin: &'a Point<D>,
+    /// Voxel spacing in tensor order.
+    pub spacing: &'a Spacing<D>,
+    /// Direction cosines of the grid axes.
+    pub direction: &'a Direction<D>,
+    /// Acquisition coordinate map.
+    pub coordinate_map: &'a CoordinateMap,
+}
+
+impl<const D: usize> PhysicalSpace<'_, D> {
+    /// Require `other` to occupy this physical space.
+    ///
+    /// Origin and spacing must agree within [`COORDINATE_TOLERANCE`] times this
+    /// grid's smallest spacing, each direction cosine within
+    /// [`DIRECTION_TOLERANCE`], and the coordinate maps must be equal. Shapes
+    /// are not compared.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error naming both origins and spacings when the grids differ.
+    pub fn ensure_same(&self, other: &PhysicalSpace<'_, D>) -> anyhow::Result<()> {
+        let spacing = self.spacing.to_array();
+        let other_spacing = other.spacing.to_array();
+        let tolerance =
+            COORDINATE_TOLERANCE * spacing.iter().copied().fold(f64::INFINITY, f64::min);
+        let close = |a: &[f64], b: &[f64], tolerance: f64| {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a - b).abs() <= tolerance)
+        };
+        let directions_match = self
+            .direction
+            .iter()
+            .zip(other.direction.iter())
+            .all(|(a, b)| (a - b).abs() <= DIRECTION_TOLERANCE);
+        if close(&spacing, &other_spacing, tolerance)
+            && close(self.origin.as_slice(), other.origin.as_slice(), tolerance)
+            && directions_match
+            && self.coordinate_map == other.coordinate_map
+        {
+            return Ok(());
+        }
+        bail!(
+            "image grids differ: origin {:?} vs {:?}, spacing {:?} vs {:?}, or their direction \
+             or coordinate map",
+            other.origin.as_slice(),
+            self.origin.as_slice(),
+            other_spacing,
+            spacing
+        )
+    }
+}
+
 impl<T, B, const D: usize> Image<T, B, D>
 where
     T: Scalar,
     B: ComputeBackend,
 {
-    /// Require `other` to occupy this image's physical space.
-    ///
-    /// Origin and spacing must agree within [`COORDINATE_TOLERANCE`] times this
-    /// image's smallest spacing, each direction cosine within
-    /// [`DIRECTION_TOLERANCE`], and the coordinate maps must be equal. Shapes
-    /// are not compared.
+    /// This image's placement in physical space.
+    #[must_use]
+    pub fn physical_space(&self) -> PhysicalSpace<'_, D> {
+        PhysicalSpace {
+            origin: self.origin(),
+            spacing: self.spacing(),
+            direction: self.direction(),
+            coordinate_map: self.coordinate_map(),
+        }
+    }
+
+    /// Require `other` to occupy this image's physical space
+    /// ([`PhysicalSpace::ensure_same`]).
     ///
     /// # Errors
     ///
@@ -45,37 +111,7 @@ where
         U: Scalar,
         C: ComputeBackend,
     {
-        let spacing = self.spacing().to_array();
-        let other_spacing = other.spacing().to_array();
-        let tolerance =
-            COORDINATE_TOLERANCE * spacing.iter().copied().fold(f64::INFINITY, f64::min);
-        let close = |a: &[f64], b: &[f64], tolerance: f64| {
-            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a - b).abs() <= tolerance)
-        };
-        let directions_match = self
-            .direction()
-            .iter()
-            .zip(other.direction().iter())
-            .all(|(a, b)| (a - b).abs() <= DIRECTION_TOLERANCE);
-        if close(&spacing, &other_spacing, tolerance)
-            && close(
-                self.origin().as_slice(),
-                other.origin().as_slice(),
-                tolerance,
-            )
-            && directions_match
-            && self.coordinate_map() == other.coordinate_map()
-        {
-            return Ok(());
-        }
-        bail!(
-            "image grids differ: origin {:?} vs {:?}, spacing {:?} vs {:?}, or their direction \
-             or coordinate map",
-            other.origin().as_slice(),
-            self.origin().as_slice(),
-            other_spacing,
-            spacing
-        )
+        self.physical_space().ensure_same(&other.physical_space())
     }
 }
 
@@ -148,5 +184,22 @@ mod tests {
             metadata_only_image(*beam.origin(), *beam.spacing(), *beam.direction());
         assert!(beam.ensure_same_physical_space(&beam).is_ok());
         assert!(beam.ensure_same_physical_space(&cartesian).is_err());
+    }
+
+    /// A grid held as loose fields (as a label map holds it) compares like
+    /// the image it came from, without building an image.
+    #[test]
+    fn a_borrowed_physical_space_compares_like_its_image() {
+        let reference = image([1.0, 2.0, 3.0], [0.7, 0.7, 3.0]);
+        let map = ritk_spatial::CoordinateMap::Cartesian;
+        let loose = super::PhysicalSpace {
+            origin: reference.origin(),
+            spacing: reference.spacing(),
+            direction: reference.direction(),
+            coordinate_map: &map,
+        };
+        assert!(loose.ensure_same(&reference.physical_space()).is_ok());
+        let moved = image([1.0, 2.0, 4.0], [0.7, 0.7, 3.0]);
+        assert!(loose.ensure_same(&moved.physical_space()).is_err());
     }
 }

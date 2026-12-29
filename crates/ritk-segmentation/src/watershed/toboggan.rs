@@ -76,7 +76,7 @@ impl TobogganFilter {
     }
 }
 
-const MAX_SAMPLE_COUNT: usize = (1usize << f32::MANTISSA_DIGITS) - 1;
+const MAX_SAMPLE_COUNT: usize = crate::label_value::MAX_EXACT_LABELS - 1;
 
 fn validate_relief(values: &[f32], dimensions: [usize; 3]) -> anyhow::Result<()> {
     anyhow::ensure!(

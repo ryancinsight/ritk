@@ -215,8 +215,7 @@ fn scratch_reuse_preserves_results() {
 #[test]
 fn scratch_allocates_correct_sizes() {
     // Structural invariant: ClaheScratch buffer sizes must equal
-    // n_tiles_y * n_tiles_x * bins for CDFs and histograms, and
-    // rows * cols for output.
+    // n_tiles_y * n_tiles_x * bins for CDFs and histograms.
     let rows = 32;
     let cols = 48;
     let nty = 4;
@@ -236,13 +235,37 @@ fn scratch_allocates_correct_sizes() {
         expected_tile_count * bins,
         "histogram buffer size must equal n_tiles * bins"
     );
-    assert_eq!(
-        scratch.output_len(),
-        rows * cols,
-        "output buffer size must equal rows * cols"
-    );
     assert_eq!(scratch.tile_grid_dims(), (nty, ntx));
     assert_eq!(scratch.bins(), bins);
+}
+
+/// Slices run in parallel and write into one output volume. Each must equal the
+/// same slice filtered on its own, with one scratch refitted between slice sizes.
+#[test]
+fn volume_slices_match_single_slices_filtered_with_a_reused_scratch() {
+    let filter = ClaheFilter::new([3, 5], 4.0, 64);
+    let mut scratch = ClaheScratch::new(1, 1, 1, 1, 2);
+    for [depth, rows, cols] in [[7, 17, 23], [5, 9, 40], [3, 2, 3]] {
+        let slice_len = rows * cols;
+        let data: Vec<f32> = (0..depth * slice_len)
+            .map(|i| ((i * 37 + i / 11) % 911) as f32 - 200.0)
+            .collect();
+        let volume = filter
+            .apply(&make_image(data.clone(), [depth, rows, cols]))
+            .expect("volume CLAHE");
+        let (volume, _) = extract_vec_infallible(&volume);
+        for (index, slice) in data.chunks_exact(slice_len).enumerate() {
+            let alone = filter
+                .apply_with_scratch(&make_image(slice.to_vec(), [1, rows, cols]), &mut scratch)
+                .expect("slice CLAHE");
+            let (alone, _) = extract_vec_infallible(&alone);
+            assert_eq!(
+                alone.as_slice(),
+                &volume.as_slice()[index * slice_len..][..slice_len],
+                "slice {index} of {depth}x{rows}x{cols}"
+            );
+        }
+    }
 }
 
 // ── Single-tile CLAHE is global HE (#1468) ────────────────────────────────

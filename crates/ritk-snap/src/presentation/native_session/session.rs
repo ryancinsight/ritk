@@ -120,6 +120,8 @@ pub(super) struct NativeViewerSession {
     #[cfg(target_arch = "wasm32")]
     pub(super) open_requested: bool,
     #[cfg(target_arch = "wasm32")]
+    pub(super) web_review: Option<super::web_export::Review>,
+    #[cfg(target_arch = "wasm32")]
     pub(super) web_export: Option<super::web_export::WebExport>,
     /// Source of filesystem study exports.
     #[cfg(not(target_arch = "wasm32"))]
@@ -127,6 +129,8 @@ pub(super) struct NativeViewerSession {
     /// Latest completed de-identified export from the open catalog.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) exported_copy: Option<PathBuf>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) mask_job: Option<super::deidentify::MaskJob>,
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) registration: Option<super::registration::RegistrationJob>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -174,6 +178,13 @@ impl NativeViewerSession {
                 Some(projection)
             }
         };
+        #[cfg(all(windows, not(test)))]
+        if !capture_after_idle
+            && std::env::var("RITK_NATIVE_GPU").as_deref() == Ok("1")
+            && let Some(renderer) = crate::render::gpu_volume::GpuVolumeRenderer::try_create()
+        {
+            projection_scratch.gpu.enable(renderer);
+        }
         let window_chrome = WindowChrome::new(!capture_after_idle);
         let viewport_area = window_chrome.viewport_area(INITIAL_WIDTH, INITIAL_HEIGHT)?;
         let clinical = clinical_overlay(&app, false);
@@ -241,11 +252,15 @@ impl NativeViewerSession {
             #[cfg(target_arch = "wasm32")]
             open_requested: false,
             #[cfg(target_arch = "wasm32")]
+            web_review: None,
+            #[cfg(target_arch = "wasm32")]
             web_export: None,
             #[cfg(not(target_arch = "wasm32"))]
             study_root: None,
             #[cfg(not(target_arch = "wasm32"))]
             exported_copy: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            mask_job: None,
             #[cfg(not(target_arch = "wasm32"))]
             registration: None,
             #[cfg(not(target_arch = "wasm32"))]
@@ -357,6 +372,8 @@ impl NativeViewerSession {
                 }
             }
         }
+        #[cfg(any(windows, all(test, not(target_arch = "wasm32"))))]
+        self.release_unused_projection();
         let visible_comparison_panels = self
             .workspace_layout
             .grid()

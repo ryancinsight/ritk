@@ -13,12 +13,12 @@
 //! windowed and colour-mapped.
 
 use crate::render::RgbaImage;
-use iris::color::{ColorMap, Normalized};
 
 use crate::dicom::pet::ClassicPetDisplay;
-use crate::render::{GrayscalePresentation, NamedColorMap, WindowLevel};
+use crate::render::{palette, GrayscalePresentation, NamedColorMap, WindowLevel};
 use crate::LoadedVolume;
 
+mod aligned;
 mod errors;
 mod geometry;
 mod pet;
@@ -27,6 +27,7 @@ pub use pet::overlay_pet_slice;
 pub(crate) use pet::validate_pet_pair;
 mod validate;
 
+pub(crate) use aligned::AlignedPlane;
 pub use errors::FusionError;
 use geometry::{nearest_secondary_voxel, slice_center_voxel, voxel_for_slice};
 use validate::{
@@ -69,23 +70,12 @@ pub fn render_fused_slice(
     if !secondary_alpha.is_finite() {
         return Err(FusionError::InvalidBlendWeight);
     }
-    let primary_transform = validate_volume(primary.volume, "primary")?;
-    let secondary_transform = validate_volume(secondary.volume, "secondary")?;
-    validate_selection(primary.volume, "primary", primary.axis, primary.slice)?;
-    validate_selection(
-        secondary.volume,
-        "secondary",
-        secondary.axis,
-        secondary.slice,
+    let plane = AlignedPlane::new(
+        primary.volume,
+        (primary.axis, primary.slice),
+        secondary,
+        None,
     )?;
-    validate_frame_of_reference(primary.volume, secondary.volume)?;
-    validate_parallel_planes(
-        &primary_transform,
-        primary.axis,
-        &secondary_transform,
-        secondary.axis,
-    )?;
-
     let primary_presentation =
         GrayscalePresentation::for_volume(primary.volume).map_err(|source| {
             FusionError::InvalidPresentation {
@@ -93,82 +83,29 @@ pub fn render_fused_slice(
                 source,
             }
         })?;
-    let secondary_presentation =
-        GrayscalePresentation::for_volume(secondary.volume).map_err(|source| {
-            FusionError::InvalidPresentation {
-                volume: "secondary",
-                source,
-            }
-        })?;
-
-    let primary_center = slice_center_voxel(primary.axis, primary.slice, primary.volume.shape);
-    let secondary_center =
-        secondary_transform.patient_to_voxel(primary_transform.voxel_to_patient(primary_center));
-    validate_secondary_plane_coordinate(
-        secondary_center[secondary.axis],
-        secondary.slice,
-        secondary.volume.shape[secondary.axis],
-    )?;
-
     let (primary_pixels, width, height) = primary.volume.extract_slice(primary.axis, primary.slice);
     if width == 0 || height == 0 {
         return Err(FusionError::EmptyVolume { volume: "primary" });
     }
 
     let alpha = secondary_alpha.clamp(0.0, 1.0);
-    let inverse_alpha = 1.0 - alpha;
     let mut rgb = vec![0_u8; width * height * 3];
-
     let primary_values = DisplayValueTransform::for_volume(primary.volume);
-    let secondary_values = DisplayValueTransform::for_volume(secondary.volume);
+    let primary_colors = palette(primary.colormap);
     for row in 0..height {
         for col in 0..width {
             let primary_voxel = voxel_for_slice(primary.axis, primary.slice, row, col);
-            let patient = primary_transform.voxel_to_patient(primary_voxel);
-            let secondary_voxel = secondary_transform.patient_to_voxel(patient);
-            if (secondary_voxel[secondary.axis] - secondary.slice as f64).abs()
-                > index_tolerance(secondary_voxel[secondary.axis], secondary.slice as f64)
-            {
-                return Err(FusionError::PlaneMismatch);
-            }
-
             let p = primary_values.apply(
                 primary.volume,
                 primary_voxel.map(|coordinate| coordinate as usize),
                 primary_pixels[row * width + col],
             );
-            let s = nearest_secondary_voxel(
-                secondary.volume,
-                secondary_voxel,
-                secondary.axis,
-                secondary.slice,
-            )
-            .and_then(|voxel @ [z, y, x]| {
-                secondary_values.apply(secondary.volume, voxel, secondary.volume.pixel_at(z, y, x))
-            });
-            let p_rgb = primary
-                .colormap
-                .sample(Normalized::from_u8(p.map_or(0, |value| {
-                    primary_presentation.apply(primary.wl, value)
-                })))
-                .to_rgba8();
-            let s_rgb = s.map_or([0, 0, 0, 0], |value| {
-                secondary
-                    .colormap
-                    .sample(Normalized::from_u8(
-                        secondary_presentation.apply(secondary.wl, value),
-                    ))
-                    .to_rgba8()
-            });
-            let out_idx = (row * width + col) * 3;
-            for channel in 0..3 {
-                rgb[out_idx + channel] = if s.is_some() {
-                    (inverse_alpha * f32::from(p_rgb[channel]) + alpha * f32::from(s_rgb[channel]))
-                        .round() as u8
-                } else {
-                    p_rgb[channel]
-                };
-            }
+            let p_rgb = primary_colors
+                [usize::from(p.map_or(0, |value| primary_presentation.apply(primary.wl, value)))];
+            let index = (row * width + col) * 3;
+            let pixel = &mut rgb[index..index + 3];
+            pixel.copy_from_slice(&p_rgb[..3]);
+            plane.blend(primary_voxel, alpha, pixel)?;
         }
     }
 

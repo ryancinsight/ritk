@@ -154,6 +154,13 @@ fn classic_and_enhanced_ct_histogram_and_roi_admit_the_same_measured_samples() -
                     (*mean, *std_dev, *min, *max, *excluded),
                     (20.0, 20.0, 0.0, 40.0, 2)
                 );
+                assert!(
+                    app.status_message
+                        .starts_with("ROI: \u{03bc}=20.0 \u{03c3}=20.0 [0, 40] ")
+                        && app.status_message.ends_with(" mm\u{b2} excluded 2"),
+                    "{}",
+                    app.status_message
+                );
                 let histogram = app
                     .cached_histogram
                     .as_ref()
@@ -196,6 +203,13 @@ fn classic_ct_ellipse_roi_excludes_a_padded_corner() -> Result<()> {
                 anyhow::bail!("expected one ellipse, got {:?}", app.annotations);
             };
             assert_eq!((*min, *max, *excluded), (0.0, 40.0, 1));
+            assert!(
+                app.status_message
+                    .starts_with("Ellipse ROI: \u{03bc}=18.2 \u{03c3}=")
+                    && app.status_message.ends_with(" mm\u{b2} excluded 1"),
+                "{}",
+                app.status_message
+            );
             assert!((*mean - 200.0 / 11.0).abs() < 1e-4, "mean {mean}");
         }
     }

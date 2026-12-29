@@ -196,3 +196,16 @@ fn test_eigenvalues_mixed_sign() {
         eigs[2]
     );
 }
+
+/// The eigenvalues scale with the unit of intensity. An absolute limit used to turn
+/// those of a faint image into three equal ones (#1245).
+#[test]
+fn eigenvalues_scale_with_the_matrix() {
+    // Eigenvalues −0.5, −1.5 and −2.
+    let matrix = [-1.0_f32, 0.5, 0.0, -1.0, 0.0, -2.0];
+    let unit = symmetric_3x3_eigenvalues(matrix);
+    let scale = 2.0_f32.powi(-80);
+    let faint = symmetric_3x3_eigenvalues(matrix.map(|value| value * scale));
+    assert_eq!(faint, unit.map(|value| value * scale));
+    assert!((unit[0] + 0.5).abs() < 1e-6 && (unit[2] + 2.0).abs() < 1e-6);
+}

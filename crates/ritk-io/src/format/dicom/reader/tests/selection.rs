@@ -3,6 +3,7 @@
 mod borrowed;
 mod candidate_ceiling;
 mod contrast;
+mod ct_stack;
 mod diagnostics;
 mod file_sets;
 mod fixtures;

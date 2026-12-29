@@ -7,22 +7,24 @@
 //!
 //! **Optical-flow force at voxel p** (Thirion 1998):
 //!
-//!   f(p) = (F(p) − M_w(p)) · ∇F(p) / (|∇F(p)|² + (F(p)−M_w(p))²/σₓ² + ε)
+//!   f(p) = (F(p) − M_w(p)) · ∇F(p) / (|∇F(p)|² + (F(p) − M_w(p))²/K + ε)
 //!
 //! where:
 //! - M_w(p) = M(p + D(p))  — current warp of M
-//! - ∇F(p)               — gradient of the fixed image
-//! - σₓ                  — max_step_length parameter (intensity normalisation)
-//! - ε = 1e-5             — numerical floor
+//! - ∇F(p)               — gradient of the fixed image, per millimetre
+//! - K                   — `max_step_length` squared times the mean squared spacing
+//! - ε                   — numerical floor
+//!
+//! Each component of f is divided by its spacing to give a displacement in
+//! voxels.
 //!
 //! **Per-iteration update:**
 //! 1. Warp M with current D → M_w
-//! 2. Compute forces f from (F, M_w, ∇F)
-//! 3. Clamp |f| ≤ max_step_length
-//! 4. Optional fluid regularisation: smooth f with G_{σ_fluid}
-//! 5. Accumulate: D ← D + f
-//! 6. Diffusive regularisation: D ← G_{σ_diff} ∗ D
-//! 7. Compute MSE = mean((F − warp(M, D))²) for convergence tracking
+//! 2. Compute forces f from (F, M_w, ∇F), none longer than √K / 2
+//! 3. Optional fluid regularisation: smooth f with G_{σ_fluid}
+//! 4. Accumulate: D ← D + f
+//! 5. Diffusive regularisation: D ← G_{σ_diff} ∗ D
+//! 6. Compute MSE = mean((F − warp(M, D))²) for convergence tracking
 //!
 //! # References
 //! - Thirion, J.-P. (1998). Image matching as a diffusion process: an analogy

@@ -54,5 +54,5 @@ pub fn load_dicom_multiframe_flat_from_bytes_with_budget(
     let name = name.as_ref();
     let obj: DicomFile = parse_bytes_with_budget::<NativeBackend>(bytes, &budget.parser())
         .with_context(|| format!("failed to parse DICOM multiframe bytes {:?}", name))?;
-    load_multiframe_flat_from_object(name, &obj, budget)
+    load_multiframe_flat_from_object(name, &obj, budget, &crate::CtStackPolicy::default())
 }

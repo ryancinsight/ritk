@@ -7,7 +7,7 @@ use crate::{
     LoadedVolume,
 };
 use anyhow::{ensure, Context, Result};
-use ritk_annotation::{LabelId, LabelMap};
+use ritk_annotation::{LabelId, LabelImage};
 use ritk_nifti::{NiftiDocument, SpatialFormRelation};
 use ritk_spatial::{
     CartesianGridGeometry, ContinuousIndex, CoordinateMap, Direction, Point, Spacing,
@@ -26,7 +26,7 @@ pub struct OpenedWorkspace {
     snapshot: ViewerSessionSnapshot,
     primary: LoadedVolume,
     secondary: Vec<LoadedVolume>,
-    labels: LabelMap,
+    labels: LabelImage,
     meshes: Vec<VtkPolyData>,
     grid: CartesianGridGeometry<3>,
     secondary_grids: Vec<CartesianGridGeometry<3>>,
@@ -42,7 +42,7 @@ impl OpenedWorkspace {
     pub fn secondary(&self) -> &[LoadedVolume] {
         &self.secondary
     }
-    pub fn labels(&self) -> &LabelMap {
+    pub fn labels(&self) -> &LabelImage {
         &self.labels
     }
     pub fn meshes(&self) -> &[VtkPolyData] {

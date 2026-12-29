@@ -2,6 +2,8 @@
 
 use super::{NiftiDatatype, NiftiHeader, NiftiLane};
 use anyhow::Result;
+use consus_core::ByteOrder;
+use hermes_simd::{vectorize, LaneKernel, Simd, SimdArch, SimdKernel};
 use ritk_image_io::{CalibrationError, LinearCalibration};
 
 impl NiftiHeader {
@@ -79,18 +81,59 @@ impl NiftiHeader {
         // Header and payload validation has already established exactly N bytes per lane.
         let (lanes, remainder) = bytes.as_chunks::<N>();
         debug_assert!(remainder.is_empty());
-        let stored = lanes.iter().map(|lane| self.read_lane::<T, N>(*lane));
-        if let Some(scale) = calibration {
-            // 8/16/32-bit integers and binary32 lanes are exact in binary64;
-            // 64-bit integers above 2^53 round once on entry to binary64.
-            // NIfTI-2 coefficients are binary64. Narrow only after applying
-            // both coefficients, so a large integer minus an offset retains
-            // its low bits. The fused operation rounds the affine sum once.
-            return stored
-                .map(|v| scale.slope().mul_add(to_f64(v), scale.intercept()) as f32)
-                .collect();
+        // The byte order is fixed for the whole payload: dispatch it once so
+        // each conversion loop is monomorphic and branch-free, rather than
+        // testing it per lane and leaving vectorised loop speed to code
+        // placement.
+        match self.endian {
+            ByteOrder::LittleEndian => {
+                convert_ordered(lanes, T::from_little_endian, calibration, to_f64, unscaled)
+            }
+            ByteOrder::BigEndian => {
+                convert_ordered(lanes, T::from_big_endian, calibration, to_f64, unscaled)
+            }
         }
-        // In particular, a binary32 identity decode retains signed zero and NaN bits.
-        stored.map(unscaled).collect()
+    }
+}
+
+/// Convert lanes already bound to one byte order; see
+/// [`NiftiHeader::decode_intensities`] for the rounding contract.
+fn convert_ordered<T, const N: usize>(
+    lanes: &[[u8; N]],
+    read: impl Fn([u8; N]) -> T,
+    calibration: Option<LinearCalibration>,
+    to_f64: impl Fn(T) -> f64,
+    unscaled: impl Fn(T) -> f32,
+) -> Vec<f32> {
+    let stored = lanes.iter().map(|&lane| read(lane));
+    if let Some(scale) = calibration {
+        return vectorize(Calibrated {
+            values: stored.map(to_f64),
+            scale,
+        });
+    }
+    // In particular, a binary32 identity decode retains signed zero and NaN bits.
+    stored.map(unscaled).collect()
+}
+
+/// Keep byte decoding, widening, calibration and narrowing in one loop.
+/// The iterator borrows the original bytes and preserves the exact lane count.
+struct Calibrated<I> {
+    values: I,
+    scale: LinearCalibration,
+}
+
+impl<I: Iterator<Item = f64>> LaneKernel<f64> for Calibrated<I> {
+    type Output = Vec<f32>;
+
+    // Inline into the Hermes target-feature function so LLVM can fuse and
+    // vectorize across lanes. The scalar backend uses the same rounding.
+    #[inline(always)]
+    fn call<A: SimdArch + SimdKernel<f64>>(self, _: Simd<f64, A>) -> Self::Output {
+        let slope = self.scale.slope();
+        let intercept = self.scale.intercept();
+        self.values
+            .map(|value| slope.mul_add(value, intercept) as f32)
+            .collect()
     }
 }

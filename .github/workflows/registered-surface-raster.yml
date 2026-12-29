@@ -1,0 +1,106 @@
+name: Registered surface raster comparison
+on:
+  pull_request:
+    paths:
+      - 'crates/ritk-snap/src/render/mesh_render/raster.rs'
+      - '.github/workflows/registered-surface-raster.yml'
+  workflow_dispatch:
+    inputs:
+      reference:
+        description: Previous raster commit to compare
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.event.pull_request.base.sha || inputs.reference }}
+          path: raster-baseline
+          persist-credentials: false
+          sparse-checkout: crates/ritk-snap/src/render/mesh_render/raster.rs
+          sparse-checkout-cone-mode: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: 1.97.0
+          components: rustfmt, clippy
+      - name: Build both raster revisions with identical fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/candidate-sha.txt
+          git -C raster-baseline rev-parse HEAD > evidence/base-sha.txt
+          raster=crates/ritk-snap/src/render/mesh_render/raster.rs
+          sha256sum "$raster" "raster-baseline/$raster" > evidence/raster-sources.sha256
+          if cmp -s "$raster" "raster-baseline/$raster"; then
+            echo "The two raster sources are identical" >&2
+            exit 1
+          fi
+          cp "$raster" "$RUNNER_TEMP/candidate-raster.rs"
+          trap 'cp "$RUNNER_TEMP/candidate-raster.rs" "$raster"' EXIT
+          build() {
+            cargo test --locked --release -p ritk-snap --lib --no-run --message-format=json > "$RUNNER_TEMP/raster-build.json"
+            python - "$RUNNER_TEMP/raster-build.json" <<'PYBUILD'
+          import json, sys
+          with open(sys.argv[1]) as stream:
+              executable, = (j for j in map(json.loads, stream)
+                             if j.get("reason") == "compiler-artifact" and j.get("executable"))
+          if executable["fresh"]:
+              raise SystemExit("Cargo reused the raster executable")
+          print(executable["executable"])
+          PYBUILD
+          }
+          cp "$(build)" "$RUNNER_TEMP/raster-candidate"
+          cp "raster-baseline/$raster" "$raster"
+          cp "$(build)" "$RUNNER_TEMP/raster-reference"
+          sha256sum "$RUNNER_TEMP"/raster-{reference,candidate} > evidence/test-binaries.sha256
+      - name: Alternate seven paired trials and verify every RGBA byte
+        shell: bash
+        run: |
+          set -euo pipefail
+          for trial in {1..7}; do
+            if (( trial % 2 )); then order="reference candidate"; else order="candidate reference"; fi
+            for version in $order; do
+              export RITK_RASTER_OUTPUT="$RUNNER_TEMP/raster-$trial-$version-frames"
+              export RITK_RASTER_METRICS="$PWD/evidence/$trial-$version.txt"
+              "$RUNNER_TEMP/raster-$version" registered_surface_raster_release_comparison --ignored --nocapture --test-threads=1 > "evidence/$trial-$version.log"
+              grep -F '1 passed; 0 failed' "evidence/$trial-$version.log"
+              test "$(grep -c '^RASTER_CASE ' "$RITK_RASTER_METRICS")" -eq 6
+              test "$(find "$RITK_RASTER_OUTPUT" -name '*.rgba' | wc -l)" -eq 6
+            done
+            diff -r "$RUNNER_TEMP/raster-$trial-reference-frames" "$RUNNER_TEMP/raster-$trial-candidate-frames"
+          done
+          python - <<'PY'
+          from pathlib import Path
+          from statistics import median
+          groups = {}
+          for log in Path("evidence").glob("*-*.txt"):
+              if not log.name[0].isdigit():
+                  continue
+              version = log.stem.split("-")[1]
+              for line in log.read_text().splitlines():
+                  if "RASTER_CASE " in line:
+                      case, ns = line.split("RASTER_CASE ", 1)[1].split()
+                      groups.setdefault((case, version), []).append(int(ns))
+          assert len(groups) == 12 and all(len(v) == 7 for v in groups.values()), groups
+          lines = ["case,reference_median_ns,candidate_median_ns"]
+          for case in sorted({key[0] for key in groups}):
+              lines.append(f"{case},{median(groups[case, 'reference'])},{median(groups[case, 'candidate'])}")
+          report = "\n".join(lines) + "\n"
+          Path("evidence/raster.csv").write_text(report)
+          print(report)
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: registered-surface-raster
+          path: evidence
+          if-no-files-found: error
+          retention-days: 7

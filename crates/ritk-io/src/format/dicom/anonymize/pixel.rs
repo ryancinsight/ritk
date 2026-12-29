@@ -7,7 +7,8 @@ use ritk_dicom::TransferSyntaxKind;
 
 use crate::format::overlay::embedded_overlays;
 
-const PIXEL_DATA: DicomTag = DicomTag::new(0x7FE0, 0x0010);
+/// Pixel Data (7FE0,0010).
+pub(super) const PIXEL_DATA: DicomTag = DicomTag::new(0x7FE0, 0x0010);
 const FLOAT_PIXEL_DATA: DicomTag = DicomTag::new(0x7FE0, 0x0008);
 const DOUBLE_FLOAT_PIXEL_DATA: DicomTag = DicomTag::new(0x7FE0, 0x0009);
 const BITS_ALLOCATED: DicomTag = DicomTag::new(0x0028, 0x0100);

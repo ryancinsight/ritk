@@ -1,11 +1,11 @@
 [package]
 name = "ritk-io"
-version = "0.16.0"
+version = "0.20.0"
 description = "Unified medical image I/O for RITK"
 keywords.workspace = true
 categories.workspace = true
 homepage.workspace = true
-readme.workspace = true
+readme = "README.md"
 authors.workspace = true
 repository.workspace = true
 publish = true
@@ -25,13 +25,14 @@ horae-civil-time.workspace = true
 horae-time.workspace = true
 coeus-core = { workspace = true }
 coeus-tensor = { workspace = true }
-ritk-core = { path = "../ritk-core", version = "0.15.0" }
-ritk-image = { path = "../ritk-image", version = "0.10.0" }
+ritk-core = { path = "../ritk-core", version = "0.16.0" }
+ritk-image = { path = "../ritk-image", version = "0.10.1" }
 ritk-spatial = { workspace = true }
 ritk-annotation = { workspace = true }
-ritk-filter = { path = "../ritk-filter", version = "0.8.0" }
+ritk-filter = { path = "../ritk-filter", version = "0.10.0" }
 ritk-dicom = { workspace = true }
 ritk-codecs = { workspace = true }
+jxl-oxide.workspace = true
 ritk-image-io = { workspace = true }
 ritk-nifti = { workspace = true }
 ritk-nrrd = { workspace = true }
@@ -60,6 +61,7 @@ consus-io = { workspace = true }
 serde_json = { workspace = true }
 arrayvec = { workspace = true }
 same-file = { workspace = true }
+regex = { workspace = true }
 tempfile = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

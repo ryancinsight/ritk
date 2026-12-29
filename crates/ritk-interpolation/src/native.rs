@@ -63,7 +63,6 @@ where
     let g_b = 3 * out_sp;
     let i_ch = d * h * w;
     let i_b = c * i_ch;
-    let one = T::ONE;
 
     let mut out = vec![T::ZERO; b * c * out_sp];
 
@@ -74,34 +73,69 @@ where
             let gy = grid[gb + g_ch + p];
             let gx = grid[gb + 2 * g_ch + p];
 
-            let (z0, z1, fz) = split(gz, d);
-            let (y0, y1, fy) = split(gy, h);
-            let (x0, x1, fx) = split(gx, w);
-
-            let w000 = (one - fz) * (one - fy) * (one - fx);
-            let w001 = (one - fz) * (one - fy) * fx;
-            let w010 = (one - fz) * fy * (one - fx);
-            let w011 = (one - fz) * fy * fx;
-            let w100 = fz * (one - fy) * (one - fx);
-            let w101 = fz * (one - fy) * fx;
-            let w110 = fz * fy * (one - fx);
-            let w111 = fz * fy * fx;
-
+            let stencil = LinearStencil::new([d, h, w], [gz, gy, gx]);
             for ci in 0..c {
                 let base = bi * i_b + ci * i_ch;
-                let v = at(image, base, z0, y0, x0, h, w) * w000
-                    + at(image, base, z0, y0, x1, h, w) * w001
-                    + at(image, base, z0, y1, x0, h, w) * w010
-                    + at(image, base, z0, y1, x1, h, w) * w011
-                    + at(image, base, z1, y0, x0, h, w) * w100
-                    + at(image, base, z1, y0, x1, h, w) * w101
-                    + at(image, base, z1, y1, x0, h, w) * w110
-                    + at(image, base, z1, y1, x1, h, w) * w111;
+                let v = stencil.sample(&image[base..base + i_ch]);
                 out[(bi * c + ci) * out_sp + p] = v;
             }
         }
     }
     out
+}
+
+/// Eight replicate-border taps shared by every component at one query point.
+/// Use depth one for a planar lattice.
+pub struct LinearStencil<T> {
+    taps: [(usize, T); 8],
+}
+
+impl<T: Copy + FloatElement> LinearStencil<T> {
+    /// Construct from positive tensor extents and continuous (z,y,x) indices.
+    /// Panics on zero or overflowing extents.
+    #[must_use]
+    pub fn new([d, h, w]: [usize; 3], [gz, gy, gx]: [T; 3]) -> Self {
+        assert!(d
+            .checked_mul(h)
+            .and_then(|v| v.checked_mul(w))
+            .is_some_and(|n| n > 0));
+        let one = T::ONE;
+        let (z0, z1, fz) = split(gz, d);
+        let (y0, y1, fy) = split(gy, h);
+        let (x0, x1, fx) = split(gx, w);
+
+        let w000 = (one - fz) * (one - fy) * (one - fx);
+        let w001 = (one - fz) * (one - fy) * fx;
+        let w010 = (one - fz) * fy * (one - fx);
+        let w011 = (one - fz) * fy * fx;
+        let w100 = fz * (one - fy) * (one - fx);
+        let w101 = fz * (one - fy) * fx;
+        let w110 = fz * fy * (one - fx);
+        let w111 = fz * fy * fx;
+
+        let offset = |z, y, x| (z * h + y) * w + x;
+        Self {
+            taps: [
+                (offset(z0, y0, x0), w000),
+                (offset(z0, y0, x1), w001),
+                (offset(z0, y1, x0), w010),
+                (offset(z0, y1, x1), w011),
+                (offset(z1, y0, x0), w100),
+                (offset(z1, y0, x1), w101),
+                (offset(z1, y1, x0), w110),
+                (offset(z1, y1, x1), w111),
+            ],
+        }
+    }
+
+    /// Sample one contiguous component. Panics if a tap exceeds the buffer.
+    #[inline]
+    #[must_use]
+    pub fn sample(&self, data: &[T]) -> T {
+        let [first, rest @ ..] = self.taps;
+        rest.iter()
+            .fold(data[first.0] * first.1, |sum, &(i, w)| sum + data[i] * w)
+    }
 }
 
 #[inline]
@@ -117,11 +151,6 @@ where
     let i0 = (fl.to_f64() as usize).min(size.saturating_sub(1));
     let i1 = (i0 + 1).min(size.saturating_sub(1));
     (i0, i1, c - fl)
-}
-
-#[inline]
-fn at<T: Copy>(buf: &[T], base: usize, zi: usize, yi: usize, xi: usize, h: usize, w: usize) -> T {
-    buf[base + zi * h * w + yi * w + xi]
 }
 
 #[cfg(test)]

@@ -34,7 +34,7 @@ const REFERENCED_SOP_INSTANCE_UID: DicomTag = DicomTag::new(0x0008, 0x1155);
 #[test]
 fn table_rows_are_in_strictly_ascending_tag_order() {
     let tags: Vec<DicomTag> = table::rows().map(|row| row.tag).collect();
-    assert_eq!(tags.len(), 512);
+    assert_eq!(tags.len(), 516);
     for pair in tags.windows(2) {
         assert!(pair[0] < pair[1], "{:?} then {:?}", pair[0], pair[1]);
     }

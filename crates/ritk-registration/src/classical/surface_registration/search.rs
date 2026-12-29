@@ -1,7 +1,7 @@
 use gaia::Aabb;
 
 use super::super::spatial::transform_point;
-use super::matching::{distance_squared, fit, reciprocal, Matches, Point};
+use super::matching::{distance_squared, fit, reciprocal, MatchScratch, Matches, Point};
 use super::{SurfaceRegistration, SurfaceRegistrationConfig, SurfaceRegistrationError as Error};
 use crate::types::AffineTransform;
 
@@ -48,7 +48,8 @@ fn score(
     reference: &[Point],
     transform: &AffineTransform,
     radius: f64,
-    query: &mut impl FnMut(&Aabb, &mut dyn FnMut(usize)),
+    query: &mut impl FnMut(&Aabb, &mut Vec<usize>),
+    scratch: &mut MatchScratch,
     work: &mut usize,
 ) -> Result<Matches, Error> {
     // Charge the worst case even when the BVH prunes almost all candidates.
@@ -57,7 +58,9 @@ fn score(
     if *work > MAX_POTENTIAL_DISTANCE_CHECKS {
         return Err(Error::SearchExhausted);
     }
-    Ok(reciprocal(scan, reference, transform, radius, query))
+    Ok(reciprocal(
+        scan, reference, transform, radius, query, scratch,
+    ))
 }
 
 fn ordered_edges(points: &[Point]) -> Vec<Edge> {
@@ -117,10 +120,19 @@ fn refine(
     reference: &[Point],
     seed: AffineTransform,
     config: &SurfaceRegistrationConfig,
-    query: &mut impl FnMut(&Aabb, &mut dyn FnMut(usize)),
+    query: &mut impl FnMut(&Aabb, &mut Vec<usize>),
+    scratch: &mut MatchScratch,
     work: &mut usize,
 ) -> Result<Option<Candidate>, Error> {
-    let mut matches = score(scan, reference, &seed, config.match_radius_mm, query, work)?;
+    let mut matches = score(
+        scan,
+        reference,
+        &seed,
+        config.match_radius_mm,
+        query,
+        scratch,
+        work,
+    )?;
     for _ in 0..config.max_refinement_iterations {
         if matches.pairs.len() < 4 {
             return Ok(None);
@@ -137,6 +149,7 @@ fn refine(
             &updated,
             config.match_radius_mm,
             query,
+            scratch,
             work,
         )?;
         if next.pairs == matches.pairs {
@@ -212,13 +225,14 @@ pub(super) fn search(
     scan: &[Point],
     reference: &[Point],
     config: &SurfaceRegistrationConfig,
-    mut query: impl FnMut(&Aabb, &mut dyn FnMut(usize)),
+    mut query: impl FnMut(&Aabb, &mut Vec<usize>),
 ) -> Result<SurfaceRegistration, Error> {
     let edges = ordered_edges(reference);
     let tolerance = 2.0 * config.match_radius_mm;
     let mut checks = 0;
     let mut hypotheses = 0;
     let mut distance_work = 0;
+    let mut scratch = MatchScratch::new(scan.len(), reference.len());
     let mut candidates = Vec::new();
     for i in 0..scan.len() {
         for j in (i + 1)..scan.len() {
@@ -269,6 +283,7 @@ pub(super) fn search(
                             seed,
                             config,
                             &mut query,
+                            &mut scratch,
                             &mut distance_work,
                         )? && candidate.admissible(config, scan.len(), reference.len())
                         {
@@ -343,12 +358,14 @@ mod tests {
     fn reciprocal_work_budget_is_checked_before_querying() {
         let points = [[0.0, 0.0, 0.0]; 4];
         let mut work = MAX_POTENTIAL_DISTANCE_CHECKS - 1;
+        let mut scratch = MatchScratch::new(points.len(), points.len());
         let result = score(
             &points,
             &points,
             &AffineTransform::IDENTITY,
             0.5,
             &mut |_, _| panic!("exhausted budget must not query the BVH"),
+            &mut scratch,
             &mut work,
         );
         assert!(matches!(result, Err(Error::SearchExhausted)));

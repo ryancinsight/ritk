@@ -7,6 +7,9 @@ use crate::ModelError;
 use coeus_autograd::{add, cat, exp, mul, neg, reshape, slice, sum, sum_axis, Var};
 use coeus_core::SequentialBackend;
 use coeus_tensor::Tensor;
+use tyche_core::{Counter, Seed, SplitMix64, UserDomain};
+
+type ScanTestDomain = UserDomain<{ u64::from_le_bytes(*b"rtkscnt1") }>;
 
 type Bk = SequentialBackend;
 
@@ -77,18 +80,25 @@ fn hillis_steele(
 }
 
 /// SplitMix64 stream mapped to `[lo, hi)`.
-struct Stream(u64);
+struct Stream {
+    seed: Seed,
+    draw: u64,
+}
 
 impl Stream {
+    fn new(seed: u64) -> Self {
+        Self {
+            seed: Seed::new(seed),
+            draw: 0,
+        }
+    }
+
     fn uniform(&mut self, n: usize, lo: f32, hi: f32) -> Vec<f32> {
         (0..n)
             .map(|_| {
-                self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
-                let mut z = self.0;
-                z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-                z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-                z ^= z >> 31;
-                let unit = (z >> 40) as f32 / (1u64 << 24) as f32;
+                let unit =
+                    Counter::<ScanTestDomain, SplitMix64>::unit::<f32>(self.seed, 0, self.draw);
+                self.draw = self.draw.wrapping_add(1);
                 lo + (hi - lo) * unit
             })
             .collect()
@@ -111,7 +121,7 @@ struct Case {
 
 impl Case {
     fn new(batch: usize, sequence: usize, inner: usize, state: usize, seed: u64) -> Self {
-        let mut s = Stream(seed);
+        let mut s = Stream::new(seed);
         let tokens = batch * sequence;
         Self {
             dims: [batch, sequence, inner, state],
@@ -260,8 +270,8 @@ fn live_layer_gradient_matches_finite_difference() {
         ..SelectiveStateSpaceConfig::new_with_dims(4, 4)
     });
     let shape = [1usize, 5, 4];
-    let base = Stream(0x55_4D).uniform(20, -0.5, 0.5);
-    let weight = Stream(0x57).uniform(20, -0.5, 0.5);
+    let base = Stream::new(0x55_4D).uniform(20, -0.5, 0.5);
+    let weight = Stream::new(0x57).uniform(20, -0.5, 0.5);
     let functional = |input: &Var<f32, Bk>| {
         let y = layer.forward(input).expect("layer forward succeeds");
         sum(&mul(&y, &var(&shape, &weight, false)).expect("product")).expect("sum")

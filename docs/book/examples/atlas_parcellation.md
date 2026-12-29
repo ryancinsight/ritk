@@ -42,13 +42,18 @@ fits the subject equally well and only the naming is in dispute.
 
 ```text
 atlases, before any registration:
-  0: shifted by [1, 0, -1] voxels, Dice vs truth [0.69, 0.69, 0.73]
-  1: shifted by [-1, 1, 1] voxels, Dice vs truth [0.57, 0.51, 0.58]
-  2: shifted by [0, -1, 2] voxels, Dice vs truth [0.60, 0.00, 0.00]
+  0: shifted by [1, 0, -1] voxels, Dice vs truth [0.71, 0.73, 0.78]
+  1: shifted by [-1, 1, 1] voxels, Dice vs truth [0.57, 0.59, 0.65]
+  2: shifted by [0, -1, 2] voxels, Dice vs truth [0.57, 0.00, 0.00]
 
 majority vote:
   Dice vs truth [1.00, 1.00, 1.00]
   3 regions, mean agreement 0.964
+  final cross-correlation per atlas [0.9642, 0.9254, 0.9001]
+
+joint fusion:
+  Dice vs truth [1.00, 1.00, 1.00]
+  3 regions, mean agreement 0.968
   final cross-correlation per atlas [0.9642, 0.9254, 0.9001]
 
 mean agreement inside each structure, majority vote:
@@ -57,9 +62,9 @@ mean agreement inside each structure, majority vote:
   structure 3: 0.667
 ```
 
-Three things in that output are worth reading carefully.
+Four things in that output are worth reading carefully.
 
-The atlases start between 0.51 and 0.73 Dice and the fused result reaches 1.00.
+The atlases start between 0.57 and 0.78 Dice and the fused result reaches 1.00.
 That gap is the registration doing the work; without it the labels would arrive
 at the displaced positions and the parcellation would be the average of three
 wrong answers.
@@ -67,6 +72,11 @@ wrong answers.
 The mislabelled atlas scores 0.00 on the two structures it swapped, and the
 fused result is still 1.00 on both. That is majority voting surviving one
 dissenting atlas, which is the reason for using more than one.
+
+Joint fusion also recovers both structures, but for the same reason as voting,
+not because it noticed the bad labels. It weighs atlases by their intensities, and
+the mislabelled atlas has good ones. Weighting protects against a poor
+registration, not against a wrong label.
 
 The agreement is 0.952 on the structure all three atlases named correctly and
 exactly 0.667 on the two the third atlas renamed — two of three. The agreement
@@ -84,26 +94,25 @@ Nothing is then in dispute except each atlas's own registration error:
 ```text
 control — interchangeable atlases, none mislabelled:
   majority vote: Dice vs truth [1.00, 1.00, 1.00]
-  joint fusion:  Dice vs truth [0.88, 0.95, 0.91]
+  joint fusion: Dice vs truth [1.00, 1.00, 1.00]
 ```
 
-Voting wins, and the reason is the assumption each rule makes rather than a
-fault in either. Joint label fusion buys its advantage by trusting whichever
-atlas matches the subject best in each neighbourhood — which requires the
-atlases to differ in local registration quality *and* for the intensities to
-reveal that difference. Here all three are the same anatomy under different
-whole-voxel shifts, so they fit equally well everywhere, the weights come out
-near-equal, and following the locally best one means inheriting that one
-atlas's warp error. Voting instead averages three independent errors, which is
-exactly what averaging is good at.
+The two rules agree, which is what this control checks. The three atlases are the
+same anatomy under different whole-voxel shifts, so they fit about equally well
+everywhere, their weights come out near-equal, and weighting neither helps nor
+costs anything.
 
-Read that as a statement about the fixture, not a ranking. On real cohorts the
+A rule that followed the single closest atlas would do worse, because it would
+inherit that one atlas's warp error where voting averages three. An earlier
+version of the joint rule did exactly that and scored 0.88, 0.95 and 0.91 here.
+Its weights ignored whether the atlases erred in the same voxels, which is the
+part of the method that keeps the weights spread
+([#1178](https://github.com/ryancinsight/ritk/issues/1178)).
+
+Read this as a statement about the fixture, not a ranking. On real cohorts the
 atlases are different brains that register with genuinely different local
 quality, which is the situation joint fusion was designed for and this
-synthetic one deliberately is not. What the control establishes is the boundary
-of the claim in [the chapter](../parcellation.md): majority voting is right
-when the atlases are interchangeable, and this is what "interchangeable" costs
-the alternative.
+synthetic one deliberately is not.
 
 ## What the example does not show
 

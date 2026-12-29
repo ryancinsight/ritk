@@ -30,6 +30,13 @@ retries = 0
 # Mark tests slow after 30 seconds and terminate hangs after 60 seconds.
 slow-timeout = { period = "30s", terminate-after = 2 }
 
+# Each coded round trip reads 409 CT frames twice and retains two volumes
+# of 107,216,896 samples each. Reserve the runner during each comparison
+# to avoid contention while keeping the full workload and 60 s deadline.
+[[profile.default.overrides]]
+filter = 'package(ritk-snap) & (test(burned_in_study_dialog_reopens_all_unmarked_ct_voxels) | test(native_coded_study_reopens_every_ct_and_mri_voxel))'
+threads-required = "num-test-threads"
+
 # Gradient-based registration integration tests (single-test binaries).
 # NOTE: test() matches the test *function* name, not the binary name.
 # Function names use inverted prefix: test_registration_bspline_3d (not

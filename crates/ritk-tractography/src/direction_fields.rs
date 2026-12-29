@@ -1,4 +1,4 @@
-use ritk_spatial::{Point, Vector};
+use ritk_spatial::{CartesianGridGeometry, Point, Vector};
 
 /// Build a tractography direction field from a single-voxel fODF.
 ///
@@ -62,11 +62,34 @@ pub fn fod_volume_direction_field<'a>(
 ///
 /// This is the whole-brain counterpart to [`dti_pev_direction_field`], which
 /// yields one fixed direction from a single voxel. Queries are in voxel-index
-/// space; see [`ritk_diffusion::maps::DtiVolume`] for the frame.
+/// space, while the direction is physical, so the two agree only on a grid with
+/// 1 mm voxels.
+#[deprecated(
+    since = "0.3.0",
+    note = "bends tracks on uneven voxels (#1207); use `dti_volume_direction_field_in_geometry`"
+)]
 pub fn dti_volume_direction_field<'a>(
     volume: &'a ritk_diffusion::maps::DtiVolume,
 ) -> impl Fn(&Point<3>) -> Option<Vector<3>> + 'a {
     move |point: &Point<3>| -> Option<Vector<3>> { volume.direction_at(point) }
+}
+
+/// Build a tractography direction field in physical space from a fitted DTI
+/// volume and the grid it was fitted on.
+///
+/// Queries are physical points in millimetres. Each is mapped to a voxel index
+/// for the lookup, and the eigenvector found there, which is a unit vector along
+/// the image axes, is rotated by the grid's direction cosines. Steps and turning
+/// angles are then physical on any grid (#1207).
+pub fn dti_volume_direction_field_in_geometry<'a>(
+    volume: &'a ritk_diffusion::maps::DtiVolume,
+    geometry: &'a CartesianGridGeometry<3>,
+) -> impl Fn(&Point<3>) -> Option<Vector<3>> + 'a {
+    move |point: &Point<3>| -> Option<Vector<3>> {
+        let index = geometry.index(point);
+        let along_axes = volume.direction_at(&Point::new(index.to_array()))?;
+        (*geometry.direction() * along_axes).normalized()
+    }
 }
 
 /// Build a whole-brain tractography direction field from a NODDI volume.

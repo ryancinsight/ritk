@@ -6,9 +6,19 @@ import tempfile
 from pathlib import Path
 
 from pydicom import dcmread
+from pydicom.datadict import tag_for_keyword
 from viewer import Viewer, require
 
 CT = Path(__file__).resolve().parents[2] / "test_data/3_head_ct_mridir/DICOM"
+DESCRIPTIONS = {
+    tag_for_keyword(name)
+    for name in (
+        "StudyDescription",
+        "SeriesDescription",
+        "DerivationDescription",
+        "ScheduledProcedureStepDescription",
+    )
+}
 
 
 def instance_files(folder):
@@ -44,12 +54,18 @@ def verify_copy(profile, folder):
             old.PatientID != copy.PatientID and old.PatientName != copy.PatientName,
             "original patient field persisted",
         )
-        for tag in ("StudyDate", "StudyDescription"):
-            require(old.get(tag), "expected populated original metadata")
-            if strict:
-                require(not copy.get(tag), "strict copy still contains " + tag)
-            else:
-                require(old.get(tag) == copy.get(tag), "basic copy changed " + tag)
+        require(
+            old.get("StudyDate") and old.get("StudyDescription"),
+            "expected populated original metadata",
+        )
+        if strict:
+            require(not copy.get("StudyDate"), "strict copy still contains StudyDate")
+        else:
+            require(old.StudyDate == copy.get("StudyDate"), "basic copy changed StudyDate")
+        require(
+            not any(e.tag in DESCRIPTIONS for e in copy.iterall()),
+            "description retained in " + profile + " copy",
+        )
         studies.add(copy.StudyInstanceUID)
         series.add(copy.SeriesInstanceUID)
         instances.add(copy.SOPInstanceUID)
@@ -80,6 +96,17 @@ def verify_copy(profile, folder):
     }
 
 
+def loaded_frame(frame):
+    # SetWindowPos changes the client size before the first full repaint.
+    # At 1004 x 704 the first plane starts at (276, 78). Check both chrome
+    # borders as well as the selected series before comparing image pixels.
+    return (
+        frame.getpixel((84, 220)) == (38, 87, 112)
+        and frame.getpixel((275, 80)) == (71, 81, 92)
+        and frame.getpixel((276, 77)) == (79, 88, 98)
+    )
+
+
 def rendered_planes(frame):
     # At 1004 x 704 the three planes begin at x=276 + 244*i. Stay inside
     # the image and below the metadata. Retain the original RGB bytes.
@@ -91,9 +118,7 @@ def rendered_planes(frame):
 def export(pid, folder, profile, evidence):
     viewer = Viewer(pid, evidence)
     try:
-        before = viewer.frame(
-            "loaded CT", lambda f: f.getpixel((84, 220)) == (38, 87, 112)
-        )
+        before = viewer.frame("loaded CT", loaded_frame)
         original = rendered_planes(before)
         require(all(min(p) < max(p) for p in original), "missing visible CT detail")
         before.save(evidence / "source.png")
@@ -126,7 +151,8 @@ def export(pid, folder, profile, evidence):
         reopened = viewer.frame(
             "reopened CT",
             lambda f: (
-                f.getpixel((267, 15)) == (35, 40, 47)
+                loaded_frame(f)
+                and f.getpixel((267, 15)) == (35, 40, 47)
                 and f.crop(badge).tobytes() != before.crop(badge).tobytes()
                 and rendered_planes(f) == original
             ),

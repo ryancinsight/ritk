@@ -24,7 +24,15 @@ impl NativeViewerSession {
         let target = self
             .compare_panels
             .iter()
-            .position(|panel| panel.series_index.is_none())
+            .position(|panel| {
+                // Derived images have no catalog row. Only a vacant slot
+                // can accept an automatic assignment.
+                #[cfg(not(target_arch = "wasm32"))]
+                if panel.app.primary_load_active() {
+                    return false;
+                }
+                panel.series_index.is_none() && panel.app.loaded.is_none()
+            })
             .map_or_else(
                 || self.compare_panels.len().saturating_add(1),
                 |index| index + 1,
@@ -55,7 +63,7 @@ impl NativeViewerSession {
         self.load_study_path(path)?;
         self.clear_registered();
         self.study_root = Some(path.to_path_buf());
-        self.exported_copy = None;
+        self.invalidate_export();
         Ok(())
     }
 
@@ -103,6 +111,8 @@ impl NativeViewerSession {
         #[cfg(target_arch = "wasm32")]
         {
             self.web_export = None;
+            self.web_review = None;
+            self.window_chrome.preview = None;
         }
         self.window_chrome.clear_subject();
         self.primary_series_index = Some(browser.active_index());

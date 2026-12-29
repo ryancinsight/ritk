@@ -75,6 +75,7 @@
 # Part IV — Registration Algorithms
 
 - [Classical Registration](classical_registration.md)
+- [Elastix Parameter Maps](elastix_parameter_maps.md)
   - [Example: Geometry Validation](examples/geometry_check.md)
   - [Example: DL Registration](examples/dl_registration.md)
   - [Example: DL Training](examples/dl_train.md)

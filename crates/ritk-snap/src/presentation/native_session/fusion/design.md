@@ -1,0 +1,67 @@
+# AsterSlice comparison fusion
+
+`asterslice study --metis-native --series-instance-uid A --compare-series-instance-uid B --fusion`
+opens two selected DICOM series and an independently navigable third pane.
+Replace A and B with distinct UIDs. Add `--capture frame.png` for the composed
+frame. Omitting `--fusion` retains ordinary side-by-side comparison.
+
+## Ownership and admission
+
+The two source panels retain their catalog entries, samples, browse order,
+windows and navigation state. The derived panel has no catalog entry. It owns
+an independent primary viewer and a secondary overlay, sharing immutable
+voxel storage with the selected sources. Measurements and annotations in
+that panel refer to the primary image. Replacing its volume drops the overlay.
+The overlay travels with its viewer through maximize, restore and close.
+Import PET and tracts on a source pane. Clearing these layers leaves the
+fusion intact. On unmatched planes, suppress image layers including segmentation. Keep
+the map and its undo history so returning to a matched plane restores the
+label composition.
+Storing a one-off bitmap would lose the blend on the next refresh.
+
+Before expanding the grid, require source-qualified spacing, one explicit
+study and frame of reference across every instance in both series, parallel
+coincident selected planes and at least one mapped secondary sample outside
+the stored padding mask. A frame UID alone cannot establish absence of
+motion. This display path does no registration, interpolation between planes
+or clinical validation.
+
+## Sampling and display
+
+For each primary voxel center x, map to the secondary lattice by
+`inverse(secondary_affine) * primary_affine * x`. Use the primary physical
+plane after its browse permutation. Match the same axis in the secondary
+grid and resolve its own acquired window or VOI table. Both the direct
+fusion renderer and the pane use `render::fusion::AlignedPlane` for geometry,
+nearest-sample selection and channel blending.
+
+The native overlay and each scalar source pane use the same display operation.
+Apply file windows and VOI tables in decoded modality units, including Bq/mL
+for calibrated PET. For a window, compute the offset from its center in source
+precision when exact samples are available. Padding contributes no coverage.
+A genuine black secondary pixel still contributes half the blend. Standalone
+fusion retains its explicit SUVbw window for qualified PET.
+
+The pane blends the secondary into the primary native-size RGBA image.
+A covered channel is `round((p + s) / 2)` for display bytes p and s. The sum
+is at most 510, so binary floating point represents both it and the half
+exactly. An uncovered pixel keeps its primary value. Apply the primary
+reading orientation and physical spacing once, after the blend. Scrolling
+beyond the shared field produces an explicitly unavailable pane until
+a matching plane is selected. The original panels remain accessible.
+
+## Synthetic verification
+
+`scripts/metis_synthetic.py --native target/debug/asterslice` generates
+distinct CT series with reversed filenames, asymmetric samples and
+slice-specific windows. The primary middle plane at x = 12 mm intersects
+the first secondary plane, while the second source displays its own middle
+plane at x = 14 mm. A 1 mm posterior offset at 0.5 mm per column leaves
+exactly two covered columns. Check opaque pixels in every oriented cell
+of both the two- and three-panel captures. Rejected inputs must report the
+specific failure and produce no capture. Session tests also exercise real
+wheel events, reordered slices, independent navigation, maximizing, restoring
+and closing the derived pane. Capture qualification is separate from
+visible desktop host qualification. Synthetic Part 10 session tests compare
+PET window and table output to analytic byte values, distinguish adjacent
+integers around 2^40 on every axis and reject padding-only overlap.

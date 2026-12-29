@@ -9,29 +9,31 @@
 //!
 //! **Symmetric force at voxel p:**
 //!
-//! f(p) = (F(p) − M_w(p)) · [∇F(p) + ∇M_w(p)] /
-//! (|∇F(p) + ∇M_w(p)|² / 4 + (F(p) − M_w(p))² / σâ‚“² + ε)
+//! f(p) = 2 · (F(p) − M_w(p)) · [∇F(p) + ∇M_w(p)] /
+//! (|∇F(p) + ∇M_w(p)|² + (F(p) − M_w(p))² / K + ε)
 //!
 //! where:
 //! - M_w(p) = M(p + D(p)) — current warp of M
 //! - ∇F(p) — gradient of the fixed image (constant)
 //! - ∇M_w(p) — gradient of the warped moving image (recomputed each iteration)
-//! - σâ‚“ — max_step_length parameter
-//! - ε = 1e-5 — numerical floor
+//! - K — `max_step_length` squared times the mean squared spacing
+//! - ε — numerical floor
 //!
-//! The |∇F + ∇M_w|² / 4 denominator term (dividing by 4 instead of 1) comes
-//! from the symmetric formulation where the combined gradient is the average of
-//! the two individual gradients, so the effective gradient magnitude is halved.
+//! Gradients are per millimetre, and each component of f is divided by its
+//! spacing to give a displacement in voxels.
+//!
+//! With the mean gradient ḡ = (∇F + ∇M_w)/2 and small differences this is the
+//! Gauss–Newton step (F − M_w) · ḡ / |ḡ|², the efficient second-order step of
+//! Vercauteren et al. (2009) and the one ITK's symmetric filters take.
 //!
 //! **Per-iteration update:**
 //! 1. Warp M with current D → M_w
 //! 2. Compute ∇F (fixed, cached) and ∇M_w (recomputed each iteration)
-//! 3. Compute symmetric forces f
-//! 4. Clamp |f| ≤ max_step_length
-//! 5. Optional fluid regularisation: smooth f with G_{σ_fluid}
-//! 6. Accumulate: D ← D + f
-//! 7. Diffusive regularisation: D ← G_{σ_diff} ∗ D
-//! 8. Compute MSE = mean((F − M_w)²) (reuses M_w from step 1)
+//! 3. Compute symmetric forces f, none longer than √K
+//! 4. Optional fluid regularisation: smooth f with G_{σ_fluid}
+//! 5. Accumulate: D ← D + f
+//! 6. Diffusive regularisation: D ← G_{σ_diff} ∗ D
+//! 7. Compute MSE = mean((F − M_w)²) (reuses M_w from step 1)
 //!
 //! # Memory discipline
 //! All scratch buffers are pre-allocated before the iteration loop.

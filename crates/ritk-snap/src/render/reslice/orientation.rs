@@ -5,9 +5,11 @@ use super::sampling::{
 };
 use super::{ResliceError, ResliceInterpolation, ReslicePlane};
 use crate::LoadedVolume;
+use aequitas::systems::si::{
+    quantities::Angle,
+    units::{Degree, Radian},
+};
 use thiserror::Error;
-
-const DEGREES_TO_RADIANS: f64 = std::f64::consts::PI / 180.0;
 
 /// Failure while constructing or moving an orientation-controlled plane.
 #[derive(Debug, Clone, PartialEq, Error)]
@@ -367,7 +369,7 @@ fn orthogonal_component(
 }
 
 fn rotate(vector: [f64; 3], axis: [f64; 3], degrees: f64) -> [f64; 3] {
-    let angle = degrees * DEGREES_TO_RADIANS;
+    let angle = Angle::from_unit::<Degree>(degrees).in_unit::<Radian>();
     let (sine, cosine) = angle.sin_cos();
     add_scaled(
         add_scaled(scale(vector, cosine), cross_product(axis, vector), sine),

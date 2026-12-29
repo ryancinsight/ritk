@@ -85,5 +85,18 @@ fn registered_pet_cursor_uses_source_units_and_visible_layers() -> Result<()> {
         std::fs::create_dir_all(&output)?;
         super::super::save_capture(&viewer.framebuffer, &output.join("registered-pet.png"))?;
     }
+    let before = viewer.views.each_ref().map(|v| v.frame.clone());
+    let state = viewer.registered.as_mut().context("registered PET")?;
+    super::apply(&mut state.model, 0, super::Control::TogglePetPalette)?;
+    assert_eq!(state.model.sample_suvbw(pt, point)?, sample);
+    viewer.refresh_frame()?;
+    assert_ne!(viewer.views[0].frame.rgba(), before[0].rgba());
+    for (view, prior) in viewer.views.iter().zip(&before).skip(1) {
+        assert_eq!(view.frame.rgba(), prior.rgba());
+    }
+    let state = viewer.registered.as_mut().context("registered PET")?;
+    super::apply(&mut state.model, 0, super::Control::TogglePetPalette)?;
+    viewer.refresh_frame()?;
+    assert_eq!(viewer.views[0].frame.rgba(), before[0].rgba());
     Ok(())
 }

@@ -27,7 +27,7 @@ use ritk_diffusion::csd::{estimate_fod, CsdConfig, ResponseFunction};
 use ritk_diffusion::dki::{diagnose_dki_scheme, estimate_dki, DkiEligibility, KtiConfig, KtiError};
 use ritk_diffusion::dti::{estimate_dti, DtiConfig};
 use ritk_diffusion_scheme::{
-    read_fsl_scheme, write_fsl_scheme, DiffusionWeighting, GradientFrame, GradientScheme,
+    read_fsl_scheme, write_fsl_scheme, DiffusionWeighting, FslAxes, GradientFrame, GradientScheme,
 };
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -72,7 +72,7 @@ fn load_scheme_from_fsl(bval_path: &Path, bvec_path: &Path) -> Option<GradientSc
     }
     let bval = std::fs::read_to_string(bval_path).ok()?;
     let bvec = std::fs::read_to_string(bvec_path).ok()?;
-    let scheme = read_fsl_scheme(&bval, &bvec).ok()?;
+    let scheme = read_fsl_scheme(&bval, &bvec, FslAxes::Voxel).ok()?;
     normalise_scheme(&scheme)
 }
 
@@ -170,9 +170,9 @@ fn prolate_signals(
 fn fsl_codec_round_trips_real_bvec() {
     let scheme = load_real_scheme().expect("dataset not available — run download.sh first");
 
-    let (bval_out, bvec_out) = write_fsl_scheme(&scheme);
-    let scheme_rt =
-        read_fsl_scheme(&bval_out, &bvec_out).expect("FSL round-trip must parse its own output");
+    let (bval_out, bvec_out) = write_fsl_scheme(&scheme, FslAxes::Voxel);
+    let scheme_rt = read_fsl_scheme(&bval_out, &bvec_out, FslAxes::Voxel)
+        .expect("FSL round-trip must parse its own output");
 
     assert_eq!(scheme_rt.len(), scheme.len());
     for (i, (orig, rt)) in scheme
@@ -290,9 +290,9 @@ fn edden_fsl_codec_round_trips() {
         scheme.len()
     );
 
-    let (bval_out, bvec_out) = write_fsl_scheme(&scheme);
-    let scheme_rt =
-        read_fsl_scheme(&bval_out, &bvec_out).expect("FSL round-trip must parse its own output");
+    let (bval_out, bvec_out) = write_fsl_scheme(&scheme, FslAxes::Voxel);
+    let scheme_rt = read_fsl_scheme(&bval_out, &bvec_out, FslAxes::Voxel)
+        .expect("FSL round-trip must parse its own output");
 
     assert_eq!(scheme_rt.len(), scheme.len());
     for (i, (orig, rt)) in scheme
@@ -560,6 +560,8 @@ fn interpolation_reduces_turn_limit_terminations() {
     )
     .expect("real series fits");
     let anisotropy = maps.fractional_anisotropy();
+    // The slab starts at slice `first`; a shifted origin changes no angle.
+    let geometry = series[0].grid_geometry().expect("Cartesian DWI grid");
 
     // A strided sample of confident white matter, so the comparison runs over
     // the same voxels in both modes without tracking the whole brain.
@@ -570,11 +572,11 @@ fn interpolation_reduces_turn_limit_terminations() {
         .step_by(29)
         .map(|(voxel, _)| {
             let plane = shape[1] * shape[2];
-            ritk_spatial::Point::new([
+            geometry.point(ritk_spatial::ContinuousIndex::new([
                 (voxel / plane) as f64,
                 ((voxel % plane) / shape[2]) as f64,
                 (voxel % shape[2]) as f64,
-            ])
+            ]))
         })
         .collect();
     assert!(
@@ -590,7 +592,7 @@ fn interpolation_reduces_turn_limit_terminations() {
         let tracks = ritk_tractography::euler_tractography(
             &seeds,
             ritk_tractography::TractographyConfig::default(),
-            ritk_tractography::dti_volume_direction_field(&volume),
+            ritk_tractography::dti_volume_direction_field_in_geometry(&volume, &geometry),
         )
         .expect("tracking succeeds");
 

@@ -1,6 +1,6 @@
 [package]
 name = "ritk-vtk"
-version = "0.7.0"
+version = "0.8.0"
 authors.workspace = true
 repository.workspace = true
 publish = true
@@ -9,7 +9,7 @@ description = "VTK-native data model and I/O for the RITK toolkit."
 keywords.workspace = true
 categories.workspace = true
 homepage.workspace = true
-readme.workspace = true
+readme = "README.md"
 license.workspace = true
 
 [dependencies]

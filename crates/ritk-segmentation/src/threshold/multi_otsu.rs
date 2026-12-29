@@ -239,7 +239,7 @@ pub fn compute_multi_otsu_thresholds_from_slice(
     let Some((x_min, x_max, n)) = finite_bounds(slice) else {
         return vec![0.0_f32; k_minus_1];
     };
-    if (x_max - x_min).abs() < f32::EPSILON {
+    if x_max <= x_min {
         return vec![x_min; k_minus_1];
     }
     // ITK histogram geometry (shared with the single-threshold calculators).

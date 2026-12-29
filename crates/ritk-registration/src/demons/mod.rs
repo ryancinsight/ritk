@@ -54,6 +54,7 @@ pub mod exact_inverse_diffeomorphic;
 pub mod inverse;
 pub mod level_set_motion;
 pub mod multires;
+mod step;
 pub mod symmetric;
 pub mod thirion;
 

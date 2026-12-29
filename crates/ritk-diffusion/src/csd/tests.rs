@@ -153,16 +153,28 @@ fn single_fibre_antipodal_symmetry() -> Result<(), CsdError> {
 }
 
 #[test]
-fn all_coefficients_are_non_negative() -> Result<(), CsdError> {
+fn fod_amplitudes_are_suppressed_non_negative() -> Result<(), CsdError> {
+    // CSD constrains fODF amplitude F(u) = H·f >= 0, NOT SH coefficients f_lm >= 0 (#1220).
     let scheme = scheme(60);
     let response = ResponseFunction::from_tensor(3_000.0, 0.0017, 0.0003, 8)?;
     let config = CsdConfig::new(8, weighting(50.0), NnlsConfig::default())?;
     let signals = tensor_signal(&scheme, [1.0, 0.0, 0.0], 1.0, 0.0017, 0.0003);
     let fod = estimate_fod(&scheme, &signals, &response, &config)?;
 
-    for (i, &c) in fod.coefficients().iter().enumerate() {
-        assert!(c >= 0.0, "coefficient {i} is negative: {c}");
+    let dirs = estimator::fibonacci_hemisphere(200);
+    let mut min_amp = f64::INFINITY;
+    let mut max_amp = f64::NEG_INFINITY;
+    for dir in dirs {
+        let val = fod.evaluate_at_direction(dir)?;
+        min_amp = min_amp.min(val);
+        max_amp = max_amp.max(val);
     }
+    assert!(max_amp > 0.0, "expected positive peak amplitude");
+    assert!(
+        min_amp / max_amp > -0.1,
+        "expected suppressed negative lobes, got min/max = {:.4}",
+        min_amp / max_amp
+    );
     Ok(())
 }
 
@@ -594,5 +606,80 @@ fn shape_is_ordered_x_fastest_not_like_image_shape() -> Result<(), CsdError> {
             .is_none(),
         "z = 3 is outside a volume 1 deep in z; a transposed shape would admit it"
     );
+    Ok(())
+}
+
+#[test]
+fn off_axis_fibres_are_recovered_without_coefficient_positivity_bias() -> Result<(), CsdError> {
+    // Regression test for #1220: constraining SH coefficients f_lm >= 0 made
+    // x-axis and diagonal fibres unrepresentable (79 deg and 63 deg errors).
+    let scheme = scheme(64);
+    let response = ResponseFunction::from_tensor(3_000.0, 0.0017, 0.0003, 8)?;
+    let config = CsdConfig::new(8, weighting(50.0), NnlsConfig::default())?;
+    let inv_s3 = 1.0 / 3.0_f64.sqrt();
+
+    for target in [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [inv_s3, inv_s3, inv_s3]] {
+        let signals = tensor_signal(&scheme, target, 1.0, 0.0017, 0.0003);
+        let fod = estimate_fod(&scheme, &signals, &response, &config)?;
+        let peaks = fod.find_peaks(60, 120, 0.2)?;
+        assert!(
+            !peaks.is_empty(),
+            "expected peak for target fibre {target:?}"
+        );
+        let p = peaks[0].direction;
+        let dot = (p[0] * target[0] + p[1] * target[1] + p[2] * target[2]).abs();
+        let angle_deg = dot.clamp(0.0, 1.0).acos().to_degrees();
+        assert!(
+            angle_deg < 10.0,
+            "target {target:?}: expected peak within 10 deg, got {angle_deg:.2} deg (peak={p:?})"
+        );
+        // True data residual must stay small relative to signal norm (~2.8 for 64 dirs),
+        // unlike coefficient-positivity NNLS which inflated residual ~100× off-z.
+        let dwi_norm: f64 = scheme
+            .directions()
+            .iter()
+            .zip(signals.iter())
+            .filter(|(d, _)| !d.weighting().is_unweighted())
+            .map(|(_, &s)| s * s)
+            .sum::<f64>()
+            .sqrt();
+        let rel_resid = fod.residual_norm() / dwi_norm;
+        assert!(
+            rel_resid < 0.08,
+            "target {target:?}: expected small relative data residual (<0.08), got {rel_resid:.4}"
+        );
+        // Valid single-fibre fODFs require negative even-order SH coefficients.
+        assert!(
+            fod.coefficients().iter().any(|&c| c < 0.0),
+            "target {target:?}: expected some negative SH coefficients in amplitude-constrained CSD"
+        );
+    }
+    Ok(())
+}
+
+/// Two fibres 60° apart with a disturbance, against `dipy.reconst.csdeconv.csdeconv`
+/// (DIPY 1.12.1) given the same matrices, `λ` and `τ`.
+#[test]
+fn a_crossing_matches_dipy() -> Result<(), CsdError> {
+    let scheme = scheme(60);
+    let response = ResponseFunction::from_tensor(3_000.0, 0.0017, 0.0003, 8)?;
+    let (first, second) = ([1.0, 0.0, 0.0], [0.5, 0.75_f64.sqrt(), 0.0]);
+    let mut signals = two_fibre_signal(&scheme, first, second, 0.6);
+    for (index, signal) in signals[1..].iter_mut().enumerate() {
+        *signal += 0.03 * (7.0 * index as f64).sin();
+    }
+    let estimator = CsdEstimator::new(&scheme, &response, &CsdConfig::default())?;
+    let fod = estimator.estimate(&signals)?;
+    for (direction, expected) in [
+        (first, 0.208724958),
+        (second, 0.135973101),
+        ([0.0, 0.0, 1.0], 0.00809777633),
+        ([0.6, 0.0, 0.8], 0.00446518191),
+    ] {
+        let got = fod.evaluate_at_direction(direction)?;
+        assert!((got - expected).abs() < 1e-7, "{got} for {expected}");
+    }
+    assert!((fod.residual_norm() - 0.161716403).abs() < 1e-7);
+    assert!(fod.nnls_converged());
     Ok(())
 }

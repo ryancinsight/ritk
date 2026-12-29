@@ -173,5 +173,49 @@ def verify_study_copy(case, page, url, root, fixture):
         page.keyboard.press("Escape")
         menu(1)
         case.assertTrue(case.after_paint(page)["loaded"])
+        # Reopen the same incomplete-clock study with a signed "PAT" label
+        # in the middle slice. Change the switch after confirming the code.
+        source = dcmread(paths[1])
+        source.BurnedInAnnotation = "NO"
+        pixels = bytearray(source.PixelData)
+        stamp = ["####...###..#####", "#...#.#...#...#..", "#...#.#...#...#..",
+                 "####..#####...#..", "#.....#...#...#..", "#.....#...#...#..",
+                 "#.....#...#...#.."]
+        for y, row in enumerate(stamp, 6):
+            for x, ink in enumerate(row, 8):
+                if ink == "#":
+                    offset = 2 * (512 * y + x)
+                    pixels[offset:offset + 2] = (2500).to_bytes(2, "little")
+        source.PixelData = bytes(pixels)
+        source.save_as(paths[1], enforce_file_format=True)
+        expected = bytearray(pixels)
+        for y in range(4, 15):
+            offset = 2 * (512 * y + 6)
+            expected[offset:offset + 42] = b"\x00\x80" * 21
+        case.assertFalse(case.load_study(page, url, paths)["maskBurnedText"])
+        menu(0)
+        page.keyboard.type("S2-99-017")
+        page.keyboard.press("Enter")
+        page.mouse.click(610, 506)
+        case.assertTrue(case.after_paint(page)["maskBurnedText"])
+        page.keyboard.press("Enter")
+        case.assertFalse(case.after_paint(page)["exportAvailable"])
+        with page.expect_download() as event:
+            page.keyboard.press("Enter")
+        case.assertEqual(event.value.suggested_filename, "AsterSlice-Coded-Masked-Review-Check-Clock.zip")
+        with ZipFile(event.value.path()) as archive:
+            for i, (path, name) in enumerate(zip(paths, archive.namelist(), strict=True)):
+                copy = dcmread(BytesIO(archive.read(name)))
+                case.assertEqual(copy.PatientID, "S2-99-017")
+                case.assertEqual(copy.StudyTime, "000000")
+                case.assertEqual(copy.PixelData, expected if i == 1 else dcmread(path).PixelData)
+        case.assertEqual(dcmread(paths[1]).PixelData, pixels)
+        page.keyboard.press("Escape")
+        menu(1)
+        case.assertTrue(case.after_paint(page)["loaded"])
+        menu(0)
+        page.keyboard.press("F2")
+        case.assertFalse(case.after_paint(page)["maskBurnedText"])
+        page.keyboard.press("Escape")
     finally:
         page.remove_listener("download", record)

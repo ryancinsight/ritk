@@ -32,7 +32,9 @@
 use super::grayscale::SliceVoi;
 use super::{GrayscalePresentation, NamedColorMap, WindowLevel};
 use crate::LoadedVolume;
-use iris::color::{ColorMap, Normalized};
+
+mod scalar;
+pub(super) use scalar::SourceDisplay;
 
 // ── SliceRenderer ─────────────────────────────────────────────────────────────
 
@@ -128,14 +130,12 @@ impl RgbaImage {
     /// (perceptual gamma in, multiply by linear alpha, gamma out), so pixel
     /// values are identical to the ones hosts consumed before.
     pub(crate) fn from_rgba_unmultiplied(size: [usize; 2], rgba: &[u8]) -> Self {
-        assert_eq!(
-            size[0].saturating_mul(size[1]).saturating_mul(4),
-            rgba.len()
-        );
-        let pixels = rgba
-            .chunks_exact(4)
-            .flat_map(|p| premultiply_pixel(p[0], p[1], p[2], p[3]))
-            .collect();
+        let byte_len = size[0].saturating_mul(size[1]).saturating_mul(4);
+        assert_eq!(byte_len, rgba.len());
+        let mut pixels = Vec::with_capacity(byte_len);
+        for p in rgba.chunks_exact(4) {
+            pixels.extend_from_slice(&premultiply_pixel(p[0], p[1], p[2], p[3]));
+        }
         Self::new(size, pixels)
     }
 
@@ -147,11 +147,12 @@ impl RgbaImage {
 
     /// Build an opaque image from RGB bytes (alpha 255 everywhere).
     pub(crate) fn from_rgb(size: [usize; 2], rgb: &[u8]) -> Self {
-        assert_eq!(size[0].saturating_mul(size[1]).saturating_mul(3), rgb.len());
-        let pixels = rgb
-            .chunks_exact(3)
-            .flat_map(|p| [p[0], p[1], p[2], 255])
-            .collect();
+        let pixel_count = size[0].saturating_mul(size[1]);
+        assert_eq!(pixel_count.saturating_mul(3), rgb.len());
+        let mut pixels = Vec::with_capacity(pixel_count.saturating_mul(4));
+        for p in rgb.chunks_exact(3) {
+            pixels.extend_from_slice(&[p[0], p[1], p[2], 255]);
+        }
         Self::new(size, pixels)
     }
 
@@ -330,39 +331,21 @@ fn write_scalar_rgba(
     rgba: &mut [u8],
 ) {
     let (axis, slice, width) = plane;
-    // A table indexes the calibrated value, so exact offsets apply to windows only.
-    let window = match voi {
-        SliceVoi::Window(window) => Some(window),
-        SliceVoi::Table(_) => None,
-    };
-    let precise = window.is_some()
-        && volume
-            .metadata
-            .as_deref()
-            .is_some_and(|m| m.slices.iter().any(|s| s.exact_pixels.is_some()));
+    let display = SourceDisplay::new(volume, presentation, voi);
     let fixed = slice.min(volume.shape[axis].saturating_sub(1));
+    let colors = super::palette(colormap);
     for (index, (&value, output)) in pixels.iter().zip(rgba.chunks_exact_mut(4)).enumerate() {
-        let offset = if precise {
-            let row = index / width;
-            let col = index % width;
-            let voxel = match axis {
-                0 => [fixed, row, col],
-                1 => [row, fixed, col],
-                _ => [row, col, fixed],
-            };
-            window.and_then(|wl| volume.window_offset(voxel, wl.center))
-        } else {
-            None
+        let row = index / width;
+        let col = index % width;
+        let voxel = match axis {
+            0 => [fixed, row, col],
+            1 => [row, fixed, col],
+            _ => [row, col, fixed],
         };
-        if volume.is_slice_sample_padding(axis, slice, width, index) {
-            output.copy_from_slice(&[0, 0, 0, 255]);
-            continue;
-        }
-        let byte = match (offset, window) {
-            (Some(delta), Some(wl)) => presentation.apply(WindowLevel::new(0., wl.width), delta),
-            _ => presentation.apply_voi(voi, f64::from(value)),
-        };
-        output.copy_from_slice(&colormap.sample(Normalized::from_u8(byte)).to_rgba8());
+        let color = display
+            .intensity(voxel, value)
+            .map_or([0, 0, 0, 255], |byte| colors[usize::from(byte)]);
+        output.copy_from_slice(&color);
     }
 }
 
