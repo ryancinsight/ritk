@@ -45,3 +45,4 @@ pub(super) fn native_image(
 }
 
 mod enhanced_pet;
+mod pet_reference;

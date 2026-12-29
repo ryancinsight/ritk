@@ -171,9 +171,14 @@ pub(super) fn frame_groups(
             );
             return Ok(vec![PetFrameGroup {
                 dimensions: Vec::new(),
-                frames: (0..instance.info.n_frames)
-                    .map(|local| FrameAddress { source, local })
-                    .collect(),
+                // A static acquisition can also be stored in descending order.
+                // Use the same address permutation as the scalar volume reader,
+                // before decoding stored values, transforms and padding.
+                frames: super::reader::ascending_frame_order(instance).unwrap_or_else(|| {
+                    (0..instance.info.n_frames)
+                        .map(|local| FrameAddress { source, local })
+                        .collect()
+                }),
             }]);
         }
     }

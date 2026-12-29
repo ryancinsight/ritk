@@ -8,6 +8,12 @@
 
 # CHANGELOG
 
+## ritk-io 0.21.0 (unreleased)
+
+### Fixed
+
+- Order static Enhanced PET samples, masks and calibration by patient position. Reject invalid multiframe pixel spacing without a panic.
+
 ## AsterSlice 0.19.1 desktop preview
 
 [Download the apps and illustrated manual](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.19.1). This preview includes the 0.19.0 and 0.18.1 changes below. The corresponding ritk-io 0.20.2 library remains unpublished.
