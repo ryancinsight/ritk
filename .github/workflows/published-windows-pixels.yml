@@ -1,7 +1,7 @@
-name: AsterSlice 0.16.0 published Windows pixel verification
+name: AsterSlice 0.16.0 Windows JPEG 2000 rounding check
 on:
   push:
-    branches: [verify/asterslice-016-windows-pixels]
+    branches: [verify/asterslice-016-windows-wavelet]
 permissions:
   contents: read
 jobs:
@@ -43,6 +43,15 @@ jobs:
           cargo build --release --locked --target x86_64-pc-windows-msvc --package ritk-dicom --example read_study_samples
       - name: Open, anonymize, reopen and compare every signed stored sample
         run: python -u scripts/qualify_study/published_pixels.py portable/AsterSlice-0.16.0-Windows-x64.exe evidence target/x86_64-pc-windows-msvc/release/examples/read_study_samples.exe
+      - name: Keep the exact public phantom codestreams for local numerical replay
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mridir-public-wavelet-inputs
+          path: |
+            evidence/fixture.txt
+            evidence/*/j2k-detail/streams.bin
+          if-no-files-found: error
+          retention-days: 1
       - name: Preserve aggregate results and cropped report dialogs
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

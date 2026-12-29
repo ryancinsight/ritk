@@ -28,6 +28,7 @@ EXE_DIGEST = "ace031172efa2bb15b5fe31507886307b3213bfc218b68d7e997e20ab455d8db"
 MODES = {
     "j2k-lossless": JPEG2000Lossless,
     "j2k-lossy": JPEG2000,
+    "j2k-detail": JPEG2000,
     "jpeg-ls-near": JPEGLSNearLossless,
 }
 FIELDS = (
@@ -63,7 +64,7 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def encode(original, pixels, uid):
+def encode(original, pixels, uid, level):
     require(pixels.dtype == np.int16 and pixels.shape == (512, 512), "source layout")
     require(original.BitsStored == original.BitsAllocated == 16, "source precision")
     if uid == JPEGLSNearLossless:
@@ -77,7 +78,7 @@ def encode(original, pixels, uid):
             codecformat="J2K",
             bitspersample=16,
             numthreads=1,
-            **({"level": 25} if uid == JPEG2000 else {}),
+            **({"level": level} if uid == JPEG2000 else {}),
         )
         method = "ISO_15444_1"
     original.file_meta.TransferSyntaxUID = uid
@@ -167,7 +168,7 @@ def inspect(source_dir, inputs, saved, count, uid, hashes, decoded):
     streams = hashlib.sha256()
     external = DecoderComparison()
     second_build = DecoderComparison() if uid != JPEGLSNearLossless else None
-    changed = samples = differences = peak = warnings = 0
+    changed = samples = differences = peak = warnings = flat = 0
     for number in sorted(encoded):
         path = encoded[number]
         require(digest(path) == hashes[path.name], "app altered source file")
@@ -189,6 +190,7 @@ def inspect(source_dir, inputs, saved, count, uid, hashes, decoded):
         native = np.fromfile(decoded / path.name, dtype="<f4").reshape(512, 512)
         expected = native.astype("<i2")
         require(np.array_equal(native, expected), "non-integral or out-of-range sample")
+        flat += int(expected.max() == expected.min())
         original = pydicom.dcmread(originals[number]).pixel_array
         changed += int(np.count_nonzero(original != expected))
         copy = pydicom.dcmread(copies[number])
@@ -243,6 +245,7 @@ def inspect(source_dir, inputs, saved, count, uid, hashes, decoded):
     return {
         "images": len(copies),
         "samples": samples,
+        "constant_images": flat,
         "acquisition_changes": changed,
         "unequal_samples": differences,
         "maximum_absolute_error": peak,
@@ -259,15 +262,23 @@ def inspect(source_dir, inputs, saved, count, uid, hashes, decoded):
 
 def run_case(exe, reader, evidence, root, count, mode):
     uid = MODES[mode]
+    level = 90 if mode == "j2k-detail" else 25
     evidence.mkdir(parents=True)
     with tempfile.TemporaryDirectory() as temp:
         inputs, saved = Path(temp) / "input", Path(temp) / "output"
         inputs.mkdir()
         saved.mkdir()
         hashes = {}
-        for number, path in files(root, count).items():
+        streams = bytearray()
+        for number, path in sorted(files(root, count).items()):
             obj = pydicom.dcmread(path)
-            encode(obj, obj.pixel_array, uid)
+            encode(obj, obj.pixel_array, uid, level)
+            if mode == "j2k-detail":
+                # The public phantom's bare codestreams allow exact replay on other
+                # CPUs without re-encoding or including DICOM headers.
+                (frame,) = generate_frames(obj.PixelData, number_of_frames=1)
+                streams.extend(len(frame).to_bytes(8, "little"))
+                streams.extend(frame)
             target = inputs / f"{number:06}.dcm"
             obj.save_as(target, enforce_file_format=True)
             hashes[target.name] = digest(target)
@@ -289,6 +300,7 @@ def run_case(exe, reader, evidence, root, count, mode):
         result = inspect(root, inputs, saved, count, uid, hashes, decoded)
         result.update(
             mode=mode,
+            jpeg2000_level=level if uid == JPEG2000 else None,
             modality=pydicom.dcmread(
                 next(inputs.glob("*.dcm")), stop_before_pixels=True
             ).Modality,
@@ -297,6 +309,13 @@ def run_case(exe, reader, evidence, root, count, mode):
             gui_seconds=round(elapsed, 3),
             exe_sha256=digest(exe),
         )
+        if mode == "j2k-detail":
+            require(result["constant_images"] == 0, "detail fixture collapsed")
+            require(
+                hashlib.sha256(streams).hexdigest() == result["compressed_sha256"],
+                "replay frame mismatch",
+            )
+            (evidence / "streams.bin").write_bytes(streams)
         (evidence / "verified.json").write_text(json.dumps(result, indent=2))
         print(json.dumps(result), flush=True)
         # The uncompressed export must always equal the native decoded source
@@ -333,6 +352,11 @@ def main(exe, folder, reader):
     (folder / "platform.json").write_text(json.dumps(host, indent=2))
     print(json.dumps(host), flush=True)
     errors = []
+    (folder / "fixture.txt").write_text(
+        "TCIA MRI-DIR public phantom, Ger et al., https://doi.org/10.7937/K9/TCIA.2018.3f08iejt\n"
+        "CC BY 4.0 https://creativecommons.org/licenses/by/4.0/\n"
+        "Changed to lossy JPEG 2000 level 90. Each frame starts with its 8-byte little-endian length.\n"
+    )
     for mode in MODES:
         for root, n, name in [(MR, 94, "MR"), (CT, 409, "CT")]:
             print("Starting", name, mode, flush=True)
