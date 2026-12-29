@@ -2,7 +2,7 @@
 mod memory;
 use memory::{LIVE, PEAK};
 use ritk_spatial::Direction;
-use ritk_subject::{Grid, Subject};
+use ritk_subject::{Curation, Grid, Subject, Target};
 use ritk_transform::{BSplineTransform, TransformDescription as R};
 use std::{fs::File, io::Write, sync::atomic::Ordering::Relaxed};
 
@@ -11,6 +11,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut out = std::io::stdout().lock();
     for size in [16usize, 64, 96] {
         let mut s = Subject::new("synthetic")?;
+        s.add_agent("user", "reader")?;
+        s.add_timepoint("a", "baseline")?;
+        s.add_timepoint("b", "follow-up")?;
         for id in ["a", "b"] {
             s.add_grid(
                 id,
@@ -36,6 +39,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let p = [3.125, 4.5, 2.375];
         let expected = map.map_point(p);
         s.add_mapping("field", "a", "b", map)?;
+        s.add_points("tip", "a", "user", p.to_vec())?;
+        s.record(Curation {
+            agent: "user".into(),
+            target: Target::Mapping("field".into()),
+            action: "review".into(),
+        })?;
         let path = std::path::Path::new(&dir).join(format!("synthetic-{size}.h5"));
         let f = File::create_new(&path)?;
         let before = LIVE.load(Relaxed);
