@@ -1,5 +1,5 @@
 //! Bounded directory snapshot with deferred content probes.
-use super::super::detection::probe_file;
+use super::super::detection::{dicom_name, probe};
 use super::{is_dicomdir, read_dicomdir, DicomReadBudget, Membership};
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
@@ -9,6 +9,45 @@ use std::path::{Path, PathBuf};
 pub(in crate::format::dicom) enum Directory {
     Indexed(Vec<PathBuf>),
     Loose(Vec<PathBuf>),
+}
+
+#[cfg(any(windows, all(test, not(target_arch = "wasm32"))))]
+mod ordered;
+
+/// The handle, if present, is just a prefix hint. The budgeted reader
+/// separately opens and validates every admitted path before parsing it.
+struct Candidate {
+    path: PathBuf,
+    handle: Option<std::fs::File>,
+}
+
+fn named_candidate(path: &Path, include_acr: bool) -> bool {
+    dicom_name(path)
+        || (include_acr
+            && path
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("acr")))
+}
+
+fn open_candidate(path: PathBuf, include_acr: bool, selected: Option<&Path>) -> Result<Candidate> {
+    let named = selected == Some(path.as_path()) || named_candidate(&path, include_acr);
+    let handle = if named {
+        None
+    } else {
+        Some(std::fs::File::open(&path).context("failed to open a DICOM directory entry")?)
+    };
+    Ok(Candidate { path, handle })
+}
+
+impl Candidate {
+    fn probe(self) -> Result<Option<PathBuf>> {
+        if let Some(file) = self.handle {
+            if !probe(file).context("failed to probe a DICOM directory entry")? {
+                return Ok(None);
+            }
+        }
+        Ok(Some(self.path))
+    }
 }
 
 impl Directory {
@@ -22,21 +61,35 @@ impl Directory {
             Self::Loose(paths) => (paths, false),
         };
         entries.into_iter().filter_map(move |entry| {
-            if indexed
-                || selected == Some(entry.as_path())
-                || (include_acr
-                    && entry
-                        .extension()
-                        .is_some_and(|e| e.eq_ignore_ascii_case("acr")))
-            {
+            if indexed {
                 return Some(Ok(entry));
             }
-            match probe_file(&entry).context("failed to probe a DICOM directory entry") {
-                Ok(true) => Some(Ok(entry)),
-                Ok(false) => None,
-                Err(error) => Some(Err(error)),
-            }
+            open_candidate(entry, include_acr, selected)
+                .and_then(Candidate::probe)
+                .transpose()
         })
+    }
+
+    pub(in crate::format::dicom) fn stream(
+        self,
+        mut accept: impl FnMut(PathBuf) -> Result<()>,
+    ) -> Result<()> {
+        #[cfg(not(windows))]
+        let source = self;
+        #[cfg(windows)]
+        let source = match self {
+            Self::Loose(paths)
+                if paths.len() > 1 && paths.iter().any(|p| !named_candidate(p, true)) =>
+            {
+                let width = std::thread::available_parallelism()
+                    .context("failed to determine DICOM file opener count")?;
+                return ordered::visit(paths, width, accept);
+            }
+            other => other,
+        };
+        source
+            .candidates(true, None)
+            .try_for_each(|item| accept(item?))
     }
 }
 

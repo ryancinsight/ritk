@@ -4,6 +4,7 @@
 
 - [x] [patch] At `09ded0095`, the [three-file test](../crates/ritk-snap/src/presentation/native_session/tests/streaming/unindexed.rs) saw just the first header. Each callback now precedes the next probe. The final stack matches the synchronous catalog, including member order.
 - [x] [patch] Admit exactly two planes at the measured byte ceiling. Reduce the count or byte allowance by one and require one provisional header, a budget error and no complete stack.
+- [x] [patch] On [Windows 11](https://github.com/ryancinsight/atlas/actions/runs/52532148959), 16,384 cold prefix reads took 76.853 s on one worker and 4.379 s with 24. The first fix restored linked scrolling and idle updates but missed the third-card deadline. [Overlapping opens alone](https://github.com/ryancinsight/atlas/actions/runs/52533515120) allowed the reader to probe and read all 46,202,880 bytes in order in 8.465 s. These measurements exclude parsing and rendering.
 - [ ] [patch] Reopen both desktop packages. Repeat the [16,384-file import](../scripts/qualify_study/verify.py) on Windows 11 with the original deadlines and verify linked scrolling, realignment and cancellation.
 
 ### AsterSlice 0.19.0 region editing

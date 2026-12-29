@@ -32,7 +32,7 @@ fn native_prefix_hint(bytes: &[u8]) -> bool {
     false
 }
 
-fn dicom_name(path: &Path) -> bool {
+pub(super) fn dicom_name(path: &Path) -> bool {
     ImageFormat::from_path(path) == Some(ImageFormat::Dicom)
         || path
             .extension()
@@ -59,15 +59,11 @@ pub fn is_likely_dicom_input_bytes(name: &str, bytes: &[u8]) -> bool {
 /// No more than 132 bytes are read for the content probe.
 #[must_use]
 pub fn is_likely_dicom_input_file(path: &Path) -> bool {
-    probe_file(path).unwrap_or(false)
+    dicom_name(path) || std::fs::File::open(path).and_then(probe).unwrap_or(false)
 }
 
 /// Discovery distinguishes a missing member from a readable sidecar.
-pub(super) fn probe_file(path: &Path) -> std::io::Result<bool> {
-    if dicom_name(path) {
-        return Ok(true);
-    }
-    let mut file = std::fs::File::open(path)?;
+pub(super) fn probe(mut file: std::fs::File) -> std::io::Result<bool> {
     let mut header = [0_u8; 132];
     let mut used = 0;
     while used < header.len() {

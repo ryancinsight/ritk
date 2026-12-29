@@ -12,7 +12,7 @@
 
 ### Fixed
 
-- [patch] Report each recognized image before probing the next file in a folder without a DICOMDIR. Previously, the desktop counters could stop advancing while the viewer opened every extensionless file to check its prefix. Keep previously loaded stacks interactive during discovery.
+- [patch] Report each recognized image before probing the next file in a folder without a DICOMDIR. Previously, the desktop counters could stop advancing while the viewer opened every extensionless file to check its prefix. Keep previously loaded stacks interactive during discovery. On Windows, overlap file opens while reading and validating each header in order.
 
 ## AsterSlice 0.19.0 (unreleased)
 

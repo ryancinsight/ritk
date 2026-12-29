@@ -27,7 +27,11 @@ pub(in crate::format::dicom) fn decode_planes<T: Send>(
 
 /// Enforce the same actual-byte ceiling for streamed and parallel parsing,
 /// even if a member grows between preflight and its bounded read.
-fn read_member(path: &Path, budget: &DicomReadBudget, total: &mut usize) -> Result<Vec<u8>> {
+pub(super) fn read_member(
+    path: &Path,
+    budget: &DicomReadBudget,
+    total: &mut usize,
+) -> Result<Vec<u8>> {
     let bytes = read_file_with_budget(path, &budget.parser())
         .context("failed to read discovered DICOM member")?;
     *total = total
@@ -37,25 +41,6 @@ fn read_member(path: &Path, budget: &DicomReadBudget, total: &mut usize) -> Resu
         .checked_retained_bytes(*total)
         .context("DICOM catalog encoded bytes exceed budget")?;
     Ok(bytes)
-}
-
-/// Interactive discovery: only one encoded member is live. Notify the
-/// observer before the next read, even for folders smaller than a batch.
-pub(super) fn stream_members<P: AsRef<Path>, T>(
-    paths: impl IntoIterator<Item = Result<P>>,
-    budget: &DicomReadBudget,
-    parse: impl Fn(&mut P, Vec<u8>) -> Result<Option<T>>,
-    mut observe: impl FnMut(T) -> Result<()>,
-) -> Result<()> {
-    let mut total = 0;
-    for path in paths {
-        let mut path = path?;
-        let bytes = read_member(path.as_ref(), budget, &mut total)?;
-        if let Some(item) = parse(&mut path, bytes)? {
-            observe(item)?;
-        }
-    }
-    Ok(())
 }
 
 /// Read on the caller thread to honor thread-local FileReadCancel. Parse in

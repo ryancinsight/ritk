@@ -1,5 +1,5 @@
 //! Publish exactly one complete membership group at each certified boundary.
-use super::super::{members::stream_members, DicomDisplayEvent};
+use super::super::{members::read_member, DicomDisplayEvent};
 use super::{limits, parser, partition, DicomReadBudget, Member};
 use crate::format::dicom::reader::dicomdir::{directory, Directory, Membership};
 use anyhow::{ensure, Result};
@@ -20,17 +20,6 @@ pub(in crate::format::dicom::series) fn visit(
     } else {
         false
     };
-    let mut declared = 0;
-    // This iterator owns a bounded Vec. Its greatest ordinal fits usize.
-    // Probe the next loose path only once the visitor accepts this image.
-    let entries = source.candidates(true, None).enumerate().map(|(i, path)| {
-        let path = path?;
-        if !indexed {
-            limits::check_count(i + 1, budget)?;
-            limits::charge(&path, budget, &mut declared)?;
-        }
-        Ok(path)
-    });
     let mut remaining = HashMap::new();
     for &uid in index.values() {
         *remaining.entry(uid).or_insert(0usize) += 1;
@@ -52,7 +41,19 @@ pub(in crate::format::dicom::series) fn visit(
     };
     let mut groups = HashMap::<_, Vec<Member>>::new();
     let mut unindexed = Vec::new();
-    stream_members(entries, budget, read, |member| {
+    let (mut count, mut declared, mut actual) = (0, 0, 0);
+    source.stream(|mut path| {
+        if !indexed {
+            // At most one increment per entry of the bounded directory Vec.
+            count += 1;
+            limits::check_count(count, budget)?;
+            limits::charge(&path, budget, &mut declared)?;
+        }
+        let bytes = read_member(&path, budget, &mut actual)?;
+        let Some(member) = read(&mut path, bytes)? else {
+            return Ok(());
+        };
+
         match &member {
             Member::Series(row, frames) => {
                 let uid = row.uid;
