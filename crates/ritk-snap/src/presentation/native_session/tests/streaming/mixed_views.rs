@@ -352,7 +352,15 @@ fn explicit_file_chooses_the_catalog_stack_even_when_grid_sizes_match() -> Resul
                 assert_eq!(volume.data.as_slice(), [vec![1.; 8], vec![3.; 8]].concat());
             }
         }
-        assert!(crate::dicom::load_volume_from_series_uid(root.path(), "2.25.77").is_err());
+        let error = info_span!("act", selection = "UID").in_scope(|| {
+            crate::dicom::load_volume_from_series_uid(root.path(), "2.25.77")
+                .expect_err("a shared UID does not identify one stack")
+        });
+        let _assert = info_span!("assert", selection = "UID").entered();
+        assert_eq!(
+            error.to_string(),
+            "SeriesInstanceUID identifies more than one echo, phase, or acquisition stack"
+        );
     }
     Ok(())
 }
@@ -368,6 +376,10 @@ fn explicit_file_cannot_hide_a_grid_error_in_the_same_ordinary_stack() -> Result
     let result = info_span!("act")
         .in_scope(|| crate::dicom::load_volume_from_path(source.path().join("slice-1.dcm")));
     let _assert = info_span!("assert").entered();
-    assert!(result.is_err());
+    let error = result.expect_err("a geometry mismatch cannot be reclassified as a scout");
+    assert_eq!(
+        error.root_cause().to_string(),
+        "inconsistent image dimensions within selected DICOM series"
+    );
     Ok(())
 }
