@@ -76,7 +76,10 @@ impl NativeViewerSession {
             "Open two series with F4 or select the third fusion pane."
         );
         if replacing {
-            ensure!(self.active_app().can_replace_fusion(), "Keep measurements and labels on their original grid. Close the fusion pane before changing sources.");
+            ensure!(
+                self.active_app().can_replace_fusion(),
+                "Keep measurements and settings on their original grid. Close the fusion pane before changing sources."
+            );
         }
         let other = &self.compare_panels[0];
         ensure!(

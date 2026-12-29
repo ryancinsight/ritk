@@ -136,3 +136,64 @@ fn native_fusion_reverses_the_pair_but_refuses_to_drop_an_annotation() -> Result
     ));
     Ok(())
 }
+
+#[test]
+fn native_fusion_uses_secondary_voi_before_threshold_and_palette() -> Result<()> {
+    let _trace = crate::tests::trace();
+    let dir = tempfile::tempdir()?;
+    let mut session = tracing::info_span!("arrange").in_scope(|| -> Result<_> {
+        write(dir.path())?;
+        modality::pet_series(dir.path())?;
+        let mut session = comparison(dir.path(), "2.25.110021.3")?;
+        session.refresh_frame()?;
+        select(&mut session, 0)?;
+        Ok(session)
+    })?;
+    let original = session.compare_panels[0].view.frame().rgba().to_vec();
+    tracing::info_span!("act").in_scope(|| select(&mut session, 6))?;
+    // Only the first two columns overlap. Hot spans three 85-code ramps.
+    let hot = [
+        [0, 0, 0, 255],
+        [255, 51, 0, 255],
+        [94, 94, 94, 255],
+        [100, 100, 100, 255],
+        [255, 129, 0, 255],
+        [255, 255, 63, 255],
+        [70, 70, 70, 255],
+        [76, 76, 76, 255],
+    ];
+    tracing::info_span!("assert").in_scope(|| {
+        assert_eq!(
+            session.compare_panels[1].view.frame().rgba(),
+            hot.as_flattened()
+        );
+    });
+    // Select Grayscale by name. ADMIN activity 0, 4000,
+    // 5000, 7500 Bq/mL maps to 0, 102, 128, 191 with C=5000 W=10001.
+    select(&mut session, 7)?;
+    let row = crate::render::NamedColorMap::ALL
+        .iter()
+        .position(|&map| map == crate::render::NamedColorMap::Grayscale)
+        .context("Missing grayscale palette")?;
+    click(&mut session, 125, 44 + 28 * i32::try_from(row)?)?;
+    for (item, expected) in [
+        (8, [0, 102, 94, 100, 128, 191, 70, 76]),
+        (10, [82, 88, 94, 100, 128, 191, 70, 76]),
+        (11, P1),
+        (8, [0, 102, 94, 100, 128, 191, 70, 76]),
+        // Raise center by a quarter width, then restore the file VOI.
+        (15, [0, 38, 94, 100, 64, 128, 70, 76]),
+        (16, [0, 102, 94, 100, 128, 191, 70, 76]),
+        // Half the original width around C=5000.
+        (12, [0, 77, 94, 100, 128, 255, 70, 76]),
+        (13, [0, 102, 94, 100, 128, 191, 70, 76]),
+    ] {
+        tracing::info_span!("act", item).in_scope(|| select(&mut session, item))?;
+        let _assert = tracing::info_span!("assert", item).entered();
+        check(session.compare_panels[1].view.frame(), expected);
+        assert!(session.series_panel_label(2)?.contains("Fusion 100%"));
+        check(session.views[0].frame(), P1);
+        assert_eq!(session.compare_panels[0].view.frame().rgba(), original);
+    }
+    Ok(())
+}

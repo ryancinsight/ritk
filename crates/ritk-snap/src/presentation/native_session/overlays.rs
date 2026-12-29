@@ -8,6 +8,7 @@ pub(super) enum Action {
     Pet,
     Opacity,
     FusionOpacity,
+    Adjust(crate::app::overlays::fusion::Adjustment),
     ExportPet,
     Clear,
 }
@@ -15,6 +16,7 @@ pub(super) enum Action {
 impl Action {
     pub(super) fn apply(self, app: &mut SnapApp) -> bool {
         let result = match self {
+            Self::Adjust(setting) => app.adjust_fusion(setting).map(Some),
             Self::FusionOpacity => Ok(app.overlays.cycle_fusion().map(str::to_owned)),
             Self::Clear => {
                 app.overlays.clear_imports();

@@ -23,6 +23,7 @@ pub(crate) struct AlignedPlane<'a> {
     primary: AffineTransform,
     secondary: AffineTransform,
     source: FusedSliceParams<'a>,
+    minimum: u8,
     display: SecondaryDisplay<'a>,
     colors: [[u8; 4]; 256],
 }
@@ -69,6 +70,7 @@ impl<'a> AlignedPlane<'a> {
         Ok(Self {
             primary: target,
             secondary,
+            minimum: 0,
             display,
             colors: palette(source.colormap),
             source,
@@ -114,6 +116,11 @@ impl<'a> AlignedPlane<'a> {
         let Some(byte) = self.sample(voxel)? else {
             return Ok(false);
         };
+        // A threshold hides the color but does not remove geometric
+        // coverage. Even a fully suppressed plane still shows the primary.
+        if byte < self.minimum {
+            return Ok(true);
+        }
         let color = self.colors[usize::from(byte)];
         for (p, s) in rgb[..3].iter_mut().zip(color) {
             *p = ((1.0 - alpha) * f32::from(*p) + alpha * f32::from(s)).round() as u8;
@@ -124,6 +131,11 @@ impl<'a> AlignedPlane<'a> {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl AlignedPlane<'_> {
+    pub(crate) fn with_threshold(mut self, minimum: u8) -> Self {
+        self.minimum = minimum;
+        self
+    }
+
     pub(crate) fn intersects(
         &self,
         primary: &LoadedVolume,

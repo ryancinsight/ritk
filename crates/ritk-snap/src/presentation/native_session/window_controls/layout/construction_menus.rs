@@ -164,6 +164,8 @@ pub(super) fn menu_item_count(
         Menu::AdvancedAnonymize => ADVANCED_ITEMS.len(),
         #[cfg(not(target_arch = "wasm32"))]
         Menu::Fusion => fusion::items(app).len(),
+        #[cfg(not(target_arch = "wasm32"))]
+        Menu::FusionPalette => crate::render::NamedColorMap::ALL.len(),
         Menu::View => {
             let base = if workspace_layout.is_grid() { 8 } else { 7 };
             base + IMAGE_SORTS.len()
@@ -254,7 +256,7 @@ pub(super) fn menu_item(
     }
     match menu {
         #[cfg(not(target_arch = "wasm32"))]
-        Menu::Fusion => fusion::item(app, index),
+        Menu::Fusion | Menu::FusionPalette => fusion::item(menu, app, index),
         Menu::File if index == menu_item_count(menu, app, workspace_layout) - 1 => {
             Ok(("Exit", WindowAction::Exit, false))
         }

@@ -1,14 +1,15 @@
 //! The third panel owns a secondary display source. Its primary app supplies
 //! slice, VOI, inversion, orientation and navigation exactly as in a source pane.
 
+mod adjust;
 mod opacity;
+pub(crate) use adjust::{Adjustment, WindowChange};
 pub(crate) use opacity::Opacity;
 
 use super::{Comparison, LoadedVolume, Overlays, PresentationFrame, SnapApp, WindowLevel};
 use crate::render::{
-    fusion::AlignedPlane,
-    grayscale::{file_window_for_plane, SliceVoi},
-    secondary_slice_for_primary, FusedSliceParams, FusionError, NamedColorMap,
+    fusion::AlignedPlane, grayscale::SliceVoi, secondary_slice_for_primary, FusedSliceParams,
+    FusionError, NamedColorMap,
 };
 use anyhow::{ensure, Context, Result};
 use std::sync::{Arc, Weak};
@@ -20,6 +21,8 @@ pub(super) struct Fusion {
     window: WindowLevel,
     colormap: NamedColorMap,
     opacity: Opacity,
+    minimum: u8,
+    manual: Option<WindowLevel>,
 }
 
 fn reference(volume: &LoadedVolume) -> Result<(&str, &str)> {
@@ -58,6 +61,8 @@ impl SnapApp {
             window: other.viewer_state.window_level(),
             colormap: other.colormap,
             opacity: Opacity::default(),
+            minimum: 0,
+            manual: None,
         };
         // Admission must fail before installing a panel. Later the user can
         // scroll beyond the overlap and back without losing either source.
@@ -81,9 +86,8 @@ impl Fusion {
     ) -> Result<AlignedPlane<'_>, FusionError> {
         let volume = &self.secondary;
         let index = secondary_slice_for_primary(primary, axis, slice, volume, axis)?;
-        let wl =
-            file_window_for_plane(volume, axis, index).map_or(self.window, |w| w.window_level());
-        let table = (axis == 0)
+        let wl = self.window_for_plane(axis, index);
+        let table = (axis == 0 && self.manual.is_none())
             .then(|| self.tables.get(index)?.as_deref())
             .flatten();
         AlignedPlane::new(
@@ -124,7 +128,7 @@ impl Overlays {
         };
         if fusion.primary.ptr_eq(&Arc::downgrade(&primary.data)) {
             match fusion.plane(primary, axis, slice).and_then(|plane| {
-                plane.paint(
+                plane.with_threshold(fusion.minimum).paint(
                     primary,
                     axis,
                     slice,

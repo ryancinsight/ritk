@@ -64,6 +64,22 @@ reading orientation and physical spacing once, after the blend. Scrolling
 beyond the shared field produces an explicitly unavailable pane until
 a matching plane is selected. The original panels remain accessible.
 
+## Secondary display settings
+
+Use a manual width and level in the secondary modality's own units. Start
+from the window of the mapped acquisition, falling back to the secondary
+opening window when there is no numeric file window. Hold this setting
+across navigation. Restoring the file VOI removes the override, including
+on slices with a lookup table. The selected palette and minimum code are
+independent of file following. Reject a nonfinite or unrepresentable
+change before modifying the previous setting.
+
+After the VOI, suppress display codes below the inclusive minimum and
+palette-map the rest. Unlike an overlap test, this comparison acts on the
+display byte. Suppressing every secondary pixel still leaves the primary
+visible. Thresholding calibrated activity directly would mix acquisition
+units with a generic display control and would change the ROI population.
+
 ## Synthetic verification
 
 `scripts/metis_synthetic.py --native target/debug/asterslice` generates
