@@ -1,8 +1,10 @@
 # RITK execution backlog
 
+[minor] AsterSlice 0.20.0 — [Frame-qualified Enhanced PET comparison](backlog/RITK-SNAP-NATIVE-FUSION-001.md) uses the locked ritk-io 0.21.0 reader. Verify [open acquisitions](scripts/qualify_pet/README.md) and [desktop publication](https://github.com/ryancinsight/ritk/issues/1927).
+
 [patch] AsterSlice 0.19.1 — [Desktop downloads and illustrated manual](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.19.1) include [streaming import](docs/ritk-stable-qualification.md#asterslice-0191-folder-progress), [direct file selection](gap_audit.md#direct-dicom-member-selection) and [PET edits](gap_audit.md#pet-region-edits). Check Windows 10 and compare directly with RadiAnt. Qualify ritk-io 0.20.2 separately under [#1899](https://github.com/ryancinsight/ritk/issues/1899).
 
-[minor] AsterSlice 0.18.0 — [Fuse two series and read PET regions](docs/manual/viewer.md#fuse-two-series-and-read-pet-uptake). Both [desktop downloads](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.18.0) passed [qualification](docs/ritk-stable-qualification.md#asterslice-0180-interactive-fusion). Next, qualify [selected Enhanced PET frames](https://github.com/ryancinsight/ritk/issues/1896) for fusion.
+[minor] AsterSlice 0.18.0 — [Fuse two series and read PET regions](docs/manual/viewer.md#fuse-two-series-and-read-pet-uptake). Both [desktop downloads](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.18.0) passed [qualification](docs/ritk-stable-qualification.md#asterslice-0180-interactive-fusion). The [Enhanced PET follow-up](https://github.com/ryancinsight/ritk/issues/1896) targets 0.20.0.
 
 [minor] AsterSlice 0.17.0 uses [shared desktop ownership](https://github.com/ryancinsight/ritk/issues/1813), [native picker cancellation](https://github.com/ryancinsight/ritk/issues/1814) and [a third fusion pane](https://github.com/ryancinsight/ritk/issues/1815). The [installed executable matrix](docs/ritk-stable-qualification.md#asterslice-0170-desktop-consumer) passes with platform 0.7.1. See [remaining viewer features](https://github.com/ryancinsight/ritk/issues/1383).
 

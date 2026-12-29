@@ -1,5 +1,12 @@
 # RITK stable-release qualification record
 
+### AsterSlice 0.20.0 Enhanced PET comparison
+
+- [ ] [minor] Exercise decoded plane evidence, malformed and mixed grids, both fusion orders, pane labels and retained measurements with [reader](../crates/ritk-io/src/format/dicom/multiframe/tests/pet_reference.rs) and [desktop](../crates/ritk-snap/src/presentation/native_session/fusion/tests/enhanced.rs) tests.
+- [ ] [minor] Compare the selected samples and captures against [open PET/CT](../scripts/qualify_pet/README.md) in both orders.
+- [x] [minor] Compare public items against `3d69d55ac` using cargo-semver-checks 0.51.0 with matching nightly rustdoc JSON. Both ritk-io and ritk-snap passed 202 checks each, with 58 skipped each.
+- [ ] [minor] Match the [packages and public downloads](https://github.com/ryancinsight/ritk/issues/1927) to the same merged revision. Track [ritk-io registry delivery](https://github.com/ryancinsight/ritk/issues/1899) separately.
+
 ### AsterSlice 0.19.1 folder progress
 
 - [x] [patch] At `09ded0095`, the [three-file test](../crates/ritk-snap/src/presentation/native_session/tests/streaming/unindexed.rs) saw just the first header. Each callback now precedes the next probe. The final stack matches the synchronous catalog, including member order.
