@@ -14,8 +14,7 @@
 //! `t + c - A c` directly into the homogeneous `(D+1)×(D+1)` matrix stored by
 //! [`TransformDescription::Affine`].
 //!
-//! Note: HDF5 (`.h5`) and MATLAB (`.mat`) transforms should be implemented via
-//! `consus-hdf5` and `consus-mat` rather than duplicating container IO here.
+//! Use [`crate::ItkTransformFile`] for lossless centers and oriented lattices.
 
 use std::fs;
 use std::io;
@@ -82,11 +81,7 @@ pub enum TfmError {
     },
 }
 
-struct RawBlock {
-    name: String,
-    parameters: Vec<f64>,
-    fixed_parameters: Vec<f64>,
-}
+use super::itk::{ItkBlock as RawBlock, ItkTransformFile};
 
 impl CompositeTransform {
     /// Parse an ITK Insight Transform File v1.0 (`.tfm`) from a string.
@@ -94,6 +89,22 @@ impl CompositeTransform {
     /// # Errors
     /// Returns [`TfmError`] on invalid headers, syntax errors, non-finite
     /// parameters, unsupported transform types, or inconsistent dimensionality.
+    pub fn from_tfm_str(input: &str) -> Result<Self, TfmError> {
+        ItkTransformFile::from_tfm_str(input)?.into_description()
+    }
+
+    /// Read a [`CompositeTransform`] from an ITK `.tfm` file on disk.
+    ///
+    /// # Errors
+    /// Returns [`TfmError`] on I/O or parse failure.
+    pub fn read_tfm<P: AsRef<Path>>(path: P) -> Result<Self, TfmError> {
+        let content = fs::read_to_string(path)?;
+        Self::from_tfm_str(&content)
+    }
+}
+
+impl ItkTransformFile {
+    /// Parse a text file without folding centers or dropping fixed parameters.
     pub fn from_tfm_str(input: &str) -> Result<Self, TfmError> {
         let mut lines = input.lines().enumerate();
         let header = lines
@@ -105,6 +116,7 @@ impl CompositeTransform {
 
         let mut blocks = Vec::new();
         let mut current: Option<RawBlock> = None;
+        let mut seen = [false; 2];
 
         for (idx, raw_line) in lines {
             let line = raw_line.trim();
@@ -131,6 +143,7 @@ impl CompositeTransform {
                     if let Some(block) = current.take() {
                         blocks.push(block);
                     }
+                    seen = [false; 2];
                     current = Some(RawBlock {
                         name: value.to_owned(),
                         parameters: Vec::new(),
@@ -142,6 +155,12 @@ impl CompositeTransform {
                         line: idx + 1,
                         message: "Parameters appeared before Transform".to_owned(),
                     })?;
+                    if std::mem::replace(&mut seen[0], true) {
+                        return Err(TfmError::Parse {
+                            line: idx + 1,
+                            message: format!("duplicate {key}"),
+                        });
+                    }
                     block.parameters = parse_f64_list(value, idx + 1)?;
                 }
                 "FixedParameters" => {
@@ -149,6 +168,12 @@ impl CompositeTransform {
                         line: idx + 1,
                         message: "FixedParameters appeared before Transform".to_owned(),
                     })?;
+                    if std::mem::replace(&mut seen[1], true) {
+                        return Err(TfmError::Parse {
+                            line: idx + 1,
+                            message: format!("duplicate {key}"),
+                        });
+                    }
                     block.fixed_parameters = parse_f64_list(value, idx + 1)?;
                 }
                 _ => {
@@ -166,42 +191,11 @@ impl CompositeTransform {
             return Err(TfmError::Empty);
         }
 
-        let mut dimensionality = None;
-        let mut transforms = Vec::with_capacity(blocks.len());
-        for block in blocks {
-            let (dim, desc) = parse_block(block)?;
-            match dimensionality {
-                None => dimensionality = Some(dim),
-                Some(expected) if expected != dim => {
-                    return Err(TfmError::DimensionalityMismatch {
-                        expected,
-                        actual: dim,
-                        name: format!("{dim}D transform"),
-                    });
-                }
-                Some(_) => {}
-            }
-            transforms.push(desc);
-        }
-
-        Ok(Self {
-            dimensionality: dimensionality.unwrap_or(3),
-            description: String::new(),
-            transforms,
-        })
-    }
-
-    /// Read a [`CompositeTransform`] from an ITK `.tfm` file on disk.
-    ///
-    /// # Errors
-    /// Returns [`TfmError`] on I/O or parse failure.
-    pub fn read_tfm<P: AsRef<Path>>(path: P) -> Result<Self, TfmError> {
-        let content = fs::read_to_string(path)?;
-        Self::from_tfm_str(&content)
+        Self::checked(blocks)
     }
 }
 
-fn parse_block(block: RawBlock) -> Result<(usize, TransformDescription), TfmError> {
+pub(super) fn parse_block(block: RawBlock) -> Result<(usize, TransformDescription), TfmError> {
     let (base, dim) = parse_transform_header(&block.name)?;
     check_finite(&block.name, "Parameters", &block.parameters)?;
     check_finite(&block.name, "FixedParameters", &block.fixed_parameters)?;
@@ -263,7 +257,7 @@ fn parse_block(block: RawBlock) -> Result<(usize, TransformDescription), TfmErro
     }
 }
 
-fn parse_transform_header(name: &str) -> Result<(&str, usize), TfmError> {
+pub(super) fn parse_transform_header(name: &str) -> Result<(&str, usize), TfmError> {
     if let Some(rest) = name
         .strip_suffix("_double_3_3")
         .or_else(|| name.strip_suffix("_float_3_3"))

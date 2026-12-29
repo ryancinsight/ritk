@@ -114,7 +114,7 @@ Parameters: 1 NaN 3
 }
 
 #[test]
-fn rejects_displacement_field_export_with_h5_hint() {
+fn displacement_field_text_round_trip() {
     let composite = CompositeTransform {
         dimensionality: 3,
         description: String::new(),
@@ -125,6 +125,9 @@ fn rejects_displacement_field_export_with_h5_hint() {
             components: vec![vec![0.0]; 3],
         }],
     };
-    let err = composite.to_tfm_string().expect_err("must reject");
-    assert!(err.to_string().contains("consus-hdf5"));
+    let text = composite.to_tfm_string().expect("field export");
+    assert_eq!(
+        CompositeTransform::from_tfm_str(&text).expect("field import"),
+        composite
+    );
 }
