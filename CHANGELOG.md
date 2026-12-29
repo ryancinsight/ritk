@@ -71,6 +71,7 @@
 
 ### Changed
 
+- [patch] Use Tyche counters for spatial sampling and support-plane fits. The private sample sequences change. Use Iris grayscale intensity for all four scalar color maps, with nonfinite pixels excluded from the range and displayed in black. Preserve contrast when the finite difference overflows.
 - [minor] Gaia extracts the surfaces of `MarchingCubesFilter` (#1678). The triangles are
   the same, in the same order, and the ball of 136 000 triangles used to compare them
   takes 30 ms instead of 91 ms. Vertices now have normals.
