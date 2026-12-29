@@ -105,6 +105,19 @@ for the displayed Enhanced PET phase without overwriting the annotation
 recorded at acquisition. The S numbers in the pane header are one-based
 catalog rows, secondary over primary. They survive panel reordering.
 
+## Enhanced PET selection
+
+A concatenation member can span several times and gates. Its instance
+position cannot qualify a phase grid. Keep Enhanced PET in the source
+pane until the selected frames can independently establish that contract.
+A phase on another grid cannot replace a viewer with work to preserve.
+
+Reconstruction orders samples, padding and quantitative data together.
+The reader retains each packed mask in that same order and charges its
+word storage to the decoded-byte budget. The selected index addresses
+the same phase for all three. Unavailable calibration cannot identify
+padding. Use stored exclusions for raw statistics even when no SUV exists.
+
 ## Resize and selection
 
 Place measurement text at detail size and then annotation size. When a line

@@ -17,6 +17,7 @@
 - [minor] Show SUVbw mean, maximum and admitted pixel counts for source and aligned PET rectangles and ellipses. Withhold results without calibrated samples.
 
 ### Fixed
+- [patch] Refuse Enhanced PET comparison when instance positions cannot establish the reconstructed frame grid. Preserve edits across attempted grid changes and exclude stored padding after a phase change.
 - [patch] Refresh raw and calibrated ROI labels on each Enhanced PET phase while retaining acquisition-time measurements in stored annotations.
 - [patch] Protect edited comparisons through layout changes, asynchronous series loading, the picker and series navigation.
 - [patch] Wrap long measurements between words in narrow panes, keeping the source, values, units and sample counts together.
@@ -34,6 +35,11 @@
 
 ### Breaking
 - [minor] On Linux the default launch now opens the viewer. For unattended use pass `--capture` with a destination and select the series explicitly for mixed inputs. Browser startup remains separate.
+
+## ritk-io (next minor, unreleased)
+
+### Added
+- [minor] `EnhancedPetSelection::from_instances` retains stored padding on each reconstructed phase under the decoded-byte budget. `selected_padding` returns that phase’s mask. AsterSlice 0.18.0 builds this source directly. [Registry release](https://github.com/ryancinsight/ritk/issues/1899) follows the coordinated Gaia update.
 
 ## ritk-filter and the libraries that use Gaia (unreleased)
 

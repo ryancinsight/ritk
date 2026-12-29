@@ -252,3 +252,57 @@ fn compressed_enhanced_pet_padding_is_marked_and_withholds_suv() {
         );
     }
 }
+
+#[test]
+fn retained_pet_selection_budgets_the_mask_and_preserves_stored_membership() -> anyhow::Result<()> {
+    use tracing_subscriber::fmt::format::FmtSpan;
+    let _trace = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_span_events(FmtSpan::FULL)
+            .with_test_writer()
+            .finish(),
+    );
+    for syntax in [
+        TransferSyntaxKind::RleLossless,
+        TransferSyntaxKind::JpegLsLossless,
+    ] {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("quantitative.dcm");
+        let members = tracing::info_span!("arrange")
+            .in_scope(|| {
+                write_compressed_enhanced_pet(&path, &syntax);
+                crate::scan_dicom_path(&path)
+            })?
+            .metadata
+            .slices;
+        let decode = |bytes| {
+            let b = crate::DicomReadBudget::DEFAULT;
+            let budget =
+                crate::DicomReadBudget::try_new(b.parser(), b.max_retained_bytes(), bytes)?;
+            crate::EnhancedPetSelection::from_instances(&members, &budget)
+        };
+        // Four display and four SUV samples plus one packed 64-bit word.
+        let payload = 8 * size_of::<f32>() + size_of::<u64>();
+        let act = tracing::info_span!("act").entered();
+        let rejected = decode(payload - 1).expect_err("one byte short");
+        let mut phase = decode(payload)?;
+        let invalid = phase.select(1).is_none();
+        drop(act);
+        let _assert = tracing::info_span!("assert").entered();
+        assert!(format!("{rejected:#}").contains("decoded"), "{rejected:#}");
+        assert!(invalid);
+        assert_eq!(phase.selected_index(), 0);
+        let padding = phase.selected_padding();
+        assert_eq!(
+            [0, 1, 2, 3].map(|i| padding.is_padding(i)),
+            [Some(false), Some(false), Some(true), Some(false)]
+        );
+        let mut samples = phase.volumes()[0]
+            .data
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &x)| (padding.is_padding(i) == Some(false)).then_some(x));
+        assert_eq!(samples.by_ref().sum::<f32>(), 82.);
+    }
+    Ok(())
+}

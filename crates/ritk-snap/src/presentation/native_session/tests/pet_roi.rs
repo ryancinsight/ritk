@@ -16,6 +16,7 @@ use std::path::Path;
 
 mod grid;
 mod narrow;
+mod padding;
 
 const PET: &str = "2.25.110021.3";
 const FULL: [[f64; 2]; 2] = [[0.15, 0.15], [1.85, 1.85]];
