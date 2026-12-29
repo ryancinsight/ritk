@@ -79,7 +79,7 @@ pub fn largest_26(input: &[u8], dims: [usize; 3], label: u8) -> Option<Vec<u8>> 
     Some(out)
 }
 
-// In-place separable 1D squared Euclidean distance transform (Felzenszwalb &
+// Separable 1D squared Euclidean distance transform (Felzenszwalb &
 // Huttenlocher parabolic lower envelope). Exact for all values < 255; values
 // saturated at 255 stay >= 255 because `square <= 225 < 255` for radius <= 15.
 fn edt_1d_sat(f: &[u8], out: &mut [u8], v: &mut [usize], z: &mut [f64]) {
@@ -143,8 +143,27 @@ fn edt_1d_sat(f: &[u8], out: &mut [u8], v: &mut [usize], z: &mut [f64]) {
     }
 }
 
-// One allocation for both byte lines, plus the index and breakpoint arrays.
-// A shard only runs Y and Z, so X never determines its storage.
+// Both passes start from binary costs (zero or infinity). The first axis
+// needs only the nearest seed in each direction. Saturating distances above
+// 255 cannot affect any result because the largest supported radius is 15.
+fn binary_line(row: &mut [u8]) {
+    let mut distance = u8::MAX;
+    for value in row.iter_mut() {
+        distance = if *value == 0 {
+            0
+        } else {
+            distance.saturating_add(1)
+        };
+        *value = distance;
+    }
+    distance = u8::MAX;
+    for value in row.iter_mut().rev() {
+        distance = (*value).min(distance.saturating_add(1));
+        *value = distance.saturating_mul(distance);
+    }
+}
+
+// Only the strided Y axis needs per-shard heap scratch.
 struct Scratch {
     lines: Vec<u8>,
     sites: Vec<usize>,
@@ -161,7 +180,7 @@ impl Scratch {
     }
 
     fn plane(&mut self, plane: &mut [u8], ny: usize, nz: usize) {
-        let (line_in, line_out) = self.lines.split_at_mut(ny.max(nz));
+        let (line_in, line_out) = self.lines.split_at_mut(ny);
         let v = self.sites.as_mut_slice();
         let z = self.breaks.as_mut_slice();
         // Z axis (contiguous rows)
@@ -169,9 +188,7 @@ impl Scratch {
             if row.iter().all(|&x| x == u8::MAX) {
                 continue;
             }
-            line_in[..nz].copy_from_slice(row);
-            edt_1d_sat(&line_in[..nz], &mut line_out[..nz], v, z);
-            row.copy_from_slice(&line_out[..nz]);
+            binary_line(row);
         }
         // Y axis (stride nz)
         for k in 0..nz {
@@ -198,7 +215,7 @@ type PlanePass = fn(&mut [u8], usize, usize);
 
 #[cfg(not(feature = "parallel"))]
 fn serial_planes(data: &mut [u8], ny: usize, nz: usize) {
-    let mut scratch = Scratch::new(ny.max(nz));
+    let mut scratch = Scratch::new(ny);
     for plane in data.chunks_exact_mut(ny * nz) {
         scratch.plane(plane, ny, nz);
     }
@@ -209,64 +226,52 @@ fn planes_with<P: moirai_parallel::ExecutionPolicy>(data: &mut [u8], ny: usize, 
     moirai_parallel::for_each_chunk_mut_with_state::<P, _, _, _, _>(
         data,
         ny * nz,
-        || Scratch::new(ny.max(nz)),
+        || Scratch::new(ny),
         |state, plane| state.plane(plane, ny, nz),
     );
 }
 
-fn within(mut d: Vec<u8>, dims: [usize; 3], square: u8, planes: PlanePass) -> Vec<u8> {
-    let [nx, ny, nz] = dims;
-    let stride_x = ny * nz;
-    // The synchronous pass joins all disjoint planes before X reads across them.
-    planes(&mut d, ny, nz);
-
-    let mut line_in = vec![0u8; nx];
-    let mut line_out = vec![0u8; nx];
-    let mut v = vec![0usize; nx];
-    let mut z = vec![0.0f64; nx + 1];
-
-    // X axis (stride ny * nz) in cache-friendly strips
-    const STRIP: usize = 32;
-    let mut strip_in = vec![0u8; nx * STRIP];
-    let mut strip_out = vec![0u8; nx * STRIP];
-    let mut yz = 0usize;
-    while yz < stride_x {
-        let w = (stride_x - yz).min(STRIP);
-        for i in 0..nx {
-            let src = &d[i * stride_x + yz..][..w];
-            strip_in[i * w..(i + 1) * w].copy_from_slice(src);
-        }
-        for c in 0..w {
-            let mut any = false;
-            for i in 0..nx {
-                let val = strip_in[i * w + c];
-                line_in[i] = val;
-                if val != u8::MAX {
-                    any = true;
-                }
-            }
-            if !any {
-                for i in 0..nx {
-                    strip_out[i * w + c] = u8::MAX;
-                }
-                continue;
-            }
-            edt_1d_sat(&line_in[..nx], &mut line_out[..nx], &mut v, &mut z);
-            for i in 0..nx {
-                strip_out[i * w + c] = line_out[i];
-            }
-        }
-        for i in 0..nx {
-            let dst = &mut d[i * stride_x + yz..][..w];
-            dst.copy_from_slice(&strip_out[i * w..(i + 1) * w]);
-        }
-        yz += w;
+// Each YZ cost c covers the interval |dx|² <= square - c on the last
+// axis. Store reach plus one so zero denotes an empty interval. A forward
+// sweep marks hits in bit 7 and keeps the local reach (at most 16) below it
+// for the reverse sweep. No X-line transposes or volume-sized hit mask.
+fn finish_x(data: &mut [u8], stride: usize, square: u8, hit: u8, miss: u8) {
+    const TILE: usize = 2048;
+    const HIT: u8 = 0x80;
+    let mut reach = [0u8; 256];
+    for dx in 0..=15u8 {
+        let Some(limit) = square.checked_sub(dx * dx) else {
+            break;
+        };
+        reach[..=usize::from(limit)].fill(dx + 1);
     }
 
-    for x in &mut d {
-        *x = u8::from(*x <= square);
+    // Adjacent columns share cache lines. Each tile reuses this bounded
+    // array, independent of the number of X planes.
+    let mut carry = [0u8; TILE];
+    for start in (0..stride).step_by(TILE) {
+        let width = TILE.min(stride - start);
+        let active = &mut carry[..width];
+        active.fill(0);
+        for plane in data.chunks_exact_mut(stride) {
+            for (state, cost) in active.iter_mut().zip(&mut plane[start..][..width]) {
+                let local = reach[usize::from(*cost)];
+                *state = state.saturating_sub(1).max(local);
+                *cost = local | (u8::from(*state != 0) << 7);
+            }
+        }
+        active.fill(0);
+        for plane in data.chunks_exact_mut(stride).rev() {
+            for (state, cost) in active.iter_mut().zip(&mut plane[start..][..width]) {
+                *state = state.saturating_sub(1).max(*cost & !HIT);
+                *cost = if (*cost & HIT) | *state != 0 {
+                    hit
+                } else {
+                    miss
+                };
+            }
+        }
     }
-    d
 }
 
 /// Padded spherical closing. An open erosion ball excludes points *exactly*
@@ -340,16 +345,24 @@ fn close_ball_impl(
         }
     }
     let sq = (radius * radius) as u8;
-    let mut expanded = within(d, padded, sq, planes);
-    for v in &mut expanded {
-        *v = if *v == 0 { 0 } else { 255 };
-    }
-    let border = within(expanded, padded, sq - u8::from(open_erosion), planes);
-    let mut output = Vec::with_capacity(input.len());
+    let [_, ny, nz] = padded;
+    // Each synchronous plane pass joins before X reads across planes.
+    // Dilation hits become infinite costs for the background transform.
+    planes(&mut d, ny, nz);
+    finish_x(&mut d, ny * nz, sq, 255, 0);
+    planes(&mut d, ny, nz);
+    let erosion = sq - u8::from(open_erosion);
+    finish_x(&mut d, ny * nz, erosion, 0, 1);
+
+    // Each destination ends before the next source row. Compact in place
+    // and release the halo, especially for thin inputs with large radii.
     for i in 0..x * y {
-        output.extend(border[row(i)..][..z].iter().map(|v| 1 - v));
+        let start = row(i);
+        d.copy_within(start..start + z, i * z);
     }
-    Some(output)
+    d.truncate(input.len());
+    d.shrink_to_fit();
+    Some(d)
 }
 
 #[cfg(test)]
@@ -383,6 +396,39 @@ mod tests {
                 .sum::<u8>(),
             7
         );
+    }
+
+    #[test]
+    fn binary_distances_saturate_across_long_seedless_runs() {
+        let mut row = [255; 600];
+        row[7] = 0;
+        row[590] = 0;
+        binary_line(&mut row);
+        for (i, &value) in row.iter().enumerate() {
+            let distance = i.abs_diff(7).min(i.abs_diff(590));
+            assert_eq!(value, (distance * distance).min(255) as u8);
+        }
+    }
+
+    #[test]
+    fn final_axis_matches_direct_search_across_partial_tiles() {
+        let stride = 4099;
+        let nx = 37usize;
+        let costs: Vec<u8> = (0..nx * stride)
+            .map(|i| ((i * 73 + i / 11) % 256) as u8)
+            .collect();
+        for square in [0, 1, 8, 9, 224, 225] {
+            let mut result = costs.clone();
+            finish_x(&mut result, stride, square, 1, 0);
+            for (i, &actual) in result.iter().enumerate() {
+                let expected = (0..nx).any(|x| {
+                    let dx = x.abs_diff(i / stride);
+                    let cost = costs[x * stride + i % stride];
+                    dx * dx + usize::from(cost) <= usize::from(square)
+                });
+                assert_eq!(actual, u8::from(expected), "index={i}, square={square}");
+            }
+        }
     }
 
     fn within_ref(mut d: Vec<u8>, dims: [usize; 3], radius: usize, square: u8) -> Vec<u8> {

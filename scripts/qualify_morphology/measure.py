@@ -104,8 +104,13 @@ def heap_case(libs, shape, expected):
         assert ct.string_at(ptr, len(expected)) == expected
         print("warm_alloc_calls_peak_delta", name, count, peak)
         if name == "lean":
-            # Two volume allocations and two passes with 3 plane + 6 X buffers.
-            assert count == 20, count
+            # One padded mask, 3 Y buffers per pass and at most one shrink.
+            assert count <= 8, count
+        if name == "base":
+            base_count, base_peak = count, peak
+        elif name == "candidate":
+            assert count < base_count, (count, base_count)
+            assert peak <= base_peak, (peak, base_peak)
 
 
 LOAD = """async entries => {
