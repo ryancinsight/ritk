@@ -1,0 +1,135 @@
+name: Publish AsterSlice desktop preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Desktop version from release/asterslice-<version>
+        type: string
+        required: true
+      revision:
+        description: Integrated 40-character RITK source commit
+        type: string
+        required: true
+      build_run:
+        description: Successful Métis Package run building both desktop archives
+        type: string
+        required: true
+      verify_run:
+        description: Successful portable verification run for that package
+        type: string
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: asterslice-preview-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ inputs.version }}
+  REVISION: ${{ inputs.revision }}
+  BUILD_RUN: ${{ inputs.build_run }}
+  VERIFY_RUN: ${{ inputs.verify_run }}
+
+jobs:
+  prepare:
+    if: github.repository == 'ryancinsight/ritk' && startsWith(github.ref, 'refs/heads/release/asterslice-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      artifact: ${{ steps.stage.outputs.artifact-id }}
+      digest: ${{ steps.stage.outputs.artifact-digest }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Check preview admission rules
+        run: python3 -B -m unittest discover -s scripts/tests -p 'test_preview*.py' -v
+      - name: Verify the runs and assemble the four release files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B scripts/preview_stage.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        id: stage
+        with:
+          name: preview-${{ github.run_id }}-${{ github.run_attempt }}
+          path: preview/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      # No checkout, downloaded scripts or execution of prepared application files.
+      - name: Publish the verified files as a new GitHub prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.prepare.outputs.artifact }}
+          DIGEST: ${{ needs.prepare.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$REVISION" == "$GITHUB_SHA" ]]
+          [[ "$GITHUB_REF" == "refs/heads/release/asterslice-$VERSION" ]]
+          [[ "$ARTIFACT_ID" =~ ^[0-9]+$ && "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          api="repos/$GITHUB_REPOSITORY"
+          tag="asterslice-v$VERSION"
+          name="AsterSlice-$VERSION"
+          files=("$name-macOS-arm64.zip" "$name-Windows-x64.exe" "$name-OCR-Models.md")
+          gh api "$api/actions/artifacts/$ARTIFACT_ID/zip" > stage.zip
+          printf '%s  stage.zip\n' "$DIGEST" | sha256sum --check --strict
+          for file in "${files[@]}" SHA256SUMS; do
+            unzip -p stage.zip "$file" > "$file"
+            test -s "$file"
+          done
+          sha256sum "${files[@]}" | cmp - SHA256SUMS
+
+          [[ $(gh api "$api/git/ref/heads/$GITHUB_REF_NAME" --jq '.object.sha') == "$REVISION" ]]
+          [[ $(gh api "$api/compare/$REVISION...main" --jq '.merge_base_commit.sha') == "$REVISION" ]]
+          gh api "$api/releases?per_page=100" --paginate --slurp |
+            jq -e --arg tag "$tag" 'all(.[][]; .tag_name != $tag)' >/dev/null
+          # Creating the ref is exclusive. An existing tag, draft or release
+          # requires inspection and is never reused, updated or deleted.
+          gh api --method POST "$api/git/refs" -f "ref=refs/tags/$tag" -f "sha=$REVISION" --silent
+          repo="https://github.com/$GITHUB_REPOSITORY"
+          notes=$(cat <<EOF
+          This AsterSlice preview includes fusion and region-of-interest controls.
+          Verify registration, PET calibration and ROI placement against the source data.
+          Synthetic checks do not establish clinical accuracy or suitability for diagnosis.
+
+          The Windows x64 executable is unsigned. The Apple silicon app has an ad hoc
+          signature without notarization. Check SHA256SUMS and retain the OCR attribution.
+
+          [Viewer manual]($repo/blob/$REVISION/docs/manual/viewer.md) · [Source]($repo/commit/$REVISION)
+          [Package builds]($repo/actions/runs/$BUILD_RUN) · [Windows verification]($repo/actions/runs/$VERIFY_RUN)
+          EOF
+          )
+          release=$(gh api --method POST "$api/releases" -f "tag_name=$tag" -f "target_commitish=$REVISION" \
+            -f "name=AsterSlice $VERSION desktop preview" -f "body=$notes" -F draft=true -F prerelease=true --jq '.id')
+          [[ "$release" =~ ^[0-9]+$ ]]
+          for file in "${files[@]}" SHA256SUMS; do
+            digest=$(sha256sum "$file" | cut -d' ' -f1)
+            curl --fail-with-body --silent --show-error -H "Authorization: Bearer $GH_TOKEN" \
+              -H 'Content-Type: application/octet-stream' --data-binary "@$file" \
+              "https://uploads.github.com/$api/releases/$release/assets?name=$file" |
+              jq -e --arg file "$file" --arg hash "sha256:$digest" \
+                '.name == $file and .state == "uploaded" and .digest == $hash' >/dev/null
+          done
+          [[ $(gh api "$api/git/ref/tags/$tag" --jq '.object.sha') == "$REVISION" ]]
+          gh api --method PATCH "$api/releases/$release" -F draft=false -F prerelease=true -f make_latest=false |
+            jq -e --arg tag "$tag" '.tag_name == $tag and .prerelease and (.draft | not) and (.assets | length == 4)'
+          for file in "${files[@]}" SHA256SUMS; do
+            curl --fail --location --silent --show-error --retry 3 --retry-all-errors \
+              "$repo/releases/download/$tag/$file" | cmp - "$file"
+          done
+          echo "$repo/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"

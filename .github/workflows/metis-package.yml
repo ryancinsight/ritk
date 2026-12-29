@@ -241,7 +241,9 @@ jobs:
           $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($hash -cne $inventory.files[0].sha256) { throw 'Wrong portable hash' }
           Write-Output "Portable SHA-256 $hash"
-          (Get-AuthenticodeSignature $exe).Status
+          if ((Get-AuthenticodeSignature $exe).Status -ne 'NotSigned') {
+            throw 'Unexpected Authenticode status for the unsigned preview'
+          }
           Add-Type -AssemblyName System.Drawing
           $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($exe)
           if (!$icon) { throw 'Windows shell found no application icon' }

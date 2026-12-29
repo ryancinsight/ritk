@@ -24,6 +24,7 @@ codesign --force --sign - --timestamp=none "$bundle"
 ditto -c -k --norsrc --keepParent "$bundle" macos-arm64.zip
 ditto -x -k macos-arm64.zip extracted
 codesign --verify --deep --strict "extracted/$bundle"
+codesign --display --verbose=4 "extracted/$bundle" 2>&1 | grep -Fx 'Signature=adhoc'
 check="extracted/$executable"
 [[ $(lipo -archs "$check") == arm64 ]]
 [[ $(plutil -extract CFBundleShortVersionString raw "extracted/$bundle/Contents/Info.plist") == "$version" ]]
