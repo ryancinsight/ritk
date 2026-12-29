@@ -1,5 +1,14 @@
 # RITK stable-release qualification record
 
+### ritk-io 0.21.0 and coordinated libraries
+
+- [x] [patch] Preserve all 28 prior consumer versions separately from the [release map](../.github/workflows/rust-release.yml). Check the [new public types](../scripts/packaged_surface.rs) in a separate process.
+- [x] [patch] Reproduce the missing positive front on `66fd6c363`. At 2 mm pitch the [public test](../crates/ritk-filter/tests/front_contract.rs) returns 0 instead of 2 mm beside the interface.
+- [x] [patch] Verify that Helios Math and VTK share the same Mesh 0.14.2 registry package. A second package identity [fails qualification](https://github.com/ryancinsight/ritk/actions/runs/52593572249/job/162741030073).
+- [x] [patch] On both host and native APIs, recover the exact signed distances at and between sample centres. Preserve an impassable zero-speed barrier.
+- [ ] [minor] Verify archive compatibility, two physical isosurfaces, PET padding and the decoded-byte cap on the [target versions](../CHANGELOG.md#ritk-libraries-for-ritk-io-0210).
+- [ ] [patch] Verify archive checksums, Git tags and the same consumer with only registry sources after publication.
+
 ### AsterSlice 0.19.1 folder progress
 
 - [x] [patch] At `09ded0095`, the [three-file test](../crates/ritk-snap/src/presentation/native_session/tests/streaming/unindexed.rs) saw just the first header. Each callback now precedes the next probe. The final stack matches the synchronous catalog, including member order.
@@ -139,7 +148,7 @@ Forcing a minor comparison with default features found one change in ritk-io,
 
 - [x] [patch] Compare [registration and camera fits](../scripts/bench/rigid.py) against `062399e85`. At `deabf87f5` all 27 extracted tests and ten paired timing cases passed on Apple silicon. Successful means, landmark fits and refits requested no heap storage. The full trimmed fit still allocates.
 - [x] [patch] The [Linux comparison](https://github.com/ryancinsight/ritk/actions/runs/52519072101/job/162483889377) passed before merging #1908.
-- [ ] [patch] Qualify the registration 0.61.1 and spatial 0.10.1 registry consumer before publishing dependents.
+- [ ] [patch] Qualify the registration 0.62.0 and spatial 0.10.1 registry consumer before publishing dependents.
 
 ### Scalar color mapping
 

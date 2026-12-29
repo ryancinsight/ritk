@@ -3,7 +3,10 @@ name: Crates.io Release
 on:
   pull_request:
     branches: [main]
-    paths: ['.github/workflows/rust-release.yml', 'scripts/check_packaged_geometry.py']
+    paths:
+      - '.github/workflows/rust-release.yml'
+      - 'scripts/check_packaged_geometry.py'
+      - 'scripts/packaged_surface.rs'
     types: [opened, synchronize, reopened, ready_for_review]
   release:
     types: [published]
@@ -79,23 +82,33 @@ jobs:
       rust-toolchain: "1.97.0"
       semver-baseline-source: locked-registry
       # Only these reviewed versions can enter automatic publication.
-      # Keep already published versions whose manifests advanced in the
-      # registry consumer in scripts/check_packaged_geometry.py.
+      # The prior registry cohort stays independently tested in the client.
       cohort-json: &cohort >-
         {
-          "ritk-analyze": "0.10.0",
-          "ritk-annotation": "0.9.1",
-          "ritk-core": "0.16.0",
-          "ritk-diffusion-scheme": "0.10.0",
-          "ritk-image-io": "0.7.0",
-          "ritk-jpeg": "0.8.0",
-          "ritk-mgh": "0.10.0",
-          "ritk-minc": "0.8.1",
-          "ritk-nifti": "0.10.0",
-          "ritk-parcellation": "0.7.0",
-          "ritk-png": "0.7.0",
-          "ritk-segmentation": "0.10.0",
-          "ritk-vtk": "0.8.0"
+          "ritk-block-matching": "0.4.0",
+          "ritk-codecs": "0.10.2",
+          "ritk-core": "0.16.1",
+          "ritk-dicom": "0.10.1",
+          "ritk-filter": "0.11.0",
+          "ritk-image": "0.10.2",
+          "ritk-interpolation": "0.10.1",
+          "ritk-io": "0.21.0",
+          "ritk-metaimage": "0.7.1",
+          "ritk-mif": "0.8.1",
+          "ritk-minc": "0.8.2",
+          "ritk-model": "0.7.2",
+          "ritk-morphology": "0.3.0",
+          "ritk-nifti": "0.10.1",
+          "ritk-nrrd": "0.8.1",
+          "ritk-parcellation": "0.7.1",
+          "ritk-registration": "0.62.0",
+          "ritk-segmentation": "0.11.0",
+          "ritk-spatial": "0.10.1",
+          "ritk-statistics": "0.11.2",
+          "ritk-tensor-ops": "0.8.1",
+          "ritk-tiff": "0.7.1",
+          "ritk-transform": "0.8.0",
+          "ritk-vtk": "0.9.0"
         }
 
   # Exercise the same pinned Atlas planner on release-list changes.
