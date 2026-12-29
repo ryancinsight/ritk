@@ -944,41 +944,20 @@ The executable reports version 0.2.0.
 
 ## Published providers and spatial PET slice gaps [patch]
 
-The RITK lock selects crates.io Aequitas 0.4.0 and Eunomia 0.12.0.
-The reader and viewer pass 1,484 tests, and the eight GPU projection
-cases pass a separate Metal rerun.
+A complete two-member concatenation can skip a spatial plane. Given 4, 7, 13 and
+16 mm positions at nominal 3 mm spacing, both display and SUV samples at 10 mm
+equal the mean of their neighbors. Trace irregular spacing. Missing SOP members
+and unavailable time gates remain coverage errors. Record the source of every
+resampled plane within the decoded-byte budget and label interpolation and copied
+edges for the selected gate.
 
-A complete two-member concatenation can contain an unmeasured spatial plane.
-The reader reports irregular spacing through tracing and linearly
-interpolates display and calibrated SUV samples inside their observed
-spatial range. The regression uses measured planes at 4, 7, 13, and 16 mm
-with nominal 3 mm spacing. The plane at 10 mm carries the arithmetic mean
-of the adjacent display samples and the corresponding SUV.
-
-Missing SOP members or unavailable temporal gates remain input coverage
-errors when identified. The decoder records the source of each resampled
-plane in the same branch that writes the output values. The viewer
-labels interpolation and copied edges on the depth view, using the
-currently selected gate. The decoded-byte budget includes provenance.
-The separate GPU rerun exercises the Metal projection paths on macOS.
-[Windows run 44641586577](https://github.com/ryancinsight/ritk/actions/runs/44641586577)
-builds the native viewer with SDK 10.0.26100.0 and passes the exact
-provenance display-command test, five reader cases, and two viewer cases.
-The Windows candidate uses published Aequitas 0.5.0 and two bundled provider
-revisions pending public lock alignment. The same candidate passes
-21 PET and projection tests on macOS with Metal selected.
-
-The public compatibility candidate resolves one registry Aequitas 0.5.0
-and one each of Eunomia and Eunomia Derive 0.12.1. It uses GitHub revisions
-for the Atlas providers, including open Gaia, Metis, Apollo, and Coeus
-compatibility PRs. Replace the PR references with their integrated commits
-before promoting the lock to the stack.
-
-The reconciled AsterSlice source passes 27 PET, DICOM geometry, and Metal
-projection tests. [Windows run 44651506776](https://github.com/ryancinsight/ritk/actions/runs/44651506776)
-builds that source with Windows SDK 10.0.26100.0 and passes five reader tests,
-two viewer tests, and the exact native provenance overlay test. These runs
-use bundled compatibility revisions for Leto and Gaia.
+The [original provider matrix](https://github.com/ryancinsight/ritk/blob/7a282c087924c75385c9d1fa197523ec2909a681/gap_audit.md#published-providers-and-spatial-pet-slice-gaps-patch)
+records 1,484 reader and viewer tests and eight Metal projection cases.
+[Windows 44641586577](https://github.com/ryancinsight/ritk/actions/runs/44641586577)
+and [Windows 44651506776](https://github.com/ryancinsight/ritk/actions/runs/44651506776)
+passed five reader cases, two viewer cases and the provenance overlay test.
+The corresponding Mac runs passed 21 and 27 cases. Those builds used bundled
+provider revisions. Verify integrated provider versions before promoting a lock.
 
 ## Enhanced PET on native DICOM datasets [patch]
 
