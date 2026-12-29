@@ -9,14 +9,12 @@ A high-performance medical image processing and registration toolkit built in
 Rust, inspired by ITK concepts and integrated with the Coeus and Leto compute
 stack.
 
-**SimpleITK parity, tested differentially.** RITK's Python bindings are
-checked against a live SimpleITK install in CI: 297 of SimpleITK's 298
-BasicFilters definitions have a differential parity test, alongside 7,634
-Rust tests. Coverage is broadest in filtering and segmentation; transforms,
-interpolation, and the registration framework are partial, and the known
-divergences are named, not hidden. See the book's
-[SimpleITK Parity](https://ryancinsight.github.io/ritk/simpleitk_parity.html)
-chapter for the category-by-category accounting and its caveats.
+**SimpleITK coverage.** CI compares the Python bindings with SimpleITK 2.5.
+At `062399e85`, our test sources reference **295 of 298** BasicFilters
+definitions from SimpleITK 2.6.0. This count measures name matches. The
+[parity chapter](https://ryancinsight.github.io/ritk/simpleitk_parity.html)
+explains which comparisons run, which use other references and where results
+differ.
 
 ## Documentation
 
