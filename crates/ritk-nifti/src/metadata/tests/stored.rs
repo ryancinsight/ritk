@@ -140,73 +140,60 @@ fn nifti_files(dir: &Path, files: &mut Vec<PathBuf>) {
 /// `from_stored_series_with_metadata`: header, reserved bytes, extensions,
 /// `scl_slope = 0` (dcm2niix's unscaled OpenNeuro T1w) and samples.
 #[test]
-#[expect(
-    clippy::print_stderr,
-    reason = "phase diagnostics retained by nextest on a fixture deadline failure"
-)]
 fn every_repository_file_round_trips_byte_identical_through_stored_series() {
-    use std::time::Instant;
-
-    let mut files = Vec::new();
-    nifti_files(&repository(""), &mut files);
-    files.sort();
+    // Nextest terminates the process at the deadline. Emit each span before
+    // doing the work and write directly to the captured subprocess stream.
+    let _trace = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_span_events(tracing_subscriber::fmt::format::FmtSpan::FULL)
+            .with_writer(std::io::stderr)
+            .with_ansi(false)
+            .finish(),
+    );
+    let files = tracing::info_span!("arrange").in_scope(|| {
+        let mut files = Vec::new();
+        nifti_files(&repository(""), &mut files);
+        files.sort();
+        files
+    });
     let mut unsupported = Vec::new();
     let mut round_tripped = 0;
     for path in &files {
         let name = path.strip_prefix(repository("")).expect("under test_data");
-        eprintln!("NIFTI_FIXTURE {} read start", name.display());
-        let start = Instant::now();
-        let Ok(document) = NiftiDocument::read(path) else {
-            eprintln!(
-                "NIFTI_FIXTURE {} unsupported read_ms={}",
-                name.display(),
-                start.elapsed().as_millis()
-            );
-            unsupported.push(name.to_path_buf());
-            continue;
+        let _fixture = tracing::info_span!("fixture", path = %name.display()).entered();
+        let document =
+            tracing::info_span!("act", phase = "decode").in_scope(|| NiftiDocument::read(path));
+        let document = match document {
+            Ok(document) => document,
+            Err(error) => {
+                tracing::info!(%error, "unsupported input");
+                unsupported.push(name.to_path_buf());
+                continue;
+            }
         };
-        let read_elapsed = start.elapsed();
-        eprintln!(
-            "NIFTI_FIXTURE {} stored read start bytes={} read_ms={}",
-            name.display(),
-            document.uncompressed_bytes().len(),
-            read_elapsed.as_millis()
-        );
-        let start = Instant::now();
-        let series = document.to_stored_series().expect("stored read");
-        let stored_elapsed = start.elapsed();
-        eprintln!(
-            "NIFTI_FIXTURE {} stored write start stored_ms={}",
-            name.display(),
-            stored_elapsed.as_millis()
-        );
-        let start = Instant::now();
-        let written = NiftiDocument::from_stored_series_with_metadata(
-            "nifti",
-            &series,
-            document.metadata(),
-            [],
-        )
-        .expect("stored write");
-        let write_elapsed = start.elapsed();
-        eprintln!(
-            "NIFTI_FIXTURE {} compare start write_ms={}",
-            name.display(),
-            write_elapsed.as_millis()
-        );
-        let start = Instant::now();
-        assert!(
-            written.uncompressed_bytes() == document.uncompressed_bytes(),
-            "{} differs after a stored round trip",
-            name.display()
-        );
-        eprintln!(
-            "NIFTI_FIXTURE {} compare_ms={}",
-            name.display(),
-            start.elapsed().as_millis()
-        );
+        let _source =
+            tracing::info_span!("source", bytes = document.uncompressed_bytes().len()).entered();
+        let series = tracing::info_span!("act", phase = "materialize")
+            .in_scope(|| document.to_stored_series().expect("stored read"));
+        let written = tracing::info_span!("act", phase = "reconstruct").in_scope(|| {
+            NiftiDocument::from_stored_series_with_metadata(
+                "nifti",
+                &series,
+                document.metadata(),
+                [],
+            )
+            .expect("stored write")
+        });
+        tracing::info_span!("assert", phase = "compare").in_scope(|| {
+            assert!(
+                written.uncompressed_bytes() == document.uncompressed_bytes(),
+                "{} differs after a stored round trip",
+                name.display()
+            );
+        });
         round_tripped += 1;
     }
+    let _assert = tracing::info_span!("assert", phase = "inventory").entered();
     // RGB24 (datatype 128) is not a scalar sample type.
     assert_eq!(
         unsupported,
