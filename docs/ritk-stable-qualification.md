@@ -149,6 +149,8 @@ The board item [RITK-STABLE-QUALIFICATION](../backlog/ritk-stable-qualification.
 
 - [x] [major] #1627 — Verify tensor-order indices, millimetre beam coordinates, NIfTI axis mapping and registered workspace labels. See [spatial validation](../gap_audit.md#spatial-validation-major).
 
+- [x] [patch] Trace all 61 [stored-series phases](../gap_audit.md#stored-series-deadline) on macOS. Compare every decoded byte after 15 scalar round trips and retain the exact unsupported path and 60-second test limit.
+
 ## Patch sprint checklist
 
 - [x] [patch] Verify ritk-png 0.6.1 RGB and grayscale codes in the [fresh registry consumer](../gap_audit.md#clean-registry-consumer-patch) and compare the public API with 0.6.0.

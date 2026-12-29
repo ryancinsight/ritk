@@ -236,6 +236,10 @@ Add a macOS Métis surface, local study plans and reproducible review. Render st
 
 Remove Scheduled Procedure Step ID and verify its original value across files and buffers. Enhanced selection exports count and skip known protocol images, secondary captures and documents. They reject positive or unreadable burned-in flags. All 754 I/O library tests pass. Manual inspection is still required for embedded text. Track wider confidentiality work in #1338 and #1363.
 
+## Stored-series deadline
+
+The [Linux timeout](https://github.com/ryancinsight/ritk/actions/runs/51217177813/job/158202624690) did not identify a fixture. The stored-series round trip now emits each relative fixture path and the start and end of decode, materialization, reconstruction and byte comparison. A killed process leaves the last open span in nextest output. On macOS, 16 reads and 15 complete round trips finished within the original limit. The one rejected input is RGB24. The historical cause remains unknown.
+
 ## ritk-nifti 0.6.1 [patch]
 
 Decode unsigned 16-bit intensities with calibration and labels without scaling (#1536). Keep these versions outside the automatic publication cohort pending registry qualification.

@@ -139,6 +139,12 @@ labels, label shape statistics, untrained network weights and FSL gradient direc
 - [patch] With normalized patches, ties in `joint_label_fusion` go to the smallest label whatever the atlas order. Rounding in the solve used to decide them (#1178).
 - [patch] `parcellate_with_atlas_set` refuses unusable joint-fusion settings before it registers any atlas, through the new `LabelFusionConfig::validate` (#1178).
 
+## ritk-nifti tests (unreleased)
+
+### Changed
+
+- [patch] Include per-file phase timings in nextest output for the repository stored-series round trip.
+
 ## ritk-nifti 0.10.0
 
 ### Changed
