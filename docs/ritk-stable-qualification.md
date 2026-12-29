@@ -1,5 +1,10 @@
 # RITK stable-release qualification record
 
+### AsterSlice 0.18.1 direct member selection
+
+- [x] [patch] Open both CT grid variants and the MR reformat by file. Verify the selected paths, volumes and every pixel. Reject mixed widths within the same ordinary stack and ambiguous UID-only requests.
+- [ ] [patch] Check integrated viewer and I/O suites on Windows and repeat package verification before an updated preview.
+
 ### AsterSlice 0.18.0 interactive fusion
 
 - [x] [minor] Reproduce the missing View action and unchanged 50% blend on `062399e85`. Compare both [series orders and controls](../crates/ritk-snap/src/presentation/native_session/fusion/tests/controls.rs) with known pixels. Test hidden and closed panes, an edited grid, one-batch input, a prior user window and file table restoration.

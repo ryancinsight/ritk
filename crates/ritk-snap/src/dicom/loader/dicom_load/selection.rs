@@ -52,3 +52,37 @@ pub(crate) fn load_volume_from_series_info(
     volume.source = info.file_paths.first().cloned();
     Ok(volume)
 }
+
+/// A file identifies a display stack by membership, not by series UID.
+/// In particular, a scout may even share the reconstruction's dimensions.
+/// A resolved directory keeps relative paths and the catalog in the same
+/// namespace. Never follow a link in place of the selected instance.
+pub(super) fn load_selected_file(path: &std::path::Path) -> Result<LoadedVolume> {
+    anyhow::ensure!(
+        !path.is_symlink(),
+        "selected DICOM instance is a symbolic link"
+    );
+    let selected = path
+        .canonicalize()
+        .context("cannot resolve selected DICOM instance")?;
+    let root = selected
+        .parent()
+        .context("missing DICOM parent directory")?;
+    let entries = ritk_io::DicomStudyCatalog::display_entries(root)?;
+    let mut matches = entries
+        .iter()
+        .filter(|entry| entry.file_paths.contains(&selected));
+    let entry = matches
+        .next()
+        .context("selected DICOM instance is not a member of the file set")?;
+    if matches.next().is_some() {
+        // A single Enhanced MR instance may contain several frame stacks.
+        // Preserve its initial-volume selection inside the provider.
+        anyhow::ensure!(
+            entry.mr_stack().is_some(),
+            "selected instance identifies multiple acquisitions"
+        );
+        return load_volume_from_scanned_series(ritk_io::scan_dicom_path(path)?);
+    }
+    load_volume_from_series_info(entry)
+}
