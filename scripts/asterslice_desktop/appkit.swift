@@ -131,7 +131,7 @@ struct Frame {
         }
     }
 
-    func comparison(inverted: Bool) -> String? {
+    func comparison(inverted: Bool, quarters: Int) -> String? {
         // The synthetic fixture has 0.5 mm columns and 1.5 mm rows. The
         // viewport excludes the 276 px sidebar, 78 px menus/toolbars, 26 px
         // status and 28 px pane headers. Distribute spare columns from left.
@@ -147,8 +147,8 @@ struct Frame {
                     // Stored index 8 starts the mid-slice, with rows reversed
                     // for display. LINEAR VOI after 2*x-20 gives 2*x+108-C.
                     // The fused image intersects P2's first plane (C=107)
-                    // two columns over. Only the left half overlaps. Round
-                    // half-integral means upward and retain P1 elsewhere.
+                    // two columns over. Only the left half overlaps.
+                    // Keep P1 elsewhere, even at full secondary weight.
                     let i = 8 + (1 - row) * 4 + column
                     let first = 2 * (5 + 3 * i)
                     func second(_ index: Int) -> Int { 2 * ((53 + 17 * index) % 113 + 2) }
@@ -156,7 +156,11 @@ struct Frame {
                     switch pane {
                     case 0: value = inverted ? 255 - first : first
                     case 1: value = second(i) + 2
-                    default: value = column < 2 ? (first + second(i - 8 + 2) + 1 + 1) / 2 : first
+                    case 2 where column < 2:
+                        let aligned = second(i - 8 + 2) + 1
+                        // Adding half the denominator rounds nonnegative ties up.
+                        value = ((4 - quarters) * first + quarters * aligned + 2) / 4
+                    default: value = first
                     }
                     let gray = UInt8(value)
                     // Reserve the 2x rail (30), ramp (14) and outline (1).
@@ -243,7 +247,8 @@ func qualify(_ executable: URL, _ comparison: URL?) throws {
         return current
     }
     @discardableResult
-    func verify(_ label: String, _ extent: CGSize, changed: Bool = false, active: Int? = nil) throws -> Int? {
+    func verify(_ label: String, _ extent: CGSize, changed: Bool = false,
+                active: Int? = nil, quarters: Int = 2) throws -> Int? {
         var mismatch = "unfocused, absent or incorrectly sized window"
         var matches = 0
         var selection: Int?
@@ -261,7 +266,7 @@ func qualify(_ executable: URL, _ comparison: URL?) throws {
                     selection = pane
                 }
                 if let reason = comparison == nil
-                    ? frame.toolbar(pan: changed) : frame.comparison(inverted: changed) {
+                    ? frame.toolbar(pan: changed) : frame.comparison(inverted: changed, quarters: quarters) {
                     mismatch = reason
                     matches = 0
                     return nil
@@ -314,6 +319,18 @@ func qualify(_ executable: URL, _ comparison: URL?) throws {
         try verify("inverted primary and unchanged secondary and fusion", requested, changed: true, active: 0)
         try press(34)
         try verify("restored comparison", requested, active: 0)
+        for panel in [1, 2] {
+            try press(48)
+            try verify("next comparison pane", requested, active: panel)
+        }
+        for quarters in [3, 4, 0, 1, 2] {
+            try press(3) // F changes the secondary weight on P3.
+            let label = "P3 secondary \(25 * quarters)% and both sources"
+            try verify(label, requested, active: 2, quarters: quarters)
+            print("Verified", label)
+        }
+        try press(48)
+        try verify("returned to primary", requested, active: 0)
     }
     guard try current(requested) != nil, let button = attribute(window, "AXCloseButton"),
           CFGetTypeID(button) == AXUIElementGetTypeID(),
@@ -322,7 +339,7 @@ func qualify(_ executable: URL, _ comparison: URL?) throws {
     try wait("normal application exit") { app.isRunning ? nil : () }
     guard app.terminationReason == .exit, app.terminationStatus == 0
     else { throw Failure("Unexpected AsterSlice termination \(app.terminationStatus)") }
-    let journey = comparison == nil ? "ordinary launch and Pan" : "24 comparison cells and reversible inversion"
+    let journey = comparison == nil ? "ordinary launch and Pan" : "24 comparison cells, reversible inversion and fusion cycle"
     print("Verified \(journey), pid \(pid), \(scale)x, 1280x800 to 1120x700 via 960x680 and 900x640 physical pixels, AX close and clean exit")
 }
 
