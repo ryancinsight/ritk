@@ -247,6 +247,39 @@ Manually aligned series in different frames can scroll together but have no
 shared plane intersection. **View → Cross-reference lines** or **Ctrl+F12**
 toggles the overlay independently of slice synchronization.
 
+### Fuse two series and read PET uptake
+
+In the 0.18.0 desktop viewer, press **F4**, mark two series and wait for
+both images. Choose **View → Fusion → P2 over P1** to measure on the
+P1 grid. Choose **P1 over P2** to use P2 instead. Both originals stay
+open. In the third header, **S2/S1** means catalog row 2 over row 1.
+The denominator identifies the primary grid. Row numbers start at one
+and stay with the blend when you close or maximize a source.
+
+Check that both series share the same study and frame of reference and
+show corresponding anatomy. Fusion requires overlapping samples on a
+matching physical plane. It estimates no registration or motion. An
+unmatched plane is blank. Scroll back into the overlap to restore it.
+
+Select the third pane and reopen **View → Fusion** to choose opacity,
+palette or threshold. **F** cycles opacity in 25% steps. The threshold
+keeps secondary display codes at or above the selected value on a 0–255
+scale. **Raise level** and **Lower level** move by a quarter width.
+**Halve width** and **Double width** adjust contrast. **Use secondary
+file VOI** resumes the mapped slice’s window or lookup table. To reverse
+a blend with measurements, preserve your work before closing the derived
+pane. A new order starts a fresh comparison.
+
+Choose **Tools → ROI Rect** or **ROI Ellipse** and drag on a PET image or
+the fused pane. The first line measures the primary image. **Primary**
+and **Fused** identify separate PET measurements. Read SUVbw mean and
+maximum in g/mL. A count of **4/8** means four of eight selected primary
+pixels contributed. Each primary pixel samples the nearest PET voxel,
+so a coarse PET voxel can contribute more than once. Padding and missing
+samples are excluded. Opacity, palette, threshold and contrast do not
+select the measurement population. **Unavailable** means the viewer
+cannot report a calibrated result. Never interpret that state as zero.
+
 ### Register two series on macOS or Windows
 
 Manual alignment links scrolling without moving image pixels. Use registration

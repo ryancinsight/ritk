@@ -80,6 +80,31 @@ display byte. Suppressing every secondary pixel still leaves the primary
 visible. Thresholding calibrated activity directly would mix acquisition
 units with a generic display control and would change the ROI population.
 
+## Measurement population
+
+The annotation mask is the existing viewer rectangle or ellipse on one
+physical plane. A source PET measurement samples each admitted pixel
+once. For a PET secondary, map each selected primary pixel center through
+the same `AlignedPlane` transform as the display. A coarser secondary
+voxel can therefore contribute more than once. This is a two-dimensional
+primary-grid statistic, distinct from a volumetric PET segmentation.
+
+Require PET identity and calibrated body-weight SUV from the existing
+reader. Exclude padding, uncovered and nonfinite samples. With no usable
+sample or no conversion, report unavailable. Accumulate in g/mL through
+the statistics library and carry the mean and maximum as typed mass
+densities. At 350 MBq and 70 kg with ADMIN correction the test's 5000
+Bq/mL corresponds to exactly 1 g/mL. Values 1, 1.5, 0 and 0.8 give a
+mean of 0.825. A missing column changes the count, never the denominator
+of the admitted mean.
+
+Cache the visible population by source allocations, phase, availability
+and annotation geometry including plane and slice. This avoids rescanning
+a large ROI when only the display transfer changes. Project raw values
+for the displayed Enhanced PET phase without overwriting the annotation
+recorded at acquisition. The S numbers in the pane header are one-based
+catalog rows, secondary over primary. They survive panel reordering.
+
 ## Synthetic verification
 
 `scripts/metis_synthetic.py --native target/debug/asterslice` generates

@@ -14,6 +14,11 @@
 - [minor] Open either series order from View → Fusion after loading two series. Protect measurements, labels and saved presets on the original grid when changing order.
 - [minor] Choose the secondary palette and minimum display code. Set its independent window and level or restore the mapped file window or VOI table.
 - [minor] On a selected fusion pane, press F to cycle secondary opacity in 25% steps. Keep uncovered pixels, measurements and both source panes unchanged.
+- [minor] Show SUVbw mean, maximum and admitted pixel counts for source and aligned PET rectangles and ellipses. Withhold results without calibrated samples.
+
+### Fixed
+- [patch] Refresh raw and calibrated ROI labels on each Enhanced PET phase while retaining acquisition-time measurements in stored annotations.
+- [patch] Preserve the selected measurement grid when changing focus, reusing vacant panes or reversing an unedited pair.
 
 ## AsterSlice 0.17.0 (included in 0.18.0)
 

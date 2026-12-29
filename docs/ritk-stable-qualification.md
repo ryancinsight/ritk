@@ -1,5 +1,13 @@
 # RITK stable-release qualification record
 
+### AsterSlice 0.18.0 interactive fusion
+
+- [x] [minor] Reproduce the missing View action and unchanged 50% blend on `062399e85`. Compare both [series orders and controls](../crates/ritk-snap/src/presentation/native_session/fusion/tests/controls.rs) with known pixels. Test hidden and closed panes, an edited grid, one-batch input, a prior user window and file table restoration.
+- [x] [minor] On [Part 10 studies](../crates/ritk-snap/src/presentation/native_session/tests/pet_roi.rs), check 0.825 g/mL mean, 1.500 maximum, four admitted samples from four or eight selected pixels, excluded padding and absent calibration. Distinguish 1.250 mean and 0.250 population SD on two ellipse pixels. Confirm raw and calibrated measurements follow the four Enhanced PET phases and return to the original result.
+- [x] [patch] At `c0d29bb32`, the installed Apple silicon viewer passed both live AppKit launches at 2×. Resizing passed through 960 × 680 and 900 × 640. All 24 comparison cells matched after each opacity change, inversion and restoration. The 54 focused tests passed. Nextest flagged two late stream closures on this run.
+- [ ] [patch] Repeat the [installed matrix](https://github.com/ryancinsight/ritk/issues/1878) and check the native and I/O suites on Windows with the integrated revision.
+- [ ] [minor] Check [preview delivery](https://github.com/ryancinsight/ritk/issues/1880) against both signed-bundle and portable-executable inventories. Confirm the public archives and checksums after CI publication. Keep Windows 10/11 workstations, trusted signing and clinical validation separate.
+
 ### AsterSlice 0.17.0 desktop consumer
 
 - [x] [minor] Confirm both synthetic source panes and 24 oriented cells across three panes from an installed Mac executable. Verify ordinary launch, resize, Pan, inversion, restoration and orderly close at 2×. These preliminary tests used platform 0.7.0.
