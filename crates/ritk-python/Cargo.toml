@@ -1,6 +1,6 @@
 [package]
 name = "ritk-python"
-version = "0.14.0"
+version = "0.14.1"
 description = "Python extension bindings for RITK"
 authors.workspace = true
 repository.workspace = true
@@ -36,7 +36,7 @@ ritk-io = { path = "../ritk-io", version = "0.22.0" }
 ritk-segmentation = { path = "../ritk-segmentation", version = "0.11.0" }
 ritk-registration = { path = "../ritk-registration", version = "0.62.0" }
 ritk-parcellation.workspace = true
-ritk-connectome = { path = "../ritk-connectome", version = "0.2.0" }
+ritk-connectome = { path = "../ritk-connectome", version = "0.2.1" }
 gaia = { workspace = true }
 anyhow = { workspace = true }
 serde_json.workspace = true

@@ -6303,7 +6303,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-cli"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -6361,7 +6361,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-connectome"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "aequitas 0.12.0",
  "eunomia 0.14.1",
@@ -6810,7 +6810,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-python"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -6911,7 +6911,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-snap"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "aequitas 0.12.0",
  "aequitas 0.14.4",
@@ -7028,7 +7028,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-tck"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "consus-core 0.5.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "gaia-mesh",
@@ -7066,7 +7066,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-tractography"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "aequitas 0.12.0",
  "apollo-sht",
@@ -7116,7 +7116,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-trk"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "gaia-mesh",
  "ritk-core",
@@ -7126,7 +7126,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-trx"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "gaia-mesh",
  "serde",
