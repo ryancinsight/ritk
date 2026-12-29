@@ -9,6 +9,8 @@ use crate::LoadedVolume;
 use anyhow::{anyhow, Context, Result};
 use arrayvec::ArrayString;
 use std::fmt::Write as _;
+pub(super) mod dimensions;
+use dimensions::key;
 
 pub(super) struct ComparePanel {
     pub(super) app: SnapApp,
@@ -219,16 +221,47 @@ impl NativeViewerSession {
             } else {
                 self.compare_panels[panel - 1].rendered_view()
             };
-            write!(
-                &mut label,
-                "P{}  S{}/S{}  {}",
-                panel + 1,
-                overlay + 1,
-                base + 1,
-                view.slice_label.context("missing fusion status")?
-            )
-            .map_err(|_| anyhow!("fusion panel label exceeds its buffer"))?;
-            return Ok(label);
+            let status = view.slice_label.context("missing fusion status")?;
+            let selected = app.enhanced_pet_selection();
+            let other = app.overlays.overlay_pet_selection();
+            let area = self
+                .window_chrome
+                .viewport_area(self.surface_width, self.surface_height)?;
+            let grid = self
+                .workspace_layout
+                .grid()
+                .context("missing comparison grid")?;
+            // Prioritize availability and both volume identifiers over the
+            // detailed ordinals on narrow panes. Maximize to read the full key.
+            for compact in [false, true] {
+                label.clear();
+                let left = key(other, compact)?;
+                let right = key(selected, compact)?;
+                let result = if compact {
+                    write!(
+                        label,
+                        "{status} S{}{left}/S{}{right}",
+                        overlay + 1,
+                        base + 1
+                    )
+                } else {
+                    write!(
+                        label,
+                        "P{}  S{}{left}/S{}{right}  {status}",
+                        panel + 1,
+                        overlay + 1,
+                        base + 1
+                    )
+                };
+                if result.is_ok()
+                    && (compact
+                        || (selected.is_none() && other.is_none())
+                        || grid.title_fits(area, panel, &label)?)
+                {
+                    return Ok(label);
+                }
+            }
+            anyhow::bail!("fusion panel label exceeds its buffer");
         }
         // Show actual correspondence, not just whether linking is enabled.
         if panel != self.active_panel
@@ -246,6 +279,10 @@ impl NativeViewerSession {
             label
                 .try_push_str("J2K sign conflict | ")
                 .map_err(|_| anyhow!("panel warning exceeds its buffer"))?;
+        }
+        if let Some(selection) = app.enhanced_pet_selection() {
+            write!(label, "{} ", key(Some(selection), false)?)
+                .map_err(|_| anyhow!("PET label exceeds its buffer"))?;
         }
         if let (Some(browser), Some(index)) = (self.series_browser.as_ref(), index) {
             let choice = browser

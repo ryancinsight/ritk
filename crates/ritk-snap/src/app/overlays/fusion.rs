@@ -31,20 +31,47 @@ pub(super) struct Fusion {
 }
 
 fn reference(volume: &LoadedVolume) -> Result<(&str, &str)> {
-    // A concatenation member can contain frames from several phases.
-    // Its top-level position cannot qualify the selected reconstruction.
+    let metadata = volume
+        .metadata
+        .as_deref()
+        .context("Fusion requires DICOM metadata")?;
+    if let Some(selection) = &metadata.enhanced_pet_selection {
+        let (study, series, frame) = selection.selected_spatial_reference().context(
+            "Enhanced PET requires patient geometry and identifiers from the selected frames",
+        )?;
+        let selected = &selection.volumes()[selection.selected_index()];
+        let calibration = match (&metadata.enhanced_pet_suv, &selected.suv_bw) {
+            (Some(loaded), Some(expected)) => loaded.shares_samples_with(expected),
+            (None, None) => true,
+            _ => false,
+        };
+        ensure!(
+            volume.modality.as_deref() == Some("PT")
+                && metadata.modality.as_deref() == Some("PT")
+                && metadata.study_instance_uid.as_deref() == Some(study)
+                && metadata.series_instance_uid.as_deref() == Some(series)
+                && metadata.frame_of_reference_uid.as_deref() == Some(frame)
+                && metadata.common_spatial_reference() == Some((study, frame))
+                && matches!(volume.measurement_spacing(), Some((_, Some(_))))
+                && &volume.padding == selection.selected_padding()
+                && calibration,
+            "Enhanced PET selection does not match the displayed frames"
+        );
+        return Ok((study, frame));
+    }
     ensure!(
-        volume.metadata.as_deref().is_none_or(|m| m.enhanced_pet_selection.is_none()),
-        "Use the source pane to inspect Enhanced PET phases. Comparison requires independently qualified stacks."
+        !metadata
+            .slices
+            .iter()
+            .any(|s| s.sop_class_uid.as_deref() == Some("1.2.840.10008.5.1.4.1.1.130")),
+        "Enhanced PET requires a selected reconstruction"
     );
     ensure!(
         matches!(volume.measurement_spacing(), Some((_, Some(_)))),
         "Fusion requires source-qualified DICOM patient geometry"
     );
-    volume
-        .metadata
-        .as_deref()
-        .and_then(|m| m.common_spatial_reference())
+    metadata
+        .common_spatial_reference()
         .context("Fusion requires one explicit study and frame of reference per series")
 }
 
@@ -126,6 +153,16 @@ impl Overlays {
 
     pub(crate) fn fusion_rows(&self) -> Option<[usize; 2]> {
         self.fusion.as_ref().map(|fusion| fusion.rows)
+    }
+
+    pub(crate) fn overlay_pet_selection(&self) -> Option<&ritk_io::EnhancedPetSelection> {
+        self.fusion
+            .as_ref()?
+            .secondary
+            .metadata
+            .as_deref()?
+            .enhanced_pet_selection
+            .as_ref()
     }
 
     pub(crate) fn has_fusion(&self) -> bool {

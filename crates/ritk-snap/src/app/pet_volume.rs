@@ -46,6 +46,12 @@ impl SnapApp {
     }
 
     pub(crate) fn select_enhanced_pet_phase(&mut self, index: usize) -> bool {
+        // A comparison owns both phase snapshots. Selecting a source phase
+        // must never move or recalibrate an existing fused measurement.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.overlays.has_fusion() {
+            return false;
+        }
         let Some(current) = self.loaded.as_ref() else {
             return false;
         };

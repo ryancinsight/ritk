@@ -30,6 +30,22 @@ impl LoadedVolume {
         self.metadata.as_ref()?.slices.first()?.mr_stack.as_deref()
     }
 
+    /// A member of a concatenation is not a spatial slice. Check the exact
+    /// decoded allocation and affine before borrowing the selected frame proof.
+    /// The voxel origin is in patient XYZ, while the shape and pitch are ZYX.
+    fn selected_pet_grid(&self, selection: &ritk_io::EnhancedPetSelection) -> bool {
+        let Some(selected) = selection.volumes().get(selection.selected_index()) else {
+            return false;
+        };
+        self.channels == 1
+            && std::sync::Arc::ptr_eq(&self.data, &selected.data)
+            && self.shape == selected.shape
+            && self.spacing == selected.spacing.to_array()
+            && self.origin == selected.origin.to_array()
+            && self.direction == selected.direction.to_row_major()
+            && selection.selected_has_patient_geometry()
+    }
+
     /// Returns source-qualified DICOM in-plane spacing for measurement admission.
     ///
     /// Every retained DICOM slice must supply the same PixelSpacing; absence or
@@ -51,6 +67,12 @@ impl LoadedVolume {
                 column: Length::from_unit::<Millimeter>(self.spacing[2]),
             });
         };
+        if let Some(selection) = &metadata.enhanced_pet_selection {
+            return self.selected_pet_grid(selection).then(|| PixelSpacing {
+                row: Length::from_unit::<Millimeter>(self.spacing[1]),
+                column: Length::from_unit::<Millimeter>(self.spacing[2]),
+            });
+        }
         let mut slices = metadata.slices.iter();
         let [row, column] = slices.next()?.pixel_spacing?;
         slices
@@ -78,6 +100,10 @@ impl LoadedVolume {
         if let Some(group) = self.selected_mr_stack() {
             return group
                 .depth_valid
+                .then(|| Length::from_unit::<Millimeter>(self.spacing[0]));
+        }
+        if let Some(selection) = &metadata.enhanced_pet_selection {
+            return (self.shape[0] > 1 && self.selected_pet_grid(selection))
                 .then(|| Length::from_unit::<Millimeter>(self.spacing[0]));
         }
         if self.acquired_planes == AcquiredPlanes::Mosaic {

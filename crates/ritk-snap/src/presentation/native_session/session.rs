@@ -66,6 +66,7 @@ pub(super) fn clinical_overlay(app: &SnapApp, anonymize: bool) -> Option<Clinica
         .linked_cursor
         .map(|cursor| crate::ui::intensity_at_voxel(volume, cursor.voxel()));
     Some(ClinicalOverlay {
+        pet: app.enhanced_pet_selection(),
         direction: volume.direction,
         patient_name: volume.patient_name.as_deref(),
         patient_id: volume.patient_id.as_deref(),

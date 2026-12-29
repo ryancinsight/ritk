@@ -8,6 +8,12 @@
 
 # CHANGELOG
 
+## AsterSlice 0.20.0
+
+### Added
+
+- Fuse a frame-qualified Enhanced PET reconstruction in either role. The pane identifies the selected dimensions and retains its calibration and regions when a source changes phase. Select the new phase on its source and recreate the comparison to use it.
+
 ## ritk-io 0.21.0 (unreleased)
 
 ### Added

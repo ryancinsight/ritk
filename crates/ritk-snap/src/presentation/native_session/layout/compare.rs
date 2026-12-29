@@ -9,7 +9,7 @@ use super::composition::blit_frame;
 use super::geometry::{
     placement_with_bounds, NativeViewport, ScreenRect, ViewportArea, VIEW_GAP_PIXELS,
 };
-use super::text::{draw_text, text_style, DICOM_ANNOTATION_SIZE};
+use super::text::{draw_text, fit_text, text_style, DICOM_ANNOTATION_SIZE};
 use crate::tools::interaction::ViewportOffset;
 use anyhow::{anyhow, bail, Result};
 use arrayvec::ArrayVec;
@@ -29,6 +29,8 @@ const WORKSPACE_BACKGROUND: Color = Color::rgb(12, 14, 18);
 const PANEL_HEADER: Color = Color::rgb(40, 47, 56);
 const ACTIVE_PANEL: Color = Color::rgb(38, 111, 145);
 const INACTIVE_PANEL: Color = Color::rgb(73, 83, 94);
+const HEADER_SIZE: u32 = 12;
+const HEADER_RESERVED: i32 = 8 + 2 * (PANEL_ACTION_WIDTH + PANEL_ACTION_GAP);
 const HEADER_TEXT: Color = Color::rgb(225, 233, 240);
 const PLACEHOLDER_TEXT: Color = Color::rgb(157, 171, 184);
 const PANEL_ACTION_BACKGROUND: Color = Color::rgb(57, 66, 77);
@@ -68,6 +70,24 @@ pub(in crate::presentation::native_session) struct PanelGrid {
 }
 
 impl PanelGrid {
+    /// Use the same remainder distribution and button clearance as the painter.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::presentation::native_session) fn title_fits(
+        self,
+        area: ViewportArea,
+        panel: usize,
+        title: &str,
+    ) -> Result<bool> {
+        let columns = u32::from(self.columns.get());
+        let width = area.width.saturating_sub((columns - 1) * VIEW_GAP_PIXELS);
+        let column = u32::try_from(panel)? % columns;
+        let pixels = i32::try_from(width / columns + u32::from(column < width % columns))?;
+        let style = text_style(HEADER_TEXT, HEADER_SIZE)?;
+        Ok(style
+            .extent(0, 0, title)
+            .is_some_and(|r| r.width <= pixels - HEADER_RESERVED))
+    }
+
     pub(in crate::presentation::native_session) fn new(columns: u32, rows: u32) -> Option<Self> {
         if columns == 0 || columns > MAX_GRID_COLUMNS || rows == 0 || rows > MAX_GRID_ROWS {
             return None;
@@ -238,7 +258,7 @@ pub(in crate::presentation::native_session) fn surface_frames_grid(
     let mut framebuffer = Framebuffer::new(surface_width, surface_height)
         .map_err(|error| anyhow!("allocate native series-grid framebuffer: {error}"))?;
     framebuffer.clear(WORKSPACE_BACKGROUND);
-    let header_style = text_style(HEADER_TEXT, 12)?;
+    let header_style = text_style(HEADER_TEXT, HEADER_SIZE)?;
     let placeholder_style = text_style(PLACEHOLDER_TEXT, 13)?;
     let annotation_style = text_style(DICOM_ANNOTATION_TEXT, DICOM_ANNOTATION_SIZE)?;
     let annotation_shadow = text_style(DICOM_ANNOTATION_SHADOW, DICOM_ANNOTATION_SIZE)?;
@@ -276,11 +296,14 @@ pub(in crate::presentation::native_session) fn surface_frames_grid(
         if header_height > 0 {
             let header = make_rect(panel_x, panel_y, panel_width, header_height)?;
             fill_rect(&mut framebuffer, header, CornerRadius::SQUARE, PANEL_HEADER);
+            // Keep phase ordinals and long descriptions within their own pane.
+            let title_width = header.width - HEADER_RESERVED;
+            let title = fit_text(panel.label, title_width, header_style);
             draw_text(
                 &mut framebuffer,
                 header.x.saturating_add(8),
                 header.y.saturating_add(7),
-                panel.label,
+                &title,
                 header_style,
             );
             draw_panel_actions(
