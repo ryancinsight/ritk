@@ -1,15 +1,15 @@
 # AsterSlice viewer guide
 
-[Download the desktop manual (PDF)](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.10.1/AsterSlice-0.10.1-User-Manual.pdf) · [Apple silicon and Windows x64 downloads](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.10.1)
+[Download the desktop manual (PDF)](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.19.1/AsterSlice-0.19.1-Anonymization-Manual.pdf) · [Apple silicon and Windows x64 downloads](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.19.1)
 
-Page 5 shows how to link two series. Pages 7–10 demonstrate **Anonymize** on
+Page 3 shows how to link two series. Pages 5–10 demonstrate **Anonymize** on
 the public phantom. Follow the [coded CT or MRI exercise](dicom-workflow.md),
 reopen the copy and check each image. Page 10 covers the separate
 [Basic and Strict profiles](dicom-workflow.md#desktop-anonymization-exercise).
 
 Use AsterSlice to browse a study and measure or mark an image on Windows, macOS or in your browser.
 The `ritk-snap` Cargo package provides the `asterslice` executable. This manual
-covers the 0.10.1 desktop build. The
+covers the 0.19.1 desktop build. The
 [feature comparison](features.md) covers the supplied RadiAnt 2021.2 manual,
 the current Windows controls, the tests, and the work needed for parity.
 The [developer reference](development.md) contains reproduction procedures
@@ -24,15 +24,15 @@ data. [MRI-DIR, The Cancer Imaging Archive](https://doi.org/10.7937/K9/TCIA.2018
 
 ## Launch and open a study
 
-On an Apple silicon Mac, expand `AsterSlice-0.10.1-macOS-arm64.zip`, move
+On an Apple silicon Mac, expand `AsterSlice-0.19.1-macOS-arm64.zip`, move
 `AsterSlice.app` to Applications and open it. On Windows x64, double-click
-`AsterSlice-0.10.1-Windows-x64.exe`. Use the release's `SHA256SUMS` to check
+`AsterSlice-0.19.1-Windows-x64.exe`. Use the release's `SHA256SUMS` to check
 your download. This preview has an ad hoc Mac signature without notarization
 and an unsigned Windows executable. Follow your organization's software policy
 if your system blocks the app.
 
 The EXE includes the Métis icon. Open it directly without installing anything.
-For diagnostics, run `./AsterSlice-0.10.1-Windows-x64.exe --console` in
+For diagnostics, run `./AsterSlice-0.19.1-Windows-x64.exe --console` in
 PowerShell. If the system reports a missing
 `VCRUNTIME140.dll`, use the [Microsoft Visual C++ x64 Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170).
 On macOS open the complete app bundle so Finder can read the icon.
@@ -55,15 +55,16 @@ marked **MPR view**, each card contains a separate orientation group.
 If a selection fails, check the active image label before measuring. A
 thumbnail can come from a single file even when the full stack is invalid.
 
-Page 3 of the desktop manual shows the public 409-slice CT ready to browse
+Page 2 of the desktop manual walks through a 409-slice CT ready to browse
 while 36 of 94 MR slices have arrived. The status shows 445 slices and two
 series. The scan finishes with 503 slices. The preview keeps the selected CT.
 
 Select a series in **Series preview** as soon as its card appears. You can
 scroll that series while other images import. AsterSlice first verifies all
 DICOMDIR references. It can then open each indexed series when its last
-member arrives. In a folder without a verifiable membership list, it checks
-all headers first. This keeps interleaved slices together. Switching
+member arrives. In a folder without an index, the counters can advance
+before a new card appears. The viewer needs every header in that folder to
+keep interleaved slices together. Switching
 cards in the single-pane workspace keeps the previous image visible until
 the next one opens. You can browse the image while its histogram is calculated.
 
@@ -249,7 +250,7 @@ toggles the overlay independently of slice synchronization.
 
 ### Fuse two series and read PET uptake
 
-In the 0.18.0 desktop viewer, press **F4**, mark two series and wait for
+In the 0.19.1 desktop viewer, press **F4**, mark two series and wait for
 both images. Choose **View → Fusion → P2 over P1** to measure on the
 P1 grid. Choose **P1 over P2** to use P2 instead. Both originals stay
 open. In the third header, **S2/S1** means catalog row 2 over row 1.

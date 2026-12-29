@@ -1,7 +1,7 @@
 #![expect(unused_imports, reason = "ratchet RITK-LINT-1")]
 #![expect(clippy::unwrap_used, reason = "ratchet RITK-UNWRAP-1")]
 
-use super::super::detection::is_likely_dicom_file;
+use super::super::detection::is_likely_dicom_input_file;
 use super::super::geometry::{
     analyze_slice_spacing, dot, normalize, resample_frames_linear, slice_normal_from_iop,
 };
@@ -65,28 +65,40 @@ fn test_decode_pixel_bytes_8bit_with_rescale() {
 }
 
 #[test]
-fn test_is_likely_dicom_file_accepts_canonical_extensions() {
-    assert!(is_likely_dicom_file(std::path::Path::new("scan.dcm")));
-    assert!(is_likely_dicom_file(std::path::Path::new("SCAN.DCM")));
-    assert!(is_likely_dicom_file(std::path::Path::new("scan.dicom")));
-    assert!(is_likely_dicom_file(std::path::Path::new("scan.ima")));
+fn test_is_likely_dicom_input_file_accepts_canonical_extensions() {
+    assert!(is_likely_dicom_input_file(std::path::Path::new("scan.dcm")));
+    assert!(is_likely_dicom_input_file(std::path::Path::new("SCAN.DCM")));
+    assert!(is_likely_dicom_input_file(std::path::Path::new(
+        "scan.dicom"
+    )));
+    assert!(is_likely_dicom_input_file(std::path::Path::new("scan.ima")));
 }
 
 #[test]
-fn test_is_likely_dicom_file_admits_an_unnamed_native_prefix() {
+fn test_is_likely_dicom_input_file_admits_an_unnamed_native_prefix() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let path = tmp.path().join("notes");
     std::fs::write(&path, [8, 0, 5, 0, b'C', b'S', 10, 0]).expect("write native prefix");
-    assert!(is_likely_dicom_file(&path));
+    assert!(is_likely_dicom_input_file(&path));
 }
 
 #[test]
-fn test_is_likely_dicom_file_rejects_analyze_and_raw_extensions() {
-    assert!(!is_likely_dicom_file(std::path::Path::new("brain.hdr")));
-    assert!(!is_likely_dicom_file(std::path::Path::new("brain.img")));
-    assert!(!is_likely_dicom_file(std::path::Path::new("brain.raw")));
-    assert!(!is_likely_dicom_file(std::path::Path::new("brain.nii")));
-    assert!(!is_likely_dicom_file(std::path::Path::new("data.bin")));
+fn test_is_likely_dicom_input_file_rejects_analyze_and_raw_extensions() {
+    assert!(!is_likely_dicom_input_file(std::path::Path::new(
+        "brain.hdr"
+    )));
+    assert!(!is_likely_dicom_input_file(std::path::Path::new(
+        "brain.img"
+    )));
+    assert!(!is_likely_dicom_input_file(std::path::Path::new(
+        "brain.raw"
+    )));
+    assert!(!is_likely_dicom_input_file(std::path::Path::new(
+        "brain.nii"
+    )));
+    assert!(!is_likely_dicom_input_file(std::path::Path::new(
+        "data.bin"
+    )));
 }
 
 #[test]

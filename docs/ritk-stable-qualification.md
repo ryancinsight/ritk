@@ -1,14 +1,26 @@
 # RITK stable-release qualification record
 
+### AsterSlice 0.19.1 folder progress
+
+- [x] [patch] At `09ded0095`, the [three-file test](../crates/ritk-snap/src/presentation/native_session/tests/streaming/unindexed.rs) saw just the first header. Each callback now precedes the next probe. The final stack matches the synchronous catalog, including member order.
+- [x] [patch] Admit exactly two planes at the measured byte ceiling. Reduce the count or byte allowance by one and require one provisional header, a budget error and no complete stack.
+- [x] [patch] On [Windows 11](https://github.com/ryancinsight/atlas/actions/runs/52532148959), 16,384 cold prefix reads took 76.853 s on one worker and 4.379 s with 24. The first fix restored linked scrolling and idle updates but missed the third-card deadline. [Overlapping opens alone](https://github.com/ryancinsight/atlas/actions/runs/52533515120) allowed the reader to probe and read all 46,202,880 bytes in order in 8.465 s. These measurements exclude parsing and rendering.
+- [x] [patch] At `9695cef6d`, the [Windows 11 workstation](https://github.com/ryancinsight/atlas/actions/runs/52534434449) passed the original [16,384-file test](../scripts/qualify_study/verify.py) without deadline changes. The second series scrolled while the third was loading. Linking, idle updates, final arrival, reverse linking, realignment, cancellation, Basic and Strict export and coded CT and MR readback all passed.
+- [x] [patch] On Apple silicon at `03fc1ce87`, the bundle rendered 31 distinct 1280 × 800 views including three scouts. All 1,374 source planes retained their hashes. AppKit verified both source panes and 24 comparison cells.
+- [x] [patch] At `4af57602c`, the [Windows suite](https://github.com/ryancinsight/ritk/actions/runs/52545362764) passed 2,369 tests and two legacy CT checks with 40 tests skipped. All nine [browser scenarios](https://github.com/ryancinsight/ritk/actions/runs/52545376870) passed.
+- [x] [patch] Verify all six [published files](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.19.1) against their digests. Both desktop apps match the [qualified builds](https://github.com/ryancinsight/ritk/actions/runs/52554247097). The installed Apple silicon app passed the 31-view and source integrity checks again.
+- [x] [patch] Verify the [portable EXE](https://github.com/ryancinsight/ritk/actions/runs/52551478826) and repeat the [Windows 11 workstation test](https://github.com/ryancinsight/atlas/actions/runs/52554564720) on the public download. Build 26340 displayed the shell icon and passed mid-import navigation and cancellation, Basic and Strict export and independent readback of 409 CT and 94 MR phantom images.
+- [ ] [patch] Repeat the workstation checks on Windows 10 and compare directly with RadiAnt.
+
 ### AsterSlice 0.19.0 region editing
 
 - [x] [minor] Exercise rectangle and ellipse pointer edits, cancellation, undo, partial fusion coverage and an Enhanced PET gate without calibration. Verify both numerical labels in the comparison layout.
-- [ ] [minor] Recheck the browser edit sequence and platform capture suites on the integrated revision before packaging.
+- [x] [minor] At `06773b9be`, the [browser scenarios](https://github.com/ryancinsight/ritk/actions/runs/52518869988) and [native captures](https://github.com/ryancinsight/ritk/actions/runs/52518757871) passed.
 
 ### AsterSlice 0.18.1 direct member selection
 
 - [x] [patch] Open both CT grid variants and the MR reformat by file. Verify the selected paths, volumes and every pixel. Reject mixed widths within the same ordinary stack and ambiguous UID-only requests.
-- [ ] [patch] Check integrated viewer and I/O suites on Windows and repeat package verification before an updated preview.
+- [x] [patch] At `06773b9be`, the [Windows viewer and I/O suites](https://github.com/ryancinsight/ritk/actions/runs/52518873702) passed. The next package check includes the folder progress fix.
 
 ### AsterSlice 0.18.0 interactive fusion
 
@@ -144,8 +156,8 @@ Forcing a minor comparison with default features found one change in ritk-io,
 The board item [RITK-STABLE-QUALIFICATION](../backlog/ritk-stable-qualification.md) owns status and next steps; this record carries its historical evidence and the patch-by-patch sprint checklist. Record new exit receipts in the [gap audit](../gap_audit.md).
 
 - [x] [minor] ritk-subject 0.2.0 — Reopen a sealed draft 1 subject, retain the original on a dropped edit, reject corruption and verify the committed draft 2 values.
-- [ ] [minor] Repeat [transform interchange](../scripts/qualify_itk/verify.py) and native and browser subject checks on the combined transform revision.
-- [ ] [minor] ritk-transform 0.8.0 — Check the [ITK golden cases](../crates/ritk-transform/tests/itk.rs) and paired CPU timings on Linux, Windows NVIDIA and macOS before merging #1607. The Windows runner belongs to Atlas. Push a reviewed Atlas branch named `qualification/ritk-transform-<full SHA>` with `.github/workflows/ritk-transform.yml` calling `ryancinsight/ritk/.github/workflows/transform-qualification.yml@<full SHA>` and that same SHA as `revision`. The [evidence check](../scripts/verify_transform_host.py) requires the matching workflow revision and successful NVIDIA discovery, release tests and 60 paired timings. Keep the transform crate outside automatic publication until the next coordinated consumer release.
+- [x] [minor] At `6c94f643a`, repeat [transform interchange](../scripts/qualify_itk/verify.py) with the [native and browser subject checks](https://github.com/ryancinsight/ritk/actions/runs/52511918841), [Linux and Mac](https://github.com/ryancinsight/ritk/actions/runs/52511919301) and [Windows NVIDIA](https://github.com/ryancinsight/atlas/actions/runs/52511936914).
+- [x] [minor] ritk-transform 0.8.0 — The [ITK golden cases](../crates/ritk-transform/tests/itk.rs) and paired CPU timings passed on Linux, [Windows NVIDIA](https://github.com/ryancinsight/atlas/actions/runs/52455766926) and macOS before merging [#1607](https://github.com/ryancinsight/ritk/pull/1607). The Windows runner belongs to Atlas. Push a reviewed Atlas branch named `qualification/ritk-transform-<full SHA>` with `.github/workflows/ritk-transform.yml` calling `ryancinsight/ritk/.github/workflows/transform-qualification.yml@<full SHA>` and that same SHA as `revision`. The [evidence check](../scripts/verify_transform_host.py) requires the matching workflow revision and successful NVIDIA discovery, release tests and 60 paired timings. Keep the transform crate outside automatic publication until the next coordinated consumer release.
 - [x] [minor] ritk-model 0.7.0 — Keep the [seeded consumer](../crates/ritk-model/tests/seeded_state_space.rs) running alongside the [scan comparison](../crates/ritk-model/src/ssmmorph/state_space/scan_tests.rs) throughout 0.7.x.
 
 - [x] [patch] For [capture optics](../gap_audit.md#capture-optics), verify a root-only JPEG model, 96 px equivalent estimate, 64 px explicit projection and rejection of invalid spans.
