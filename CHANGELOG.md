@@ -14,6 +14,10 @@
 
 - Fuse a frame-qualified Enhanced PET reconstruction in either role. The pane identifies the selected dimensions and retains its calibration and regions when a source changes phase. Select the new phase on its source and recreate the comparison to use it.
 
+### Fixed
+
+- Keep the comparison window unchanged when the displayed plane has no usable overlap. On return, use the window of the matched secondary plane.
+
 ## ritk-io 0.21.0 (unreleased)
 
 ### Added

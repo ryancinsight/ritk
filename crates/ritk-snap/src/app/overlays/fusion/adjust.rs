@@ -81,7 +81,9 @@ impl SnapApp {
             Adjustment::Window(change) => {
                 // Resolve the very same validated plane as paint and ROI.
                 // Reject an unavailable slice before replacing the window.
-                let index = fusion.plane(primary, axis, slice)?.secondary_index();
+                let index = fusion
+                    .covered_plane(primary, axis, slice)?
+                    .secondary_index();
                 let window = change.apply(fusion.window_for_plane(axis, index))?;
                 fusion.manual = Some(window);
             }

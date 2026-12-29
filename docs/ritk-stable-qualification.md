@@ -3,7 +3,7 @@
 ### AsterSlice 0.20.0 Enhanced PET comparison
 
 - [x] [minor] The 23 focused tests exercise decoded plane evidence, malformed and mixed grids, both fusion orders, pane labels and retained measurements with [reader](../crates/ritk-io/src/format/dicom/multiframe/tests/pet_reference.rs) and [desktop](../crates/ritk-snap/src/presentation/native_session/fusion/tests/enhanced.rs) tests. All passed after review. The functional group pointer regression rejects the 32 previously admitted combinations of axis, ownership defect and selected phase.
-- [ ] [minor] Compare the selected samples and captures against [open PET/CT](../scripts/qualify_pet/README.md) in both orders.
+- [x] [minor] Compare [open PET/CT](../scripts/qualify_pet/README.md) in both orders. Across five studies, 29 reconstructions match 5,568,768 activity samples. The four aligned pairs match 3,773,184 full-resolution native pixels and 2,889,984 visible capture pixels. Both orders refuse the 0.0599823 mm offset. The FDG pointer rectangle covers 256 of 256 pixel centres. SUVbw mean and maximum are 1.527 and 2.356 on PET, 1.207 and 1.537 on CT. These are lossless research derivatives of classic PET.
 - [x] [minor] Compare public items against `3d69d55ac` using cargo-semver-checks 0.51.0 with matching nightly rustdoc JSON. Both ritk-io and ritk-snap passed 202 checks each, with 58 skipped each.
 - [ ] [minor] Match the [packages and public downloads](https://github.com/ryancinsight/ritk/issues/1927) to the same merged revision. Track [ritk-io registry delivery](https://github.com/ryancinsight/ritk/issues/1899) separately.
 

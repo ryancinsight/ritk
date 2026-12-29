@@ -80,17 +80,27 @@ impl SnapApp {
         // Admission must fail before installing a panel. Later the user can
         // scroll beyond the overlap and back without losing either source.
         let slice = self.displayed_plane(self.axis);
-        let plane = fusion.plane(primary, self.axis, slice)?;
-        ensure!(
-            plane.intersects(primary, self.axis, slice)?,
-            "no overlapping samples on the selected plane"
-        );
+        fusion.covered_plane(primary, self.axis, slice)?;
         self.overlays.fusion = Some(Box::new(fusion));
         Ok(())
     }
 }
 
 impl Fusion {
+    fn covered_plane(
+        &self,
+        primary: &LoadedVolume,
+        axis: usize,
+        slice: usize,
+    ) -> Result<AlignedPlane<'_>> {
+        let plane = self.plane(primary, axis, slice)?;
+        ensure!(
+            plane.intersects(primary, axis, slice)?,
+            "no overlapping samples on the selected plane"
+        );
+        Ok(plane)
+    }
+
     fn plane(
         &self,
         primary: &LoadedVolume,

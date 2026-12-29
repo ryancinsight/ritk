@@ -3,8 +3,10 @@
 //! median pitch. Never relax the plane coincidence threshold to absorb it.
 
 use super::{FusionError, LoadedVolume};
-use crate::geometry::{affine::AffineTransform, length_mm};
+use crate::geometry::affine::AffineTransform;
 use crate::AcquiredPlanes;
+use aequitas::systems::si::{quantities::Length, units::Millimeter};
+use ritk_io::{DicomSliceMetadata, DicomTag};
 
 fn enhanced(v: &LoadedVolume) -> bool {
     v.metadata
@@ -14,6 +16,22 @@ fn enhanced(v: &LoadedVolume) -> bool {
 
 pub(super) fn measured(a: &LoadedVolume, b: &LoadedVolume) -> bool {
     enhanced(a) || enhanced(b)
+}
+
+/// Use the validated Decimal String in mm. A round trip through metres
+/// can change which side of a half-pixel boundary a sample falls on.
+/// The preserved position must reproduce the reader's typed position.
+fn classic_origin(slice: &DicomSliceMetadata) -> Option<[f64; 3]> {
+    let field = slice.preservation.object.get(DicomTag::new(0x20, 0x32))?;
+    let mut fields = field.value.as_text()?.split('\\');
+    let mut xyz = [0.; 3];
+    for coordinate in &mut xyz {
+        *coordinate = fields.next()?.trim().parse().ok()?;
+    }
+    (fields.next().is_none()
+        && xyz.into_iter().all(f64::is_finite)
+        && xyz.map(Length::from_unit::<Millimeter>) == slice.image_position_patient?)
+        .then_some(xyz)
 }
 
 fn position(
@@ -34,8 +52,7 @@ fn position(
         return meta
             .slices
             .get(depth)
-            .and_then(|s| s.image_position_patient)
-            .map(|point| point.map(length_mm))
+            .and_then(classic_origin)
             .ok_or(FusionError::MissingPatientGeometry);
     }
     // Corrected CT, mosaics and resampled planes use the reconstructed
@@ -43,23 +60,21 @@ fn position(
     Ok(grid.voxel_to_patient([depth as f64, 0., 0.]))
 }
 
-/// Evaluate the selected plane at local depth zero. Patient coordinates
-/// retain the exact source IPP without subtracting and re-adding k * pitch.
-pub(super) fn local(
-    volume: &LoadedVolume,
-    grid: &AffineTransform,
-    depth: usize,
-    name: &'static str,
-) -> Result<AffineTransform, FusionError> {
-    AffineTransform::from_parts(
-        position(volume, grid, depth)?,
-        volume.direction,
-        volume.spacing,
-    )
-    .map_err(|source| FusionError::InvalidGeometry {
-        volume: name,
-        source,
-    })
+/// Evaluate B⁻¹((oₐ − oᵦ) + A v) at local depth zero. Subtract
+/// measured positions before adding pixel offsets so a common translation
+/// does not perturb a representable half-pixel tie.
+pub(super) fn relative(
+    (primary, a, i): (&LoadedVolume, &AffineTransform, usize),
+    (secondary, b, j): (&LoadedVolume, &AffineTransform, usize),
+) -> Result<(AffineTransform, AffineTransform), FusionError> {
+    let left = position(primary, a, i)?;
+    let right = position(secondary, b, j)?;
+    let delta = std::array::from_fn(|k| left[k] - right[k]);
+    let local = |grid: &AffineTransform, origin, volume| {
+        grid.with_origin(origin)
+            .map_err(|source| FusionError::InvalidGeometry { volume, source })
+    };
+    Ok((local(a, delta, "primary")?, local(b, [0.; 3], "secondary")?))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -92,10 +107,9 @@ pub(crate) fn comparison_slice(
     let b = validate_volume(secondary, "secondary")?;
     validate_selection(primary, "primary", 0, slice)?;
     let centre = slice_center_voxel(0, 0, primary.shape);
-    let patient = local(primary, &a, slice, "primary")?.voxel_to_patient(centre);
-    let depth = b.patient_to_voxel(patient)[0];
     let distance = |i| -> Result<f64, FusionError> {
-        let value = b.patient_to_voxel(position(secondary, &b, i)?)[0] - depth;
+        let (left, right) = relative((primary, &a, slice), (secondary, &b, i))?;
+        let value = -right.patient_to_voxel(left.voxel_to_patient(centre))[0];
         value
             .is_finite()
             .then_some(value)

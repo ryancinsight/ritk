@@ -75,6 +75,14 @@ impl AffineTransform {
         })
     }
 
+    /// A translation changes neither linear part nor its inverse.
+    pub(crate) fn with_origin(&self, origin: [f64; 3]) -> Result<Self, AffineError> {
+        if !origin.iter().all(|value| value.is_finite()) {
+            return Err(AffineError::NonFiniteOrigin);
+        }
+        Ok(Self { origin, ..*self })
+    }
+
     /// Map a continuous voxel coordinate to patient coordinates.
     #[must_use]
     pub fn voxel_to_patient(&self, voxel: [f64; 3]) -> [f64; 3] {

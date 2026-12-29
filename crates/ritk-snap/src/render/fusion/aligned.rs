@@ -66,11 +66,11 @@ impl<'a> AlignedPlane<'a> {
             && super::acquired::measured(primary, source.volume)
         {
             // Native DICOM depth indices fit in u32, exactly representable in binary64.
-            (
-                super::acquired::local(primary, &target, slice, "primary")?,
-                super::acquired::local(source.volume, &secondary, source.slice, "secondary")?,
-                [slice as f64, source.slice as f64],
-            )
+            let (a, b) = super::acquired::relative(
+                (primary, &target, slice),
+                (source.volume, &secondary, source.slice),
+            )?;
+            (a, b, [slice as f64, source.slice as f64])
         } else {
             (target, secondary, [0.; 2])
         };

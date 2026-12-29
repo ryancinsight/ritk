@@ -192,6 +192,12 @@ plane at local depth zero. Choose the secondary plane closest to the
 primary centre by ordered depth along the secondary normal. Restore its
 index after transforming into local secondary coordinates. The same
 mapping checks the centre, corners, every blended pixel and ROI visit.
+Use the retained classic position in millimetres only when it reproduces
+the decoded position in metres. Compute the origin difference before
+adding a pixel offset. This avoids moving a signed half-pixel tie across
+the field boundary by rounding an intermediate patient position.
+Require a valid mapped sample for a manual window adjustment just as at
+admission. An unavailable plane cannot replace the last window.
 The coincidence bound is unchanged. A change in acquired positions
 invalidates the common-grid annotation path even at identical pitch.
 The [open series](../../../../../../scripts/qualify_pet/README.md) and
