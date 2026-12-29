@@ -228,7 +228,7 @@ fn build_transform(origin: &Point<3>, direction: &Direction<3>) -> [[f64; 4]; 4]
 
 fn write_le_f32(writer: &mut impl Write, values: &[f32]) -> Result<()> {
     #[cfg(target_endian = "little")]
-    writer.write_all(bytemuck::cast_slice(values))?;
+    writer.write_all(eunomia::layout::cast_slice(values))?;
     #[cfg(target_endian = "big")]
     {
         let mut bytes = Vec::with_capacity(values.len() * 4);

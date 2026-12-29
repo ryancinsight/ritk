@@ -2,7 +2,7 @@
 use super::grid::Grid;
 use crate::{geometry::affine::AffineTransform, LoadedVolume};
 use anyhow::{ensure, Context, Result};
-use num_traits::ToPrimitive;
+use eunomia::convert::IntegerTarget;
 use ritk_annotation::{LabelImage, LabelTable};
 use ritk_codecs::SampleType;
 use ritk_nifti::{NiftiDocument, SpatialFormRelation};
@@ -74,9 +74,8 @@ pub(crate) fn read_document(document: &NiftiDocument, volume: &LoadedVolume) -> 
             .map(|word| {
                 let v = f32::from_le_bytes(*word);
                 ensure!(v.is_finite(), "non-finite NIfTI label");
-                v.max(0.0)
-                    .round()
-                    .to_u32()
+                u32::try_from_rounded(v.max(0.0).round())
+                    .ok()
                     .context("NIfTI label out of range")
             })
             .collect::<Result<Vec<_>>>()?

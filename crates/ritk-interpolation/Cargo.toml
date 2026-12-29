@@ -1,6 +1,6 @@
 [package]
 name = "ritk-interpolation"
-version = "0.10.0"
+version = "0.10.1"
 description = "Medical image interpolation operators for RITK"
 keywords.workspace = true
 categories.workspace = true

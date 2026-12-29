@@ -1,6 +1,6 @@
 [package]
 name = "ritk-nrrd"
-version = "0.8.0"
+version = "0.8.1"
 authors.workspace = true
 repository.workspace = true
 publish = true
@@ -21,7 +21,7 @@ ritk-image-io = { workspace = true }
 ritk-diffusion-scheme = { workspace = true }
 coeus-core = { workspace = true }
 anyhow = { workspace = true }
-bytemuck = { workspace = true }
+eunomia = { workspace = true }
 flate2 = { workspace = true }
 thiserror = { workspace = true }
 

@@ -134,7 +134,7 @@ fn write_metaimage_flat(
     // (BinaryDataByteOrderMSB = False); a per-element `write_all` loop is ~10×
     // slower from the per-call overhead across millions of voxels.
     #[cfg(target_endian = "little")]
-    writer.write_all(bytemuck::cast_slice(f32_slice))?;
+    writer.write_all(eunomia::layout::cast_slice(f32_slice))?;
     #[cfg(target_endian = "big")]
     {
         let mut bytes = Vec::with_capacity(f32_slice.len() * 4);

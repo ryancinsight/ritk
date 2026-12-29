@@ -57,7 +57,8 @@ fn expected(base: &[u8], voxel: [usize; 3], visible: bool) -> [u8; 4] {
     let mut result = [255; 4];
     for c in 0..3 {
         let value = (12.0 * f64::from(color[c]) + 5.0 * f64::from(base[c])) / 17.0;
-        result[c] = num_traits::ToPrimitive::to_u8(&value.round()).expect("channel");
+        result[c] =
+            eunomia::convert::IntegerTarget::try_from_rounded(value.round()).expect("channel");
     }
     result
 }

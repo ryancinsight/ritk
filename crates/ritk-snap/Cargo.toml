@@ -28,7 +28,6 @@ rten-imageproc.workspace = true
 ritk-nifti.workspace = true
 ritk-statistics = { workspace = true }
 aequitas.workspace = true
-num-traits.workspace = true
 helios-analysis.workspace = true
 iris = { workspace = true, features = ["serde"] }
 coeus-core = { workspace = true }

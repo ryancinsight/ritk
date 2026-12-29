@@ -5,7 +5,7 @@
 use super::grid::Grid;
 use crate::LoadedVolume;
 use anyhow::{ensure, Context, Result};
-use num_traits::ToPrimitive;
+use eunomia::convert::IntegerTarget;
 use ritk_annotation::LabelImage;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -52,8 +52,8 @@ pub(super) fn read(path: &Path, volume: &LoadedVolume) -> Result<LabelImage> {
     {
         let origin = position.context("missing SEG frame geometry")?;
         let z = grid.affine.patient_to_voxel(origin)[0].round();
-        let index = z
-            .to_usize()
+        let index = usize::try_from_rounded(z)
+            .ok()
             .filter(|i| *i < depth)
             .context("SEG geometry outside image")?;
         ensure!(
