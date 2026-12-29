@@ -59,6 +59,20 @@ fn native_enhanced_pet_concatenation_captures_and_selects_another_gate() {
     assert!(image.pixels().any(|pixel| pixel.0 == [255, 255, 160]));
     assert!(captured.snapshot().loaded());
     assert_eq!(captured.snapshot().slice_counts(), [2, 1, 1]);
+    let clinical = super::super::session::clinical_overlay(&session.app, true);
+    let overlay = super::super::layout::application_overlay(
+        &session.views,
+        &session.viewports,
+        false,
+        30.,
+        clinical.as_ref(),
+    )
+    .expect("orthogonal titles");
+    let titles = super::measurement_overlay::draw_texts(overlay.into_display_list().commands());
+    assert!(
+        titles.iter().any(|text| text.contains("[V4 T2 S1 C2]")),
+        "{titles:?}"
+    );
     let selected = session.app.enhanced_pet_selection().expect("PET selector");
     assert_eq!(selected.selected_index(), 3);
     let volume = &selected.volumes()[3];

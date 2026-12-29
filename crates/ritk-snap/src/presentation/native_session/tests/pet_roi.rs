@@ -15,6 +15,7 @@ use ritk_dicom::dataset::{DicomFile, DicomTag, VR};
 use std::path::Path;
 
 mod edits;
+mod enhanced;
 mod grid;
 mod narrow;
 mod padding;
