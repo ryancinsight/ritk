@@ -1,10 +1,10 @@
 # AsterSlice DICOM anonymization manual
 
-**0.16.0 preview · CT and MRI · Authorized local use**
+**0.19.1 preview · CT and MRI · Authorized local use**
 
-[Download the desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.16.0)
-or the [illustrated PDF](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.16.0/AsterSlice-0.16.0-Anonymization-Manual.pdf).
-This preview uses the RITK source shipped with AsterSlice 0.16.0. For 0.12.1,
+[Download the desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.19.1)
+or the [illustrated PDF](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.19.1/AsterSlice-0.19.1-Anonymization-Manual.pdf).
+Pages 5–10 show how to code a study, review masks, reopen a copy and compare Basic and Strict profiles. For 0.12.1,
 follow the [instructions for that version](https://github.com/ryancinsight/ritk/blob/4aa339716f7ff967f0adc188a22d8d0ad51ce233/docs/manual/dicom-workflow.md).
 
 Use **Anonymize → Anonymize study...** to make a separate coded copy of one
