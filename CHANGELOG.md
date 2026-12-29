@@ -19,7 +19,8 @@
 ### Fixed
 - [patch] Refuse Enhanced PET comparison when instance positions cannot establish the reconstructed frame grid. Preserve edits across attempted grid changes and exclude stored padding after a phase change.
 - [patch] Refresh raw and calibrated ROI labels on each Enhanced PET phase while retaining acquisition-time measurements in stored annotations.
-- [patch] Protect edited comparisons through layout changes, asynchronous series loading, the picker and series navigation.
+- [patch] Protect edited comparisons through layout changes, asynchronous series loading, the picker and series navigation. Keep a captured region live after rejected navigation.
+- [patch] Recompute histograms from the selected phase and its padding mask. Retain saved window presets on the same viewer when moving to a different phase grid.
 - [patch] Wrap long measurements between words in narrow panes, keeping the source, values, units and sample counts together.
 
 ## AsterSlice 0.17.0 (included in 0.18.0)

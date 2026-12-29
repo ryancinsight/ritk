@@ -1,6 +1,6 @@
 # RITK execution backlog
 
-[minor] AsterSlice 0.18.0 — [Fuse two series and read PET regions](docs/manual/viewer.md#fuse-two-series-and-read-pet-uptake). Qualify the [desktop preview](docs/ritk-stable-qualification.md#asterslice-0180-interactive-fusion) from one integrated revision and verify both public downloads.
+[minor] AsterSlice 0.18.0 — [Fuse two series and read PET regions](docs/manual/viewer.md#fuse-two-series-and-read-pet-uptake). Protect phase changes, active gestures and stored exclusions. Qualify the [desktop preview](docs/ritk-stable-qualification.md#asterslice-0180-interactive-fusion) from one integrated revision and verify both public downloads.
 
 [minor] AsterSlice 0.17.0 uses [shared desktop ownership](https://github.com/ryancinsight/ritk/issues/1813), [native picker cancellation](https://github.com/ryancinsight/ritk/issues/1814) and [a third fusion pane](https://github.com/ryancinsight/ritk/issues/1815). The [installed executable matrix](docs/ritk-stable-qualification.md#asterslice-0170-desktop-consumer) passes with platform 0.7.1. See [remaining viewer features](https://github.com/ryancinsight/ritk/issues/1383).
 
