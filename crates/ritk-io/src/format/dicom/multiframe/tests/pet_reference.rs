@@ -217,3 +217,137 @@ fn enhanced_pet_missing_orientation_withholds_only_the_contributing_gate() -> Re
     assert_eq!(selection.selected_spatial_reference(), None);
     Ok(())
 }
+#[test]
+fn enhanced_pet_static_planes_must_follow_the_acquired_affine() -> Result<()> {
+    let _trace = trace();
+    for (points, qualifies, resampled) in [
+        (&[r"0\0\6", r"0\0\3", r"0\0\0"][..], true, false),
+        (&[r"0\0\0"], false, false),
+        (&[r"0\0\0", r"0.0001\0\3"], true, false),
+        (&[r"0\0\0", r"0.0001000000001\0\3"], false, false),
+        (&[r"0\0\0", r"-0.1\0\3"], false, false),
+        // Both gaps are within 1% of the median. The middle plane lies
+        // 0.01 mm from its reconstructed depth, beyond DS rounding.
+        (&[r"0\0\0", r"0\0\3.01", r"0\0\6"], false, false),
+        (&[r"0\0\0", r"0\0\3", r"0\0\9", r"0\0\12"], false, true),
+    ] {
+        let slices =
+            tracing::info_span!("arrange", ?points).in_scope(|| scan(&static_pet(points)))?;
+        let selection = tracing::info_span!("act").in_scope(|| select(&slices))?;
+        let _assert = tracing::info_span!("assert", ?points).entered();
+        assert_eq!(selection.volumes()[0].slice_provenance.is_some(), resampled);
+        assert_eq!(selection.selected_has_patient_geometry(), qualifies);
+        assert_eq!(
+            selection.selected_spatial_reference(),
+            qualifies.then_some(REFERENCE)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn enhanced_pet_rejects_inferred_ambiguous_or_invalid_macros() -> Result<()> {
+    let _trace = trace();
+    let original = static_pet(&[r"1\-2\3", r"1\-2\6"]);
+    for case in [
+        "missing",
+        "duplicate",
+        "multiple",
+        "bad_vm",
+        "scaled",
+        "skew",
+        "pitch",
+        "position",
+        "varying",
+    ] {
+        let slices = tracing::info_span!("arrange", case).in_scope(|| -> Result<_> {
+            let mut obj = original.clone();
+            let mut shared = obj.element(SHARED)?.items().expect("shared")[0].clone();
+            let mut frames = obj.element(FRAMES)?.items().expect("frames").to_vec();
+            match case {
+                "missing" => {
+                    shared.remove_element(MEASURES);
+                    obj.put_value(tags::PIXEL_SPACING, VR::DS, r"2\4");
+                }
+                "duplicate" => group(
+                    &mut frames[1],
+                    ORIENTATION,
+                    tags::IMAGE_ORIENTATION_PATIENT,
+                    IOP,
+                ),
+                "multiple" => {
+                    let item =
+                        shared.element(ORIENTATION)?.items().expect("orientation")[0].clone();
+                    item_with_items(&mut shared, ORIENTATION, vec![item.clone(), item]);
+                }
+                "bad_vm" => group(
+                    &mut shared,
+                    ORIENTATION,
+                    tags::IMAGE_ORIENTATION_PATIENT,
+                    r"0\1\0\-1\0\0\1",
+                ),
+                "scaled" => group(
+                    &mut shared,
+                    ORIENTATION,
+                    tags::IMAGE_ORIENTATION_PATIENT,
+                    r"0\2\0\-1\0\0",
+                ),
+                "skew" => group(
+                    &mut shared,
+                    ORIENTATION,
+                    tags::IMAGE_ORIENTATION_PATIENT,
+                    r"0\1\0\-0.8\0.6\0",
+                ),
+                "pitch" => {
+                    let mut measures =
+                        shared.element(MEASURES)?.items().expect("measures")[0].clone();
+                    measures.put_value(Tag::new(0x18, 0x88), VR::DS, "4");
+                    item_with_items(&mut shared, MEASURES, vec![measures]);
+                }
+                "position" => {
+                    frames[1].remove_element(POSITION);
+                    obj.put_value(tags::IMAGE_POSITION_PATIENT, VR::DS, r"1\-2\6");
+                }
+                "varying" => {
+                    shared.remove_element(MEASURES);
+                    group(&mut frames[0], MEASURES, tags::PIXEL_SPACING, r"2\4");
+                    group(&mut frames[1], MEASURES, tags::PIXEL_SPACING, r"4\2");
+                }
+                _ => unreachable!(),
+            }
+            item_with_items(&mut obj, SHARED, vec![shared]);
+            item_with_items(&mut obj, FRAMES, frames);
+            scan(&obj)
+        })?;
+        let selection = tracing::info_span!("act").in_scope(|| select(&slices))?;
+        let _assert = tracing::info_span!("assert", case).entered();
+        assert_eq!(selection.volumes()[0].data.as_slice(), [2., 6.]);
+        assert!(!selection.selected_has_patient_geometry(), "{case}");
+        assert_eq!(selection.selected_spatial_reference(), None);
+    }
+    Ok(())
+}
+
+#[test]
+fn enhanced_pet_geometry_cannot_substitute_for_reference_identity() -> Result<()> {
+    let _trace = trace();
+    for value in [
+        None,
+        Some((VR::LO, "2.25.326")),
+        Some((VR::UI, "2.25.0326")),
+    ] {
+        let slices = tracing::info_span!("arrange").in_scope(|| {
+            let mut obj = static_pet(&[r"1\-2\3", r"1\-2\6"]);
+            obj.remove_element(FOR);
+            if let Some((vr, text)) = value {
+                obj.put_value(FOR, vr, text);
+            }
+            scan(&obj)
+        })?;
+        let selection = tracing::info_span!("act").in_scope(|| select(&slices))?;
+        let _assert = tracing::info_span!("assert").entered();
+        assert!(selection.selected_has_patient_geometry());
+        assert_eq!(selection.selected_spatial_reference(), None);
+    }
+    Ok(())
+}
