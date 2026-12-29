@@ -99,9 +99,9 @@ dependencies = [
 
 [[package]]
 name = "aequitas"
-version = "0.14.1"
+version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b816f4e9612f82ea78f420116c8c1e2ab3c48b6eda8ba53a553c4f831ddd59d"
+checksum = "8b1f905f1296a52f2b896dfaa7ad84fdc0149812f6f8e598cc61b743d03cf7f4"
 dependencies = [
  "eunomia",
  "typenum",
@@ -1162,7 +1162,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "456f9fa3aa759881ca9fa96f6baf4d48b92a11e496e9f949618577e31ecd4139"
 dependencies = [
  "byteorder",
- "consus-core",
+ "consus-core 0.5.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "flate2",
 ]
 
@@ -1173,7 +1173,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6091d10fe6dcf7de355f7643bda49cacd535c69668000bf17bfb80ffc93331f4"
 dependencies = [
  "byteorder",
- "consus-core",
+ "consus-core 0.5.2 (registry+https://github.com/rust-lang/crates.io-index)",
+ "flate2",
+]
+
+[[package]]
+name = "consus-compression"
+version = "0.6.2"
+source = "git+https://github.com/ryancinsight/consus.git?rev=097498418654d24cf32787e6db11fd7b60f8855c#097498418654d24cf32787e6db11fd7b60f8855c"
+dependencies = [
+ "byteorder",
+ "consus-core 0.5.2 (git+https://github.com/ryancinsight/consus.git?rev=097498418654d24cf32787e6db11fd7b60f8855c)",
  "flate2",
 ]
 
@@ -1189,6 +1199,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "consus-core"
+version = "0.5.2"
+source = "git+https://github.com/ryancinsight/consus.git?rev=097498418654d24cf32787e6db11fd7b60f8855c#097498418654d24cf32787e6db11fd7b60f8855c"
+dependencies = [
+ "byteorder",
+ "smallvec",
+ "zerocopy",
+]
+
+[[package]]
 name = "consus-hdf5"
 version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1196,7 +1216,7 @@ checksum = "01f128649774cd82de5aefd87c83ccea8497f03373d9b4ff7f152a1888c822f3"
 dependencies = [
  "byteorder",
  "consus-compression 0.6.1",
- "consus-core",
+ "consus-core 0.5.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "consus-io",
 ]
 
@@ -1206,7 +1226,7 @@ version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e83f82aea3f097338f91e3b456af091b18c8be635866ca12e5de9a43be3458c"
 dependencies = [
- "consus-core",
+ "consus-core 0.5.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "same-file",
  "sha2 0.10.9",
  "tempfile",
@@ -1240,13 +1260,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "consus-raster"
+version = "0.6.3"
+source = "git+https://github.com/ryancinsight/consus.git?rev=097498418654d24cf32787e6db11fd7b60f8855c#097498418654d24cf32787e6db11fd7b60f8855c"
+dependencies = [
+ "aequitas 0.14.2",
+ "apollo-dctdst-core 0.18.1",
+ "consus-compression 0.6.2",
+ "jpeg-encoder",
+]
+
+[[package]]
 name = "consus-zip"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a7ade12110ae8f9960b04fe9c9ab3c4b16773e5434f39cf4dace88d7c3aaac07"
 dependencies = [
  "consus-compression 0.5.0",
- "consus-core",
+ "consus-core 0.5.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "thiserror 2.0.21",
 ]
 
@@ -2124,7 +2155,7 @@ version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d82c1866a031dfce1cddb6bb55311d4dbf61b3c1da383c7d7b8dbc7d628ffd17"
 dependencies = [
- "aequitas 0.14.1",
+ "aequitas 0.14.2",
  "eunomia",
 ]
 
@@ -2134,7 +2165,7 @@ version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fc9e9079ed0070b4c2d62b7e9cff406b9a2703969dda61a0f5c12563a515dadb"
 dependencies = [
- "aequitas 0.14.1",
+ "aequitas 0.14.2",
  "consus-zip",
  "eunomia",
  "gaia-cartesian 0.6.1",
@@ -2400,7 +2431,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "18a92947ed00fe2a924730012d0de548b46f0e76661898d21a60d291d6449da6"
 dependencies = [
  "aequitas 0.12.0",
- "aequitas 0.14.1",
+ "aequitas 0.14.2",
  "eunomia",
  "gaia-cartesian 0.6.1",
  "helios-math",
@@ -2904,7 +2935,7 @@ version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b2b460e31a8eb630e598ff2c13b4d5e028d1983d6162099408fe5a08dd3ac646"
 dependencies = [
- "aequitas 0.14.1",
+ "aequitas 0.14.2",
  "eunomia",
 ]
 
@@ -3300,7 +3331,7 @@ version = "0.56.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "351884bffb1f8b9cda90dd03d21780d15deba3f1d61ce8710e7fdf5fd577f731"
 dependencies = [
- "aequitas 0.14.1",
+ "aequitas 0.14.2",
  "eunomia",
  "mnemosyne-memory 0.11.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "serde",
@@ -3329,7 +3360,7 @@ version = "0.60.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6b67910fff9e5b5247c6f4c2c4bfa784916249b09f08a3610143ef6862b5c58c"
 dependencies = [
- "aequitas 0.14.1",
+ "aequitas 0.14.2",
  "eunomia",
  "hermes-simd",
  "leto 0.56.1",
@@ -6051,7 +6082,7 @@ dependencies = [
  "anyhow",
  "base64",
  "coeus-core",
- "consus-core",
+ "consus-core 0.5.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "image",
  "ritk-codecs",
  "ritk-core",
@@ -6128,8 +6159,8 @@ version = "0.10.1"
 dependencies = [
  "anyhow",
  "base64",
- "consus-core",
- "consus-raster 0.6.1",
+ "consus-core 0.5.2 (registry+https://github.com/rust-lang/crates.io-index)",
+ "consus-raster 0.6.3",
  "criterion",
  "eunomia",
  "flate2",
@@ -6183,7 +6214,7 @@ dependencies = [
  "anyhow",
  "arrayvec",
  "bytes",
- "consus-core",
+ "consus-core 0.5.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "encoding_rs",
  "eunomia",
  "flate2",
@@ -6348,7 +6379,7 @@ dependencies = [
  "bytes",
  "coeus-core",
  "coeus-tensor",
- "consus-core",
+ "consus-core 0.5.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "consus-hdf5",
  "consus-io",
  "dicom-ul",
@@ -6402,7 +6433,7 @@ version = "0.8.0"
 dependencies = [
  "anyhow",
  "coeus-core",
- "consus-raster 0.6.1",
+ "consus-raster 0.6.3",
  "image",
  "ritk-core",
  "ritk-image",
@@ -6434,7 +6465,7 @@ dependencies = [
  "anyhow",
  "base64",
  "coeus-core",
- "consus-core",
+ "consus-core 0.5.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "criterion",
  "flate2",
  "image",
@@ -6469,7 +6500,7 @@ dependencies = [
  "anyhow",
  "base64",
  "coeus-core",
- "consus-core",
+ "consus-core 0.5.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "consus-hdf5",
  "consus-io",
  "image",
@@ -6513,7 +6544,7 @@ dependencies = [
  "aequitas 0.12.0",
  "anyhow",
  "coeus-core",
- "consus-core",
+ "consus-core 0.5.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "flate2",
  "hermes-simd",
  "ritk-codecs",
@@ -6552,7 +6583,7 @@ name = "ritk-parcellation"
 version = "0.7.0"
 dependencies = [
  "aequitas 0.12.0",
- "consus-core",
+ "consus-core 0.5.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "gaia-cartesian 0.6.1",
  "proptest",
  "ritk-annotation",
@@ -6566,10 +6597,11 @@ dependencies = [
 name = "ritk-photogrammetry"
 version = "0.1.0"
 dependencies = [
- "consus-raster 0.6.1",
+ "consus-raster 0.6.3",
  "leto 0.55.2",
  "moirai-parallel 0.14.0",
  "ritk-spatial",
+ "theia-camera",
 ]
 
 [[package]]
@@ -6784,7 +6816,7 @@ name = "ritk-subject"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "consus-core",
+ "consus-core 0.5.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "consus-hdf5",
  "consus-io",
  "ritk-spatial",
@@ -6799,7 +6831,7 @@ dependencies = [
 name = "ritk-tck"
 version = "0.2.0"
 dependencies = [
- "consus-core",
+ "consus-core 0.5.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "gaia-mesh",
  "thiserror 2.0.21",
 ]
@@ -6900,7 +6932,7 @@ dependencies = [
  "anyhow",
  "base64",
  "coeus-core",
- "consus-core",
+ "consus-core 0.5.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "consus-io",
  "criterion",
  "flate2",
@@ -7723,6 +7755,15 @@ dependencies = [
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "theia-camera"
+version = "0.1.0"
+source = "git+https://github.com/ryancinsight/theia.git?rev=9a1c62536538eab1ee64c1ade9c77a531811ba6d#9a1c62536538eab1ee64c1ade9c77a531811ba6d"
+dependencies = [
+ "aequitas 0.14.2",
+ "consus-raster 0.6.3",
 ]
 
 [[package]]

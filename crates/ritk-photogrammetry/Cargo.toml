@@ -13,7 +13,7 @@ license.workspace = true
 
 [dependencies]
 consus-raster = { workspace = true }
-theia-camera = { version = "0.1.0", git = "https://github.com/ryancinsight/theia.git", rev = "9a1c62536538eab1ee64c1ade9c77a531811ba6d" }
+theia-camera = { workspace = true }
 leto = { workspace = true }
 moirai-parallel = { workspace = true }
 ritk-spatial = { path = "../ritk-spatial", version = "0.10.0" }

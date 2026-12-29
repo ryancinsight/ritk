@@ -1,7 +1,7 @@
 //! Read original camera information directly from JPEGs using Atlas `consus-raster`.
 use crate::raster::RgbImage;
 use consus_raster::exif::Orientation;
-use consus_raster::{DecodeLimits, PixelFormat, jpeg};
+use consus_raster::{jpeg, DecodeLimits, PixelFormat};
 use std::path::Path;
 use theia_camera::{FocalPrior, Length, Millimeter};
 
@@ -149,16 +149,19 @@ mod tests {
 
     #[test]
     fn model_without_exif_directory() {
-        let jpeg = jpeg::encode_gray(&vec![128; 256 * 192], 256, 192, 95).unwrap();
+        let pixels = vec![128; 256 * 192];
+        let jpeg = jpeg::encode_gray(&pixels, 256, 192, 95).expect("encode fixture");
         let mut bytes = vec![255, 216, 255, 225, 0, 34];
         bytes.extend_from_slice(b"Exif\0\0II*\0\x08\0\0\0\x01\0");
         bytes.extend_from_slice(b"\x10\x01\x02\0\x04\0\0\0Z12\0\0\0\0\0");
         bytes.extend_from_slice(&jpeg[2..]);
         let path = std::env::temp_dir().join(format!("ritk_root_{}.jpg", std::process::id()));
-        std::fs::write(&path, bytes).unwrap();
+        let mut file = std::fs::File::create_new(&path).expect("create fixture");
+        std::io::Write::write_all(&mut file, &bytes).expect("write fixture");
+        drop(file);
         let result = Photo::read(&path, 128);
         let _ = std::fs::remove_file(path);
-        let mut photo = result.unwrap();
+        let mut photo = result.expect("read model-only JPEG");
         assert_eq!(photo.model.as_deref(), Some("Z12"));
         assert!(photo.focal_mm.is_none() && photo.equivalent_mm.is_none());
         photo.focal_mm = Some(4.0);
