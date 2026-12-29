@@ -289,3 +289,84 @@ fn native_fusion_uses_focus_at_the_key_in_a_single_host_batch() -> Result<()> {
     pixels(&session, [89, 123, 94, 100, 179, 213, 70, 76]);
     Ok(())
 }
+
+#[test]
+fn native_fusion_from_picker_preserves_ct_and_mr_before_and_after_adjustment() -> Result<()> {
+    use crate::dicom::loader::tests::fixtures::{
+        write_oriented_study_with_windows, PositionedSlices,
+    };
+    const MR: &str = "2.25.189101";
+    let _trace = crate::tests::trace();
+    let dir = tempfile::tempdir()?;
+    let arrange = tracing::info_span!("arrange").entered();
+    for (uid, modality, start, step) in [(PRIMARY, "CT", 5u8, 3u8), (MR, "MR", 1, 1)] {
+        let samples: [u8; 24] =
+            std::array::from_fn(|index| start + step * u8::try_from(index).expect("24 samples"));
+        write_oriented_study_with_windows(
+            &dir.path().join(uid),
+            modality,
+            uid,
+            &samples,
+            (Some([1.5, 0.5]), true),
+            PositionedSlices {
+                origins: [10, 12, 14].map(|x| [x, 20, 30]),
+                orientation: r"0\1\0\0\0\1",
+                frame: Some("2.25.181590"),
+            },
+            [Some((108., 256.)); 3],
+        )?;
+    }
+    let mut session = startup::create_session(
+        Some(dir.path()),
+        Some(PRIMARY),
+        false,
+        NativePresentationSelection::Fixed(NativePresentationMode::Orthogonal),
+        false,
+        None,
+        Arc::new(NativeViewerObservation::default()),
+    )?;
+    session.refresh_frame()?;
+    let ct_row = session.primary_series_index.context("CT catalog entry")?;
+    drop(arrange);
+    let act = tracing::info_span!("act").entered();
+    for code in [0x73, 0x20, 0x28, 0x20, 0x0d] {
+        key(&mut session, code, false)?;
+    }
+    session.wait_for_series_loads();
+    session.refresh_frame()?;
+    // Choose the overlay based on the actual catalog order.
+    let order = i32::from(session.primary_series_index != Some(ct_row));
+    select(&mut session, order)?;
+    drop(act);
+    let _assert = tracing::info_span!("assert").entered();
+    assert_eq!(
+        session.viewports.len(),
+        3,
+        "{}",
+        session.active_app().status_message
+    );
+    assert_eq!(
+        session
+            .active_app()
+            .loaded
+            .as_ref()
+            .and_then(|v| v.modality.as_deref()),
+        Some("CT")
+    );
+    // Width 256 and center 108 map the fixture to 2*stored. Both
+    // stacks share all eight pixel centers on the middle plane.
+    let mr = [26, 28, 30, 32, 18, 20, 22, 24];
+    check(
+        session.compare_panels[1].view.frame(),
+        [54, 58, 62, 66, 38, 42, 46, 50],
+    );
+    select(&mut session, 6)?;
+    check(session.compare_panels[1].view.frame(), mr);
+    let inputs = [
+        session.views[0].frame(),
+        session.compare_panels[0].view.frame(),
+    ];
+    check(inputs[ct_row], P1);
+    check(inputs[1 - ct_row], mr);
+    Ok(())
+}
