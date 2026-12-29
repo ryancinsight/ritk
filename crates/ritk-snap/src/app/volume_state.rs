@@ -80,7 +80,13 @@ impl SnapApp {
             && self.label_editor.is_none()
             && self.length_calibrations.is_empty()
             && self.tool_state.is_idle()
-            && self.custom_presets.iter().all(Option::is_none)
+    }
+
+    /// A new grid in this viewer retains saved presets. Replacing the entire
+    /// pane discards them along with the edits tied to the old grid.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn can_replace_pane(&self) -> bool {
+        self.can_replace_grid() && self.custom_presets.iter().all(Option::is_none)
     }
 
     /// Apply a newly loaded [`LoadedVolume`] to the viewer state.

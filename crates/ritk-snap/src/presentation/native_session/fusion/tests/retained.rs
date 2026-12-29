@@ -354,3 +354,26 @@ fn rejected_browse_preserves_the_held_roi_until_pointer_release() -> Result<()> 
     }
     Ok(())
 }
+
+#[test]
+fn a_saved_preset_alone_protects_replacement_of_the_owning_pane() -> Result<()> {
+    let _trace = crate::tests::trace();
+    let dir = tempfile::tempdir()?;
+    let arrange = tracing::info_span!("arrange").entered();
+    write(dir.path())?;
+    let mut viewer = comparison(dir.path(), SECONDARY)?;
+    viewer.fuse_selection(Order::SecondOverFirst);
+    let app = viewer.active_app_mut();
+    let preset = app.viewer_state.file_window();
+    app.save_custom_preset(Some(1))?;
+    drop(arrange);
+    let act = tracing::info_span!("act").entered();
+    viewer.fuse_selection(Order::FirstOverSecond);
+    viewer.handle_events(&[key(0x24)])?;
+    drop(act);
+    let _assert = tracing::info_span!("assert").entered();
+    assert!(viewer.active_app().overlays.has_fusion());
+    assert_eq!(viewer.active_app().custom_presets[1], Some(preset));
+    assert!(Arc::ptr_eq(data(viewer.active_app()), data(&viewer.app)));
+    Ok(())
+}

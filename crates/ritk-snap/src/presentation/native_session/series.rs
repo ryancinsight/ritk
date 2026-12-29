@@ -16,7 +16,7 @@ use std::path::Path;
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn ensure_series_replacement(app: &crate::app::SnapApp) -> Result<()> {
     anyhow::ensure!(
-        !app.overlays.has_fusion() || app.can_replace_grid(),
+        !app.overlays.has_fusion() || app.can_replace_pane(),
         "Close the edited fusion pane before replacing it."
     );
     Ok(())

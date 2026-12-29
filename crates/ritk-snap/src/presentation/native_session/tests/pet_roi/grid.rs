@@ -131,3 +131,27 @@ fn changed_pet_grid_preserves_label_redo_but_accepts_an_unedited_source() -> Res
     assert_eq!(editor.current_map().label_at([1, 0, 0]), 1);
     Ok(())
 }
+
+#[test]
+fn changed_pet_grid_keeps_a_saved_display_preset_in_the_same_viewer() -> Result<()> {
+    let _trace = crate::tests::trace();
+    let dir = tempfile::tempdir()?;
+    let mut session = tracing::info_span!("arrange").in_scope(|| study(dir.path()))?;
+    let act = tracing::info_span!("act").entered();
+    let preset = crate::render::FileWindow::try_new(7., 24.).expect("positive width");
+    session.app.assign_user_window(preset);
+    assert!(session.apply_window_action(WindowAction::SaveCustomPreset { index: Some(1) })?);
+    next(&mut session)?;
+    next(&mut session)?;
+    drop(act);
+    let _assert = tracing::info_span!("assert").entered();
+    assert_eq!(index(&session), 2);
+    assert_eq!(
+        session.app.loaded.as_ref().context("new grid")?.origin,
+        [1., 0., 4.]
+    );
+    assert_eq!(session.app.custom_presets[1], Some(preset));
+    assert!(session.apply_window_action(WindowAction::ApplyCustomPreset { index: 1 })?);
+    assert_eq!(session.app.viewer_state.window, Some(preset));
+    Ok(())
+}
