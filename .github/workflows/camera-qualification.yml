@@ -1,0 +1,25 @@
+name: Camera qualification
+on:
+  push:
+    branches: [qualification/optical-capture-1865]
+permissions:
+  contents: read
+jobs:
+  camera:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4cda84d5c5c54efe2404f9d843567869ab1699d4
+        with:
+          toolchain: 1.97.0
+          components: rustfmt, clippy
+      - run: |
+          cargo metadata --format-version 1 > /dev/null
+          git diff -- Cargo.lock
+          cargo fmt -p ritk-photogrammetry
+          git diff -- crates/ritk-photogrammetry
+      - run: cargo clippy --locked -p ritk-photogrammetry --all-targets -- -D warnings
+      - run: cargo test --locked -p ritk-photogrammetry
