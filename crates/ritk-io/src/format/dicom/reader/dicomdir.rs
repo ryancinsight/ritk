@@ -6,11 +6,13 @@ use ritk_dicom::{parse_bytes_with_budget, read_file_within_root_with_budget, Nat
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
+mod candidates;
 mod member;
+
+pub(in crate::format::dicom) use candidates::{directory, Directory};
 
 pub(in crate::format::dicom) type Membership = HashMap<PathBuf, arrayvec::ArrayString<64>>;
 
-use super::detection::is_likely_dicom_file;
 use super::dicomdir_bytes::directory_record_offsets;
 use super::DicomReadBudget;
 
@@ -24,7 +26,7 @@ pub(in crate::format::dicom) fn discover_files_with_budget(
     path: &Path,
     budget: &DicomReadBudget,
 ) -> Result<Vec<PathBuf>> {
-    discover_candidates(path, budget, false, None, None)
+    discover_files_including_selected(path, budget, None)
 }
 
 /// The explicit selection must pass the candidate limit before parsing.
@@ -35,66 +37,9 @@ pub(super) fn discover_files_including_selected(
     budget: &DicomReadBudget,
     selected: Option<&Path>,
 ) -> Result<Vec<PathBuf>> {
-    discover_candidates(path, budget, false, selected, None)
-}
-
-/// `include_acr` admits ACR-NEMA `.acr` members for the viewer catalog.
-pub(in crate::format::dicom) fn discover_candidates(
-    path: &Path,
-    budget: &DicomReadBudget,
-    include_acr: bool,
-    selected: Option<&Path>,
-    membership: Option<&mut Membership>,
-) -> Result<Vec<PathBuf>> {
-    if is_dicomdir(path) && !path.is_dir() {
-        return read_dicomdir(path, budget, membership);
-    }
-    let mut entries = Vec::new();
-    for entry in std::fs::read_dir(path).context("failed to read DICOM directory")? {
-        let next_count = entries
-            .len()
-            .checked_add(1)
-            .context("DICOM directory entry count overflow")?;
-        let budget_count = u64::try_from(next_count)
-            .context("DICOM directory entry count does not fit the parser budget")?;
-        budget
-            .parser()
-            .checked_elements(
-                budget_count,
-                std::mem::size_of::<PathBuf>(),
-                "DICOM directory entries",
-            )
-            .context("DICOM directory entry count exceeds parse budget")?;
-        entries
-            .try_reserve(1)
-            .context("failed to reserve DICOM directory entry storage")?;
-        entries.push(
-            entry
-                .context("failed to inspect DICOM directory entry")?
-                .path(),
-        );
-    }
-    let indexes: Vec<_> = entries.iter().filter(|entry| is_dicomdir(entry)).collect();
-    match indexes.as_slice() {
-        [] => {
-            let mut paths: Vec<_> = entries
-                .into_iter()
-                .filter(|entry| {
-                    entry.is_file()
-                        && (selected == Some(entry.as_path())
-                            || is_likely_dicom_file(entry)
-                            || (include_acr
-                                && entry
-                                    .extension()
-                                    .is_some_and(|e| e.eq_ignore_ascii_case("acr"))))
-                })
-                .collect();
-            paths.sort();
-            Ok(paths)
-        }
-        [index] => read_dicomdir(index, budget, membership),
-        _ => bail!("multiple DICOMDIR indexes in one directory"),
-    }
+    directory(path, budget, None)?
+        .candidates(false, selected)
+        .collect()
 }
 
 fn read_dicomdir(

@@ -1,7 +1,7 @@
 //! Publish exactly one complete membership group at each certified boundary.
-use super::super::{members::stream_members, DicomDisplayEvent};
-use super::{candidates, parser, partition, DicomReadBudget, Member};
-use crate::format::dicom::reader::dicomdir::Membership;
+use super::super::{members::read_member, DicomDisplayEvent};
+use super::{limits, parser, partition, DicomReadBudget, Member};
+use crate::format::dicom::reader::dicomdir::{directory, Directory, Membership};
 use anyhow::{ensure, Result};
 use std::{collections::HashMap, path::Path};
 
@@ -11,8 +11,15 @@ pub(in crate::format::dicom::series) fn visit(
     mut report: impl FnMut(DicomDisplayEvent<'_>) -> Result<()>,
 ) -> Result<()> {
     let mut index = Membership::new();
-    let entries = candidates(path, budget, true, Some(&mut index))?;
-    let indexed = !index.is_empty();
+    let source = directory(path, budget, Some(&mut index))?;
+    // Only the validated index permits early publication. Preflight the
+    // entire file set before allowing the first complete group through.
+    let indexed = if let Directory::Indexed(entries) = &source {
+        limits::preflight(entries, budget)?;
+        true
+    } else {
+        false
+    };
     let mut remaining = HashMap::new();
     for &uid in index.values() {
         *remaining.entry(uid).or_insert(0usize) += 1;
@@ -34,7 +41,19 @@ pub(in crate::format::dicom::series) fn visit(
     };
     let mut groups = HashMap::<_, Vec<Member>>::new();
     let mut unindexed = Vec::new();
-    stream_members(entries, budget, read, |member| {
+    let (mut count, mut declared, mut actual) = (0, 0, 0);
+    source.stream(|mut path| {
+        if !indexed {
+            // At most one increment per entry of the bounded directory Vec.
+            count += 1;
+            limits::check_count(count, budget)?;
+            limits::charge(&path, budget, &mut declared)?;
+        }
+        let bytes = read_member(&path, budget, &mut actual)?;
+        let Some(member) = read(&mut path, bytes)? else {
+            return Ok(());
+        };
+
         match &member {
             Member::Series(row, frames) => {
                 let uid = row.uid;
@@ -71,3 +90,6 @@ pub(in crate::format::dicom::series) fn visit(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

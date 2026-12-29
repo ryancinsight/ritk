@@ -30,8 +30,9 @@ run `./asterslice.exe --console` in PowerShell.
 1. On the approved workstation, choose **File → Open Study...**. Open the
    complete source image folder. Keep plans, reports, videos and the subject
    key separate. Never upload identifiable files to a demonstration site.
-2. Wait for loading to finish. Compare the series and image counts with the
-   source inventory. Inspect every slice and scout for identifying text or
+2. While the counters advance, select a ready series and scroll through it.
+   Before exporting, wait for loading to finish and compare the series and
+   image counts with the source inventory. Inspect every slice and scout for identifying text or
    recognizable features. Resolve missing images before export.
 3. Select a populated pane. Choose **Anonymize → Anonymize study...**.
    Check the detected modality and series count. Include one modality per

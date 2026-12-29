@@ -1,14 +1,23 @@
 # RITK stable-release qualification record
 
+### AsterSlice 0.19.1 folder progress
+
+- [x] [patch] At `09ded0095`, the [three-file test](../crates/ritk-snap/src/presentation/native_session/tests/streaming/unindexed.rs) saw just the first header. Each callback now precedes the next probe. The final stack matches the synchronous catalog, including member order.
+- [x] [patch] Admit exactly two planes at the measured byte ceiling. Reduce the count or byte allowance by one and require one provisional header, a budget error and no complete stack.
+- [x] [patch] On [Windows 11](https://github.com/ryancinsight/atlas/actions/runs/52532148959), 16,384 cold prefix reads took 76.853 s on one worker and 4.379 s with 24. The first fix restored linked scrolling and idle updates but missed the third-card deadline. [Overlapping opens alone](https://github.com/ryancinsight/atlas/actions/runs/52533515120) allowed the reader to probe and read all 46,202,880 bytes in order in 8.465 s. These measurements exclude parsing and rendering.
+- [x] [patch] At `9695cef6d`, the [Windows 11 workstation](https://github.com/ryancinsight/atlas/actions/runs/52534434449) passed the original [16,384-file test](../scripts/qualify_study/verify.py) without deadline changes. The second series scrolled while the third was loading. Linking, idle updates, final arrival, reverse linking, realignment, cancellation, Basic and Strict export and coded CT and MR readback all passed.
+- [x] [patch] On Apple silicon at `03fc1ce87`, the bundle rendered 31 distinct 1280 × 800 views including three scouts. All 1,374 source planes retained their hashes. AppKit verified both source panes and 24 comparison cells.
+- [ ] [patch] Verify the integrated desktop packages before publication. Windows 10 and direct RadiAnt comparison remain separate workstation checks.
+
 ### AsterSlice 0.19.0 region editing
 
 - [x] [minor] Exercise rectangle and ellipse pointer edits, cancellation, undo, partial fusion coverage and an Enhanced PET gate without calibration. Verify both numerical labels in the comparison layout.
-- [ ] [minor] Recheck the browser edit sequence and platform capture suites on the integrated revision before packaging.
+- [x] [minor] At `06773b9be`, the [browser scenarios](https://github.com/ryancinsight/ritk/actions/runs/52518869988) and [native captures](https://github.com/ryancinsight/ritk/actions/runs/52518757871) passed.
 
 ### AsterSlice 0.18.1 direct member selection
 
 - [x] [patch] Open both CT grid variants and the MR reformat by file. Verify the selected paths, volumes and every pixel. Reject mixed widths within the same ordinary stack and ambiguous UID-only requests.
-- [ ] [patch] Check integrated viewer and I/O suites on Windows and repeat package verification before an updated preview.
+- [x] [patch] At `06773b9be`, the [Windows viewer and I/O suites](https://github.com/ryancinsight/ritk/actions/runs/52518873702) passed. The next package check includes the folder progress fix.
 
 ### AsterSlice 0.18.0 interactive fusion
 
