@@ -1,8 +1,8 @@
 use super::super::error::{RegistrationError, Result};
 use super::super::spatial::{
-    SpatialTransform, apply_affine_perturbation, apply_transform_perturbation,
-    build_homogeneous_matrix, compute_fre, extract_spatial_transform,
-    generate_affine_perturbations, generate_transform_perturbations, landmark_fit,
+    apply_affine_perturbation, apply_transform_perturbation, build_homogeneous_matrix, compute_fre,
+    extract_spatial_transform, generate_affine_perturbations, generate_transform_perturbations,
+    landmark_fit, SpatialTransform,
 };
 use super::config::ClassicalConfig;
 use super::metric::{MutualInformationMetric, Objective};

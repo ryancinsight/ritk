@@ -1,7 +1,7 @@
 use super::super::error::{RegistrationError, Result};
 use super::correspondence::{
-    FixedToMovingCorrespondence, MovingToFixedCorrespondence, SymmetricRigidFit,
     discard_conflicting_endpoint_pairs, forward_correspondences, reverse_correspondences,
+    FixedToMovingCorrespondence, MovingToFixedCorrespondence, SymmetricRigidFit,
 };
 use super::lie::symmetric_mean;
 use super::trimmed::fit_trimmed_direction;

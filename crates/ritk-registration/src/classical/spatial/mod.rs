@@ -25,9 +25,9 @@ pub(super) const SCALE_STEP: f64 = 0.02;
 pub(super) const SHEAR_STEP: f64 = 0.02;
 
 pub use error::SpatialError;
-pub(crate) use linear::Grid;
 pub use linear::resample_linear;
-pub use transform::{SpatialTransform, transform_point};
+pub(crate) use linear::Grid;
+pub use transform::{transform_point, SpatialTransform};
 
 pub(crate) use affine::{apply_affine_perturbation, generate_affine_perturbations};
 pub(crate) use kabsch::{compute_fre, landmark_fit};
