@@ -12,10 +12,32 @@ use crate::{
 };
 use metis_platform::native::{ModifierState, NativeApplication, WindowEvent};
 
+pub(in crate::presentation::native_session) fn write_pet_study(
+    folder: &std::path::Path,
+) -> Result<()> {
+    write(folder)?;
+    modality::pet_series(folder)
+}
+
+pub(in crate::presentation::native_session) fn pet_comparison(
+    folder: &std::path::Path,
+    primary: &str,
+    secondary: &str,
+) -> Result<NativeViewerSession> {
+    let mut session = paired(folder, primary, secondary)?;
+    session.open_fusion()?;
+    session.refresh_frame()?;
+    Ok(session)
+}
+
 fn comparison(folder: &std::path::Path, other: &str) -> Result<NativeViewerSession> {
+    paired(folder, PRIMARY, other)
+}
+
+fn paired(folder: &std::path::Path, primary: &str, other: &str) -> Result<NativeViewerSession> {
     startup::create_session(
         Some(folder),
-        Some(PRIMARY),
+        Some(primary),
         false,
         NativePresentationSelection::Fixed(NativePresentationMode::Orthogonal),
         false,

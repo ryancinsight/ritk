@@ -116,4 +116,4 @@ impl NativeViewerSession {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
