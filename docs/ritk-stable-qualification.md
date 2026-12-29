@@ -1,5 +1,10 @@
 # RITK stable-release qualification record
 
+### AsterSlice 0.19.0 region editing
+
+- [x] [minor] Exercise rectangle and ellipse pointer edits, cancellation, undo, partial fusion coverage and an Enhanced PET gate without calibration. Verify both numerical labels in the comparison layout.
+- [ ] [minor] Recheck the browser edit sequence and platform capture suites on the integrated revision before packaging.
+
 ### AsterSlice 0.18.1 direct member selection
 
 - [x] [patch] Open both CT grid variants and the MR reformat by file. Verify the selected paths, volumes and every pixel. Reject mixed widths within the same ordinary stack and ambiguous UID-only requests.

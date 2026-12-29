@@ -161,6 +161,11 @@ pub(crate) enum ClassicPetDisplay {
 impl ClassicPetDisplay {
     pub(crate) fn for_volume(volume: &LoadedVolume) -> Option<Self> {
         let metadata = volume.metadata.as_deref()?;
+        // A missing map on the selected reconstruction is not permission
+        // to apply a series-wide conversion to its displayed samples.
+        if metadata.enhanced_pet_selection.is_some() {
+            return None;
+        }
         if metadata.pixels_are_body_weight_suv() {
             return Some(Self::BodyWeight);
         }

@@ -15,6 +15,48 @@ from workstation_admission import invalid_studies
 from browser_protocol import BrowserRuntimeError, StaticServer, WebDriverClient
 
 
+def verify_roi_edits(client, canvas, state, center, wait, capacity, output):
+    """Time synchronous viewer event handling separately from WebDriver latency."""
+    x, y = center
+    client.send_keys(canvas, "e")
+    wait(state + ".tool === 'ROI Ellipse'")
+    corner = (x + 36, y + 40)
+    client.pointer_drag(canvas, (x - 36, y - 32), corner)
+    wait(state + ".annotations === 2 && " + state + ".measurement > 0")
+    original = client.execute("return " + state + ".measurement")
+    client.send_keys(canvas, "m")
+    wait(state + ".tool === 'Pan'")
+    # Capture and bubble bracket the canvas handlers. This excludes async
+    # presentation and does not equate Wasm capacity to live allocations.
+    client.execute("""
+        const events = window.roiEvents = [];
+        const controller = window.roiObserver = new AbortController();
+        let start;
+        for (const name of ["pointermove", "pointerup", "keydown"]) {
+            window.addEventListener(name, () => { start = performance.now(); },
+                                    {capture:true, signal:controller.signal});
+            window.addEventListener(name, e => {
+                if (name !== "pointermove" || e.buttons === 1)
+                    events.push([name, performance.now() - start]);
+            }, {signal:controller.signal});
+        }
+    """)
+    sizes = []
+    for _ in range(6):
+        client.pointer_drag(canvas, corner, (x + 12, y + 16))
+        wait(f"{state}.annotations === 2 && {state}.measurement > 0 && {state}.measurement < {original}")
+        client.send_keys(canvas, chr(0xe003))  # Backspace
+        wait(f"{state}.annotations === 2 && {state}.measurement === {original}")
+        sizes.append(capacity())
+    events = client.execute("window.roiObserver.abort(); return window.roiEvents")
+    if sizes[-1] != sizes[-2] or not events:
+        raise BrowserRuntimeError(f"ROI edit capacity or instrumentation failed: {sizes}")
+    result = {"wasm_capacity_bytes": sizes, "synchronous_event_ms": events}
+    print("ROI edit and undo", result)
+    if output:
+        (output / "roi-edits.json").write_text(json.dumps(result, indent=2) + "\n")
+
+
 def verify(client: WebDriverClient, origin: str, study: Path, *, comparison: Path | None = None,
            query: str = "", output: Path | None = None, embed: str, cycles: int = 1) -> None:
     def require(expression: str, description: str) -> None:
@@ -134,6 +176,7 @@ def verify(client: WebDriverClient, origin: str, study: Path, *, comparison: Pat
     wait(state + ".tool === 'Length'")
     client.pointer_drag(canvas, (center[0]-20, center[1]), (center[0]+20, center[1]))
     wait(state + ".annotations === 1 && " + state + ".measurement > 0")
+    verify_roi_edits(client, canvas, state, center, wait, capacity, output)
     click_at(345, 53)
     before = client.execute("return " + state + ".window")
     client.pointer_drag(canvas, center, (center[0] + 18, center[1] + 20))

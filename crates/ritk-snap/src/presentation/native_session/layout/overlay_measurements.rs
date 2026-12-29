@@ -20,6 +20,12 @@ use anyhow::{anyhow, Result};
 use metis_platform::{Color, Rect};
 use metis_ui_lang::PlacementObstacle;
 use visibility::annotation_visible;
+
+struct Label {
+    origin: (i32, i32),
+    text: String,
+    detail: Option<String>,
+}
 pub(crate) const MEASUREMENT_COLOR: Color = Color::rgba(255, 255, 0, 255);
 const ROI_COLOR: Color = Color::rgba(0, 255, 0, 255);
 const POINT_COLOR: Color = Color::rgba(0, 255, 255, 255);
@@ -34,6 +40,7 @@ pub(crate) fn append_measurement_overlay(
     views: &[RenderedView],
     viewports: &[NativeViewport],
     annotations: &[Annotation],
+    #[cfg(target_arch = "wasm32")] app: &crate::app::SnapApp,
     selected_annotation: Option<usize>,
     pending_annotation: Option<(usize, &Annotation)>,
     affine: Option<AffineTransform>,
@@ -70,7 +77,7 @@ pub(crate) fn append_measurement_overlay(
             #[cfg(not(target_arch = "wasm32"))]
             let phase = pet.and_then(|region| region.phase_intensity);
             #[cfg(target_arch = "wasm32")]
-            let phase = None;
+            let phase = app.phase_reading(index, annotation);
             pane.draw(
                 annotation,
                 overlay,
@@ -90,8 +97,8 @@ pub(crate) fn append_measurement_overlay(
         if let Some((tool_state, location)) = preview {
             append_measurement_preview(overlay, view, viewport, tool_state, location)?;
         }
-        for (text, origin) in labels {
-            pane.draw_label(overlay, text, origin, frame, reserved)?;
+        for label in labels {
+            pane.draw_label(overlay, label, frame, reserved)?;
         }
     }
     Ok(())
@@ -228,7 +235,7 @@ impl Pane<'_> {
         &self,
         annotation: &Annotation,
         overlay: &mut OverlayCommands,
-        labels: &mut Vec<(String, (i32, i32))>,
+        labels: &mut Vec<Label>,
         affine: Option<AffineTransform>,
         length_scale: f64,
         phase: Option<RoiIntensity>,

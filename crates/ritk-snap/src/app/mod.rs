@@ -50,6 +50,7 @@ mod pet_volume;
 pub(crate) mod pointer_bindings;
 mod pointer_ops;
 mod presentation_snapshot;
+mod roi;
 
 mod screen_image_geometry;
 

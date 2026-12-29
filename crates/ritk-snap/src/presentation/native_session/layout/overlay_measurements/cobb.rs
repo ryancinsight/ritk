@@ -5,7 +5,7 @@ impl Pane<'_> {
     pub(super) fn cobb(
         &self,
         overlay: &mut OverlayCommands,
-        labels: &mut Vec<(String, (i32, i32))>,
+        labels: &mut Vec<super::Label>,
         [p1, p2, p3, p4]: [[f32; 2]; 4],
         angle_deg: f32,
     ) -> Result<()> {

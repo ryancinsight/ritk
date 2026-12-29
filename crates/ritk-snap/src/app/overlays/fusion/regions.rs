@@ -3,13 +3,14 @@
 
 use super::{Arc, Comparison, LoadedVolume, SnapApp, Weak};
 use crate::render::fusion::quantitative::{is_pet, phase_intensity, SuvbwRegion};
-use crate::tools::interaction::{Annotation, AnnotationLocation, RoiIntensity};
+use crate::tools::interaction::{Annotation, AnnotationLocation, RoiIntensity, RoiShape};
 use anyhow::Result;
 
 #[derive(Clone, Debug)]
 pub(crate) struct Region {
     index: usize,
-    annotation: Annotation,
+    location: AnnotationLocation,
+    shape: RoiShape,
     pub(crate) phase_intensity: Option<RoiIntensity>,
     pub(crate) primary: Option<SuvbwRegion>,
     pub(crate) fused: Option<SuvbwRegion>,
@@ -64,21 +65,22 @@ impl PetRegions {
 
         let location = AnnotationLocation { plane, slice };
         let mut visible = 0;
+        let mut mapping = None;
+        let pending = app.pointer.pending_annotation_move.as_ref();
         for (index, annotation) in app.annotations.iter().enumerate() {
-            if annotation.location() != Some(location)
-                || !matches!(
-                    annotation,
-                    Annotation::RoiRect { .. } | Annotation::RoiEllipse { .. }
-                )
-            {
+            let annotation = pending
+                .filter(|edit| edit.annotation_index == index)
+                .map_or(annotation, |edit| &edit.candidate);
+            if annotation.location() != Some(location) {
                 continue;
             }
-            if !self
-                .regions
-                .get(visible)
-                .is_some_and(|saved| saved.index == index && saved.annotation == *annotation)
-            {
-                self.regions.truncate(visible);
+            let Some(shape) = RoiShape::retained(annotation) else {
+                continue;
+            };
+            // Preserve later cache entries when one region changes bounds.
+            if !self.regions.get(visible).is_some_and(|saved| {
+                saved.index == index && saved.location == location && saved.shape == shape
+            }) {
                 let primary_result = match (pet, available) {
                     (false, _) => None,
                     (true, false) => Some(SuvbwRegion::Unavailable),
@@ -88,19 +90,29 @@ impl PetRegions {
                     (None, _) => None,
                     (Some(_), false) => Some(SuvbwRegion::Unavailable),
                     (Some(fusion), true) => {
-                        let mapping = fusion.plane(primary, plane, slice)?;
-                        Some(SuvbwRegion::measure(primary, annotation, Some(&mapping))?)
+                        if mapping.is_none() {
+                            mapping = Some(fusion.plane(primary, plane, slice)?);
+                        }
+                        Some(SuvbwRegion::measure(primary, annotation, mapping.as_ref())?)
                     }
                 };
-                self.regions.try_reserve(1)?;
-                self.regions.push(Region {
+                let updated = Region {
                     index,
-                    annotation: annotation.clone(),
-                    phase_intensity: phase
-                        .and_then(|_| phase_intensity(primary, location, annotation)),
+                    location,
+                    shape,
+                    phase_intensity: phase.and_then(|_| {
+                        app.phase_reading(index, annotation)
+                            .or_else(|| phase_intensity(primary, location, annotation))
+                    }),
                     primary: primary_result,
                     fused: fused_result,
-                });
+                };
+                if let Some(old) = self.regions.get_mut(visible) {
+                    *old = updated;
+                } else {
+                    self.regions.try_reserve(1)?;
+                    self.regions.push(updated);
+                }
             }
             visible += 1;
         }
@@ -114,6 +126,8 @@ impl PetRegions {
             .binary_search_by_key(&index, |entry| entry.index)
             .ok()?;
         let region = &self.regions[slot];
-        (region.annotation == *annotation).then_some(region)
+        (annotation.location() == Some(region.location)
+            && RoiShape::retained(annotation) == Some(region.shape))
+        .then_some(region)
     }
 }

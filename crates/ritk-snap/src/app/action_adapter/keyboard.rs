@@ -45,6 +45,10 @@ impl SnapApp {
             }
             return ViewerActionDisposition::Continue { repaint: true };
         }
+        // Backspace restores the selected ROI. Ctrl+Z belongs to label edits.
+        if virtual_key == 0x08 && !repeated && self.undo_region() {
+            return ViewerActionDisposition::Continue { repaint: true };
+        }
         if virtual_key == 0x2e && !repeated {
             return ViewerActionDisposition::Continue {
                 repaint: self.delete_selected_polygon(),

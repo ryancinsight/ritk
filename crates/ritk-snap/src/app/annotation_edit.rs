@@ -2,11 +2,12 @@ use super::pointer_bindings::{AnnotationMoveKind, PendingAnnotationMove};
 use super::state::SnapApp;
 use super::viewer_viewport::ViewerViewport;
 use crate::presentation::ViewportPoint;
-use crate::tools::interaction::ImagePoint;
+use crate::tools::interaction::{ImagePoint, RoiShape};
 use crate::tools::kind::ToolKind;
 
 mod length;
 mod polygon;
+pub(super) mod region;
 
 impl SnapApp {
     pub(crate) fn begin_annotation_move(
@@ -19,21 +20,43 @@ impl SnapApp {
         if !matches!(tool, ToolKind::Pan | ToolKind::MeasureLength) {
             return false;
         }
+        if viewport.axis() != self.axis {
+            return false;
+        }
         let selected = self.pointer.selected_annotation;
         let location = self.annotation_location();
         let spacing = self.slice_plane_spacing().ok();
-        let pending = self
-            .annotations
-            .iter()
-            .enumerate()
-            .rev()
+        let handle = selected.filter(|&i| {
+            tool == ToolKind::Pan
+                && self.annotations.get(i).is_some_and(|a| {
+                    a.location() == Some(location)
+                        && RoiShape::retained(a)
+                            .and_then(|r| region::corner(r, viewport, screen))
+                            .is_some()
+                })
+        });
+        let pending = handle
+            .into_iter()
+            .chain(
+                (0..self.annotations.len())
+                    .rev()
+                    .filter(|&i| Some(i) != handle),
+            )
+            .map(|i| (i, &self.annotations[i]))
             .filter(|(_, annotation)| annotation.location() == Some(location))
             .find_map(|(annotation_index, original)| {
                 let (kind, candidate) = if let Some(mode) = length::pick(original, viewport, screen)
                 {
                     (AnnotationMoveKind::Length(mode), original.clone())
                 } else if tool == ToolKind::Pan {
-                    if let Some(node_index) = polygon::nearest_node(original, viewport, screen) {
+                    if let Some(roi) = RoiShape::retained(original) {
+                        (
+                            region::pick(roi, viewport, screen, point)?,
+                            original.clone(),
+                        )
+                    } else if let Some(node_index) =
+                        polygon::nearest_node(original, viewport, screen)
+                    {
                         (
                             AnnotationMoveKind::Polygon {
                                 node_index,
@@ -90,7 +113,16 @@ impl SnapApp {
             self.on_drag_end(None);
             return false;
         }
+        // Release often repeats the final drag event. Its candidate already
+        // contains this exact population. Gate changes cancel the gesture.
+        if matches!(pending.kind, AnnotationMoveKind::Region(_)) && pending.current == point {
+            return true;
+        }
         let Some(candidate) = (match pending.kind {
+            AnnotationMoveKind::Region(corner) => self
+                .loaded
+                .as_ref()
+                .and_then(|volume| region::candidate(volume, pending, corner, point, spacing)),
             AnnotationMoveKind::Length(mode) => {
                 length::move_candidate(&pending.original, mode, pending.start, point, spacing)
             }
@@ -127,6 +159,18 @@ impl SnapApp {
                 AnnotationMoveKind::Polygon { inserted: true, .. }
             ) || pending.start != pending.current
             {
+                if let (Some(before), Some(after)) = (
+                    RoiShape::retained(annotation),
+                    RoiShape::retained(&pending.candidate),
+                ) {
+                    self.roi_undo = Some(region::Undo {
+                        index: pending.annotation_index,
+                        location: pending.source_location,
+                        before,
+                        after,
+                    });
+                    self.status_message = "ROI updated. Backspace undoes this edit.".into();
+                }
                 *annotation = pending.candidate;
                 self.bump_visual_revision();
             }
