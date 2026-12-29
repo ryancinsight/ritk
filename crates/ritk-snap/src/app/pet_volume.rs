@@ -55,10 +55,10 @@ impl SnapApp {
         let Some(current) = self.loaded.as_ref() else {
             return false;
         };
-        let Some(mut selection) = self.enhanced_pet_selection().cloned() else {
+        let Some(previous) = self.enhanced_pet_selection() else {
             return false;
         };
-        let previous_evidence = selection.selected_has_patient_geometry();
+        let mut selection = previous.clone();
         let Some(next) = selection.select(index) else {
             return false;
         };
@@ -75,7 +75,11 @@ impl SnapApp {
             && next.spacing.to_array() == current.spacing
             && next.origin.to_array() == current.origin
             && next.direction.to_row_major() == current.direction
-            && previous_evidence == selection.selected_has_patient_geometry()
+            && previous.selected_has_patient_geometry() == selection.selected_has_patient_geometry()
+            && (!selection.selected_has_patient_geometry()
+                || (0..current.shape[0]).all(|k| {
+                    previous.selected_frame_origin(k) == selection.selected_frame_origin(k)
+                }))
         {
             // Clone only the two shared selection handles. Never duplicate
             // the source datasets, pixel buffer or packed mask words.

@@ -175,3 +175,24 @@ and closing the derived pane. Capture qualification is separate from
 visible desktop host qualification. Synthetic Part 10 session tests compare
 PET window and table output to analytic byte values, distinguish adjacent
 integers around 2^40 on every axis and reject padding-only overlap.
+
+### Acquired slice positions
+
+A median pitch describes a reconstruction. It cannot recover the position
+of an individual acquired frame. For example, translating only the middle
+plane of a three-plane stack changes neither endpoint nor the median of
+the two gaps. Native axial comparisons involving Enhanced PET therefore
+use acquired origins on both sides when available. A resampled volume
+keeps its reconstructed grid. Reformats and caller-supplied transforms
+keep their affine semantics.
+
+For slice k, use the measured patient position as origin and evaluate the
+plane at local depth zero. Choose the secondary plane closest to the
+primary centre by ordered depth along the secondary normal. Restore its
+index after transforming into local secondary coordinates. The same
+mapping checks the centre, corners, every blended pixel and ROI visit.
+The coincidence bound is unchanged. A change in acquired positions
+invalidates the common-grid annotation path even at identical pitch.
+The [open series](../../../../../../scripts/qualify_pet/README.md) and
+the opposite median-pitch cases exercise both false admission and false
+rejection.

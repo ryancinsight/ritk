@@ -22,10 +22,27 @@ enum SecondaryDisplay<'a> {
 pub(crate) struct AlignedPlane<'a> {
     primary: AffineTransform,
     secondary: AffineTransform,
+    anchors: [f64; 2],
     pub(super) source: FusedSliceParams<'a>,
     minimum: u8,
     display: SecondaryDisplay<'a>,
     colors: [[u8; 4]; 256],
+}
+
+// A pair of zero anchors preserves the volume affines. Acquired
+// comparisons subtract the primary slice and restore the secondary
+// slice about the two local origins, in the same map for pixels and ROIs.
+#[inline]
+fn map(
+    primary: &AffineTransform,
+    secondary: &AffineTransform,
+    [start, end]: [f64; 2],
+    mut voxel: [f64; 3],
+) -> [f64; 3] {
+    voxel[0] -= start;
+    let mut point = secondary.patient_to_voxel(primary.voxel_to_patient(voxel));
+    point[0] += end;
+    point
 }
 
 impl<'a> AlignedPlane<'a> {
@@ -43,8 +60,22 @@ impl<'a> AlignedPlane<'a> {
         validate_selection(source.volume, "secondary", source.axis, source.slice)?;
         validate_frame_of_reference(primary, source.volume)?;
         validate_parallel_planes(&target, axis, &secondary, source.axis)?;
+        let (target, secondary, anchors) = if voi.is_some()
+            && axis == 0
+            && source.axis == 0
+            && super::acquired::measured(primary, source.volume)
+        {
+            // Native DICOM depth indices fit in u32, exactly representable in binary64.
+            (
+                super::acquired::local(primary, &target, slice, "primary")?,
+                super::acquired::local(source.volume, &secondary, source.slice, "secondary")?,
+                [slice as f64, source.slice as f64],
+            )
+        } else {
+            (target, secondary, [0.; 2])
+        };
         let center = slice_center_voxel(axis, slice, primary.shape);
-        let mapped = secondary.patient_to_voxel(target.voxel_to_patient(center));
+        let mapped = map(&target, &secondary, anchors, center);
         validate_secondary_plane_coordinate(
             mapped[source.axis],
             source.slice,
@@ -70,6 +101,7 @@ impl<'a> AlignedPlane<'a> {
         Ok(Self {
             primary: target,
             secondary,
+            anchors,
             minimum: 0,
             display,
             colors: palette(source.colormap),
@@ -80,9 +112,7 @@ impl<'a> AlignedPlane<'a> {
     // A near-parallel plane can drift at the edges, so verify coincidence
     // at each sample, beyond the shared center check.
     pub(super) fn mapped_voxel(&self, voxel: [f64; 3]) -> Result<Option<[usize; 3]>, FusionError> {
-        let point = self
-            .secondary
-            .patient_to_voxel(self.primary.voxel_to_patient(voxel));
+        let point = map(&self.primary, &self.secondary, self.anchors, voxel);
         let source = &self.source;
         let depth = point[source.axis];
         if !depth.is_finite()

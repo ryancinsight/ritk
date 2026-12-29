@@ -18,6 +18,9 @@ use crate::dicom::pet::ClassicPetDisplay;
 use crate::render::{palette, GrayscalePresentation, NamedColorMap, WindowLevel};
 use crate::LoadedVolume;
 
+mod acquired;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use acquired::comparison_slice;
 mod aligned;
 mod errors;
 mod geometry;

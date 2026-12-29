@@ -10,8 +10,9 @@ pub(crate) use regions::PetRegions;
 
 use super::{Comparison, LoadedVolume, Overlays, PresentationFrame, SnapApp, WindowLevel};
 use crate::render::{
-    fusion::AlignedPlane, grayscale::SliceVoi, secondary_slice_for_primary, FusedSliceParams,
-    FusionError, NamedColorMap,
+    fusion::{comparison_slice, AlignedPlane},
+    grayscale::SliceVoi,
+    FusedSliceParams, FusionError, NamedColorMap,
 };
 use anyhow::{ensure, Context, Result};
 use std::sync::{Arc, Weak};
@@ -97,7 +98,7 @@ impl Fusion {
         slice: usize,
     ) -> Result<AlignedPlane<'_>, FusionError> {
         let volume = &self.secondary;
-        let index = secondary_slice_for_primary(primary, axis, slice, volume, axis)?;
+        let index = comparison_slice(primary, axis, slice, volume)?;
         let wl = self.window_for_plane(axis, index);
         let table = (axis == 0 && self.manual.is_none())
             .then(|| self.tables.get(index)?.as_deref())
