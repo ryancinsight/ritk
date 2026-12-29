@@ -1,7 +1,7 @@
 use super::super::text::{text_command, TextStyle, DICOM_ANNOTATION_SIZE};
 use super::{
-    screen_coordinate, text_style, Pane, LABEL_OFFSET, LENGTH_LABEL_OFFSET, MEASUREMENT_COLOR,
-    PANEL_DETAIL_SIZE,
+    screen_coordinate, text_style, Label, Pane, LABEL_OFFSET, LENGTH_LABEL_OFFSET,
+    MEASUREMENT_COLOR, PANEL_DETAIL_SIZE,
 };
 use crate::presentation::native_session::layout::OverlayCommands;
 use anyhow::{anyhow, Result};
@@ -11,24 +11,29 @@ use metis_ui_lang::{PlacementObstacle, PlacementRegion};
 impl Pane<'_> {
     pub(super) fn label(
         &self,
-        labels: &mut Vec<(String, (i32, i32))>,
+        labels: &mut Vec<Label>,
         anchor: [f64; 2],
         text: String,
     ) -> Result<()> {
-        let (x, y) = self.point(anchor)?;
-        labels.push((
+        labels.push(Label {
             text,
-            (
-                x.saturating_add(LABEL_OFFSET),
-                y.saturating_add(LABEL_OFFSET),
-            ),
-        ));
+            origin: self.label_origin(anchor)?,
+            detail: None,
+        });
         Ok(())
+    }
+
+    fn label_origin(&self, anchor: [f64; 2]) -> Result<(i32, i32)> {
+        let (x, y) = self.point(anchor)?;
+        Ok((
+            x.saturating_add(LABEL_OFFSET),
+            y.saturating_add(LABEL_OFFSET),
+        ))
     }
 
     pub(super) fn length_label(
         &self,
-        labels: &mut Vec<(String, (i32, i32))>,
+        labels: &mut Vec<Label>,
         a: [f64; 2],
         b: [f64; 2],
         text: String,
@@ -48,39 +53,69 @@ impl Pane<'_> {
         };
         let x = screen_coordinate((x0 + x1) * 0.5 + ox, "length label x")?;
         let y = screen_coordinate((y0 + y1) * 0.5 + oy, "length label y")?;
-        labels.push((text, (x, y)));
+        labels.push(Label {
+            text,
+            origin: (x, y),
+            detail: None,
+        });
         Ok(())
     }
 
     pub(super) fn draw_label(
         &self,
         overlay: &mut OverlayCommands,
-        text: String,
-        origin: (i32, i32),
+        label: Label,
         frame: Rect,
         reserved: &[PlacementObstacle],
     ) -> Result<()> {
         let panel = self.viewport.panel_rect()?;
         let bounds = OverlayCommands::measurement_label_bounds(panel, LABEL_OFFSET);
-        // If the full detail size cannot clear the ROI and prior labels,
-        // retry at the grid's DICOM annotation size. Never truncate a value.
-        for size in [PANEL_DETAIL_SIZE, DICOM_ANNOTATION_SIZE] {
-            if overlay.push_lines_inside(
-                &[&text],
-                text_style(MEASUREMENT_COLOR, size)?,
-                origin,
-                bounds,
-                frame,
-                reserved,
-            )? {
-                return Ok(());
+        let Label {
+            text,
+            origin,
+            detail,
+        } = label;
+        if let Some(second) = &detail {
+            // Place both PET statistics together. A greedy first line can
+            // consume the only free strip that admits two compact rows.
+            // Keep the existing viewer's 10 px detail and 9 px header
+            // styles as the lower bounds for crowded comparison panes.
+            for size in [PANEL_DETAIL_SIZE, DICOM_ANNOTATION_SIZE, 10, 9] {
+                if overlay.push_lines_inside(
+                    &[&text, second],
+                    text_style(MEASUREMENT_COLOR, size)?,
+                    origin,
+                    bounds,
+                    frame,
+                    reserved,
+                )? {
+                    return Ok(());
+                }
             }
         }
-
-        let style = text_style(MEASUREMENT_COLOR, DICOM_ANNOTATION_SIZE)?;
-        let lines = wrap_label(&text, style, bounds.width)?;
-        if lines.len() > 1 {
-            overlay.push_lines_inside(&lines, style, origin, bounds, frame, reserved)?;
+        // Disconnected free space can still fit each line separately.
+        for line in std::iter::once(text.as_str()).chain(detail.as_deref()) {
+            let mut placed = false;
+            for size in [PANEL_DETAIL_SIZE, DICOM_ANNOTATION_SIZE] {
+                if overlay.push_lines_inside(
+                    &[line],
+                    text_style(MEASUREMENT_COLOR, size)?,
+                    origin,
+                    bounds,
+                    frame,
+                    reserved,
+                )? {
+                    placed = true;
+                    break;
+                }
+            }
+            if !placed {
+                let style = text_style(MEASUREMENT_COLOR, DICOM_ANNOTATION_SIZE)?;
+                let rows = wrap_label(line, style, bounds.width)?;
+                if rows.len() > 1 {
+                    overlay.push_lines_inside(&rows, style, origin, bounds, frame, reserved)?;
+                }
+            }
         }
         Ok(())
     }
@@ -162,7 +197,7 @@ impl OverlayCommands {
 impl Pane<'_> {
     pub(super) fn pet_labels(
         &self,
-        labels: &mut Vec<(String, (i32, i32))>,
+        labels: &mut Vec<Label>,
         annotation: &super::Annotation,
         regions: [Option<crate::render::fusion::quantitative::SuvbwRegion>; 2],
     ) -> Result<()> {
@@ -186,24 +221,17 @@ impl Pane<'_> {
                     count,
                     selected,
                 }) => {
-                    // Separate lines let narrow comparison panels place the
-                    // primary measurement and PET statistics independently.
-                    self.label(
-                        labels,
-                        anchor,
-                        format!(
+                    labels.push(Label {
+                        origin: self.label_origin(anchor)?,
+                        text: format!(
                             "{source} SUVbw mean {:.3} g/mL",
                             mean.in_unit::<GramPerCubicCentimeter>()
                         ),
-                    )?;
-                    self.label(
-                        labels,
-                        anchor,
-                        format!(
+                        detail: Some(format!(
                             "{source} SUVbw max {:.3} n={count}/{selected}",
-                            maximum.in_unit::<GramPerCubicCentimeter>(),
-                        ),
-                    )?;
+                            maximum.in_unit::<GramPerCubicCentimeter>()
+                        )),
+                    });
                 }
             }
         }

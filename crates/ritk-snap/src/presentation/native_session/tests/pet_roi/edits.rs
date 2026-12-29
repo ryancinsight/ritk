@@ -73,6 +73,7 @@ fn check(session: &NativeViewerSession, raw: [f64; 2], count: usize) -> Result<(
         assert!((observed - activity / 5000.).abs() < 1e-12);
     }
     let labels = readout(session, 1)?;
+    assert_eq!(labels.len(), 3, "{raw:?} {region:?} labels={labels:?}");
     assert_eq!(
         labels[1],
         format!("Primary SUVbw mean {:.3} g/mL", expected[0] / 5000.)
