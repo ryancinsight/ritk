@@ -117,31 +117,55 @@ impl SuvbwRegion {
         let axis = location.plane;
         let slice = location.slice;
         super::validate_selection(primary, "primary", axis, slice)?;
+        // Choose one mapping per region. The generic reducer specializes the
+        // direct case without carrying an optional transform into each visit.
+        let size = primary.slice_dimensions(axis);
+        match overlay {
+            None => Self::reduce(annotation, size, source, transform, |row, col| {
+                Ok(Some(map_view_row_col_to_voxel(axis, slice, row, col)))
+            }),
+            Some(plane) => Self::reduce(annotation, size, source, transform, |row, col| {
+                plane.mapped_voxel(super::voxel_for_slice(axis, slice, row, col))
+            }),
+        }
+    }
+
+    fn reduce(
+        annotation: &Annotation,
+        size: (usize, usize),
+        source: &LoadedVolume,
+        transform: DisplayValueTransform,
+        mut map: impl FnMut(usize, usize) -> Result<Option<[usize; 3]>, FusionError>,
+    ) -> Result<Option<IntensitySummary64>, FusionError> {
         let mut population = IntensityPopulation64::default();
         let mut invalid = None;
-        annotation.visit_roi_pixels(primary.slice_dimensions(axis), |row, col| {
+        let mut missing_calibration = false;
+        annotation.visit_roi_pixels(size, |row, col| {
             if invalid.is_some() {
                 return;
             }
-            let mapped = match overlay {
-                None => Some(map_view_row_col_to_voxel(axis, slice, row, col)),
-                Some(plane) => {
-                    match plane.mapped_voxel(super::voxel_for_slice(axis, slice, row, col)) {
-                        Ok(point) => point,
-                        Err(error) => {
-                            invalid = Some(error);
-                            return;
-                        }
+            match map(row, col) {
+                Err(error) => invalid = Some(error),
+                Ok(None) => population.push_if(f64::NAN, false),
+                Ok(Some(point @ [z, y, x])) => {
+                    let value = source.pixel_at(z, y, x);
+                    if !value.is_finite() || source.is_padding_at(point) {
+                        population.push_if(f64::NAN, false);
+                    } else if let Some(suv) = finite_suv(transform, source, point, value) {
+                        population.push(suv);
+                    } else {
+                        // A missing conversion for a real sample cannot silently
+                        // change the denominator of an otherwise valid region.
+                        missing_calibration = true;
                     }
                 }
-            };
-            match mapped.and_then(|point| native_suv_sample(transform, source, point)) {
-                Some(suv) => population.push(suv),
-                None => population.push_if(f64::NAN, false),
             }
         });
         if let Some(error) = invalid {
             return Err(error);
+        }
+        if missing_calibration {
+            return Ok(None);
         }
         Ok(population.summary())
     }

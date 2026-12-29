@@ -14,6 +14,7 @@ use metis_platform::{native::MouseButton, Rect};
 use ritk_dicom::dataset::{DicomFile, DicomTag, VR};
 use std::path::Path;
 
+mod edits;
 mod grid;
 mod narrow;
 mod padding;

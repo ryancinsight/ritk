@@ -34,6 +34,7 @@ pub(crate) fn append_measurement_overlay(
     views: &[RenderedView],
     viewports: &[NativeViewport],
     annotations: &[Annotation],
+    #[cfg(target_arch = "wasm32")] app: &crate::app::SnapApp,
     selected_annotation: Option<usize>,
     pending_annotation: Option<(usize, &Annotation)>,
     affine: Option<AffineTransform>,
@@ -70,7 +71,7 @@ pub(crate) fn append_measurement_overlay(
             #[cfg(not(target_arch = "wasm32"))]
             let phase = pet.and_then(|region| region.phase_intensity);
             #[cfg(target_arch = "wasm32")]
-            let phase = None;
+            let phase = app.phase_reading(index, annotation);
             pane.draw(
                 annotation,
                 overlay,

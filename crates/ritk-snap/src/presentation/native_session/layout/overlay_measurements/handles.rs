@@ -1,5 +1,5 @@
 use super::{image_point, OverlayCommands, Pane, POINT_COLOR};
-use crate::tools::interaction::Annotation;
+use crate::tools::interaction::{Annotation, RoiShape};
 use anyhow::Result;
 use metis_ui_lang::DisplayCommand;
 
@@ -8,6 +8,9 @@ pub(super) fn append(
     annotation: &Annotation,
     overlay: &mut OverlayCommands,
 ) -> Result<()> {
+    if let Some(region) = RoiShape::retained(annotation) {
+        return append_points(pane, region.handles(), overlay);
+    }
     match annotation {
         Annotation::Length { p1, p2, .. } => append_points(pane, [*p1, *p2], overlay),
         Annotation::OpenPolygon { points, .. } | Annotation::ClosedPolygon { points, .. } => {
