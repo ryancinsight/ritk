@@ -79,6 +79,9 @@ edition = "2024"
 publish = false
 [features]
 count = []
+# The production AffineTransform has optional serialization derives.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("serde"))'] }
 [dependencies]
 thiserror = "2"
 """ + "\n".join(deps) + "\n")

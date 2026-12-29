@@ -1,17 +1,34 @@
-#![allow(unused_imports, dead_code, unexpected_cfgs)]
+// The paired source snapshots include production re-exports and error
+// variants beyond the benchmark. Keep diagnostics on the driver itself.
+#[expect(
+    unused_imports,
+    dead_code,
+    reason = "extracted baseline registration modules"
+)]
 mod base;
+#[expect(
+    unused_imports,
+    dead_code,
+    reason = "extracted candidate registration modules"
+)]
 mod classical;
-mod types;
+pub mod types;
 use leto::Array2;
+#[cfg(feature = "count")]
+use std::alloc::{GlobalAlloc, Layout, System};
 use std::{
-    alloc::{GlobalAlloc, Layout, System},
     hint::black_box as bb,
+    io::{self, Write},
     sync::atomic::{AtomicUsize, Ordering::Relaxed},
     time::Instant,
 };
 static CALLS: AtomicUsize = AtomicUsize::new(0);
 static BYTES: AtomicUsize = AtomicUsize::new(0);
+#[cfg(feature = "count")]
 struct Counting;
+#[cfg(feature = "count")]
+// SAFETY: Relaxed atomic increments allocate nothing. The exact pointer and
+// layout are forwarded to the same system allocator for both operations.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         CALLS.fetch_add(1, Relaxed);
@@ -39,7 +56,13 @@ fn measure<T>(f: &impl Fn() -> T, n: usize) -> (f64, usize, usize) {
         BYTES.load(Relaxed).div_ceil(n),
     )
 }
-fn compare<T>(kind: &str, n: usize, a: impl Fn() -> T, b: impl Fn() -> T) {
+fn compare<T>(
+    rows: &mut impl Write,
+    kind: &str,
+    n: usize,
+    a: impl Fn() -> T,
+    b: impl Fn() -> T,
+) -> io::Result<()> {
     let reps = if cfg!(feature = "count") {
         3
     } else {
@@ -56,10 +79,11 @@ fn compare<T>(kind: &str, n: usize, a: impl Fn() -> T, b: impl Fn() -> T) {
             let y = measure(&b, reps);
             (measure(&a, reps), y)
         };
-        println!(
+        writeln!(
+            rows,
             "{kind},{n},{trial},{reps},{:.3},{},{},{:.3},{},{}",
             x.0, x.1, x.2, y.0, y.1, y.2
-        );
+        )?;
         if cfg!(feature = "count") && kind == "symmetric" {
             assert!(y.1 < x.1 && y.2 < x.2);
         }
@@ -68,9 +92,14 @@ fn compare<T>(kind: &str, n: usize, a: impl Fn() -> T, b: impl Fn() -> T) {
             assert_eq!(y.2, 0);
         }
     }
+    Ok(())
 }
-fn bench() {
-    println!("case,n,trial,reps,base_ns,base_calls,base_bytes,new_ns,new_calls,new_bytes");
+fn main() -> io::Result<()> {
+    let mut rows = io::BufWriter::new(io::stdout().lock());
+    writeln!(
+        rows,
+        "case,n,trial,reps,base_ns,base_calls,base_bytes,new_ns,new_calls,new_bytes"
+    )?;
     macro_rules! typed_pairs {
         ($path:ident,$x:expr,$y:expr) => {{
             use $path::robust_rigid::*;
@@ -108,7 +137,7 @@ fn bench() {
             for (u, v) in old().0.into_iter().zip(new().0) {
                 assert!((u - v).abs() < 1e-10);
             }
-            compare("symmetric", n, old, new);
+            compare(&mut rows, "symmetric", n, old, new)?;
             continue;
         }
         let arr =
@@ -130,34 +159,32 @@ fn bench() {
                 1,
             );
             assert_eq!(fit.1, 0);
-            eprintln!(
-                "Umeyama {n} points, {} calls and {} requested bytes",
-                fit.1, fit.2
-            );
+            assert_eq!(fit.2, 0, "Umeyama requested bytes for {n} points");
         }
         let b = base::landmarks(&moving, &fixed).expect("valid").0;
         if n == 3 {
             compare(
+                &mut rows,
                 "mean",
                 1,
                 || base::robust_rigid::avg(bb(&a), bb(&b)),
                 || classical::robust_rigid::avg(bb(&a), bb(&b)),
-            );
+            )?;
         }
         compare(
+            &mut rows,
             "landmarks",
             n,
             || base::landmarks(bb(&fixed), bb(&moving)).expect("valid"),
             || classical::landmarks(bb(&fixed), bb(&moving)).expect("valid"),
-        );
+        )?;
         compare(
+            &mut rows,
             "refit",
             n,
             || base::refit(bb(&ao), bb(&idx)),
             || classical::refit(bb(&an), bb(&idx)),
-        );
+        )?;
     }
-}
-fn main() {
-    bench()
+    rows.flush()
 }
