@@ -79,35 +79,22 @@ jobs:
       rust-toolchain: "1.97.0"
       semver-baseline-source: locked-registry
       # Only these reviewed versions can enter automatic publication.
+      # Keep already published versions whose manifests advanced in the
+      # registry consumer in scripts/check_packaged_geometry.py.
       cohort-json: &cohort >-
         {
           "ritk-analyze": "0.10.0",
           "ritk-annotation": "0.9.1",
-          "ritk-codecs": "0.10.1",
           "ritk-core": "0.16.0",
-          "ritk-dicom": "0.10.0",
           "ritk-diffusion-scheme": "0.10.0",
-          "ritk-filter": "0.10.0",
-          "ritk-image": "0.10.1",
           "ritk-image-io": "0.7.0",
-          "ritk-interpolation": "0.10.0",
-          "ritk-io": "0.20.0",
           "ritk-jpeg": "0.8.0",
-          "ritk-metaimage": "0.7.0",
           "ritk-mgh": "0.10.0",
-          "ritk-mif": "0.8.0",
           "ritk-minc": "0.8.1",
-          "ritk-model": "0.7.1",
           "ritk-nifti": "0.10.0",
-          "ritk-nrrd": "0.8.0",
           "ritk-parcellation": "0.7.0",
           "ritk-png": "0.7.0",
-          "ritk-registration": "0.61.0",
           "ritk-segmentation": "0.10.0",
-          "ritk-spatial": "0.10.0",
-          "ritk-statistics": "0.11.1",
-          "ritk-tensor-ops": "0.8.0",
-          "ritk-tiff": "0.7.0",
           "ritk-vtk": "0.8.0"
         }
 

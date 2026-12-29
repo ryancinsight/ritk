@@ -117,10 +117,17 @@ Forcing a minor comparison with default features found one change in ritk-io,
 - [ ] [patch] Verify the macOS system folder picker with an early switch. Windows passed in 0.7.0. Follow [the import checklist](../backlog/RITK-SNAP-NATIVE-LOAD-001.md).
 - [x] [minor] Verify the combined changes in the 0.19.0 registry consumer on a fresh resolution.
 
+### Reviewed registry versions
+
+- [x] [patch] Compare the reviewed map at `fe9198a64` with the [planner](../.github/workflows/rust-release.yml) and [consumer](../scripts/check_packaged_geometry.py). The 13 matching and 15 registry-only entries are disjoint. Their union exactly reproduces all 28 name and version pairs. The planner selects zero pending releases on main and on `03fc1ce87`.
+- [x] [patch] Compile the historical and reviewed registry consumers without path overrides. Retain the typed geometry and coded DICOM export checks.
+- [ ] [patch] Resolve the packaged geometry client with a fresh lock before publishing new versions. Gaia Cartesian 0.6.2 uses Eunomia 0.13 while Aequitas 0.14.4 requires Eunomia 0.14 for its unit trait. The independent client fails at `Quantity::in_unit` and passes with 0.14.3. Keep the unpinned check.
+
 ### Rigid registration
 
 - [x] [patch] Compare [registration and camera fits](../scripts/bench/rigid.py) against `062399e85`. At `deabf87f5` all 27 extracted tests and ten paired timing cases passed on Apple silicon. Successful means, landmark fits and refits requested no heap storage. The full trimmed fit still allocates.
-- [ ] [patch] Recheck the Linux allocation and timing job before merging. Qualify the registration 0.61.1 and spatial 0.10.1 registry consumer before publishing dependents.
+- [x] [patch] The [Linux comparison](https://github.com/ryancinsight/ritk/actions/runs/52519072101/job/162483889377) passed before merging #1908.
+- [ ] [patch] Qualify the registration 0.61.1 and spatial 0.10.1 registry consumer before publishing dependents.
 
 ### Scalar color mapping
 
