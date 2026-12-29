@@ -678,6 +678,10 @@ through a temporary output. Coverage includes the four supported scalar types,
 nonzero DOF, an unset RAS flag, padding, acquisition footer, corrupt trailers,
 and the exact expanded-byte boundary.
 
+## Capture optics
+
+A model-only JPEG lost its camera name without a nested EXIF directory. [The capture test](crates/ritk-photogrammetry/src/capture.rs) reads that case and checks the focal estimate with known and invalid sensor widths. Regenerating the merged lock selects Aequitas 0.14.2 for the memory provider.
+
 ## FreeSurfer volume geometry
 
 The MGH 0.6.0 reader and writer use the same displaced center and therefore pass a mutual round trip. The independent viewer fixture, hand-built header and emitted-header regressions all fail on `533f2e077`. Version 0.6.1 corrects both transforms. The [inventory](docs/book/mgh_format.md#conversion-inventory) identifies the remaining stored-sample and metadata work.

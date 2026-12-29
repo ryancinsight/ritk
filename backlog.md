@@ -30,6 +30,8 @@ Target: AsterSlice and RITK 1.0.0. The [sprint plan](docs/ritk-v1-sprint-plan.md
 
 Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately checked sprint exits, from its .0 opening gate through its .9 acceptance gate. Use .10+ for remaining required work before opening the next minor. [Patch-by-patch checklist](docs/ritk-stable-qualification.md#patch-sprint-checklist)
 
+[minor] ritk-photogrammetry 0.2.0 — [Optical estimates](docs/adr/0075-capture-priors.md) use published Consus Raster and the merged Theia camera revision. Qualify the Theia registry version before packaging the consumer.
+
 ### Priority work
 
 - [minor] ritk-model 0.7.0 — Maintain the seeded S6 API for one migration release. Verify downstream checkpoints before its planned removal in 0.8 (#1485).

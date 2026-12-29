@@ -149,6 +149,13 @@ mod tests {
 
     #[test]
     fn model_without_exif_directory() {
+        let _trace = tracing::subscriber::set_default(
+            tracing_subscriber::fmt()
+                .with_span_events(tracing_subscriber::fmt::format::FmtSpan::FULL)
+                .with_test_writer()
+                .finish(),
+        );
+        let arrange = tracing::info_span!("arrange").entered();
         let pixels = vec![128; 256 * 192];
         let jpeg = jpeg::encode_gray(&pixels, 256, 192, 95).expect("encode fixture");
         let mut bytes = vec![255, 216, 255, 225, 0, 34];
@@ -159,16 +166,25 @@ mod tests {
         let mut file = std::fs::File::create_new(&path).expect("create fixture");
         std::io::Write::write_all(&mut file, &bytes).expect("write fixture");
         drop(file);
-        let result = Photo::read(&path, 128);
+        drop(arrange);
+        let result = tracing::info_span!("act").in_scope(|| Photo::read(&path, 128));
         let _ = std::fs::remove_file(path);
+        let _assert = tracing::info_span!("assert").entered();
         let mut photo = result.expect("read model-only JPEG");
         assert_eq!(photo.model.as_deref(), Some("Z12"));
         assert!(photo.focal_mm.is_none() && photo.equivalent_mm.is_none());
         photo.focal_mm = Some(4.0);
         photo.equivalent_mm = Some(27.0);
-        assert!((photo.focal_estimate() - 96.0).abs() < 1e-10);
+        // Both fractions are exactly representable: 27/36 and 4/8.
+        assert_eq!(photo.focal_estimate(), 96.0);
+        photo.model = Some("Pixel 10a".into());
+        assert_eq!(photo.focal_estimate(), 96.0);
         let span = Length::from_unit::<Millimeter>(8.0);
-        assert!((photo.focal_estimate_with_sensor(Some(span)) - 64.0).abs() < 1e-10);
+        assert_eq!(photo.focal_estimate_with_sensor(Some(span)), 64.0);
+        for width in [0.0, -8.0, f64::NAN, f64::INFINITY] {
+            let invalid = Length::from_unit::<Millimeter>(width);
+            assert_eq!(photo.focal_estimate_with_sensor(Some(invalid)), 96.0);
+        }
     }
 
     #[test]

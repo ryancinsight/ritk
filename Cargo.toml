@@ -138,7 +138,7 @@ metis-ui-lang = "0.7.0"
 # Apollo FFT scratch caches use Eunomia complex values through Mnemosyne.
 mnemosyne = { package = "mnemosyne-memory", version = "0.11.0", default-features = false, features = ["std_tls", "eunomia"] }
 eunomia = { version = "0.13.6", default-features = false }
-tyche-core = { version = "0.7.13", default-features = false }
+tyche-core = { version = "0.7.16", default-features = false }
 # AsterSlice exchanges Aequitas 0.12 dose quantities with Helios.
 helios-analysis = { version = "0.5.0" }
 coeus-core = { version = "0.16.1" }
@@ -147,7 +147,7 @@ coeus-tensor = { version = "0.16.1" }
 coeus-ops = { version = "0.17.0" }
 coeus-cpu = { version = "0.17.0" }
 coeus-autograd = { version = "0.17.0" }
-hermes-simd = { version = "0.12.0", default-features = false, features = ["std"] }
+hermes-simd = { version = "0.12.1", default-features = false, features = ["std"] }
 leto = { version = "0.55.2" }
 leto-ops = { version = "0.56.1" }
 apollo-fft = { version = "0.34.0" }
@@ -207,8 +207,8 @@ consus-hdf5 = { version = "0.7.2", features = ["std"] }
 consus-core = { version = "0.5.1", features = ["std"] }
 consus-io = { version = "0.5.3", features = ["std", "alloc"] }
 consus-onnx = { version = "0.5.0", features = ["std", "alloc"] }
-consus-raster = { version = "0.6.3", git = "https://github.com/ryancinsight/consus.git", rev = "097498418654d24cf32787e6db11fd7b60f8855c" }
-theia-camera = { version = "0.1.0", git = "https://github.com/ryancinsight/theia.git", rev = "9a1c62536538eab1ee64c1ade9c77a531811ba6d" }
+consus-raster = { version = "0.6.3" }
+theia-camera = { version = "0.1.0", git = "https://github.com/ryancinsight/theia.git", rev = "7b820136aee3af3f6dd6b43637e176527636366b" }
 
 arrayvec = "0.7"
 
