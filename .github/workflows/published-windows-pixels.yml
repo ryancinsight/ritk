@@ -1,0 +1,48 @@
+name: AsterSlice 0.16.0 published Windows pixel verification
+on:
+  push:
+    branches: [verify/asterslice-016-windows-pixels]
+permissions:
+  contents: read
+jobs:
+  published:
+    name: Check public JPEG 2000 and JPEG-LS studies in AsterSlice
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - name: Download and verify the published executable
+        shell: pwsh
+        run: |
+          $url = "https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.16.0"
+          $app = "AsterSlice-0.16.0-Windows-x64.exe"
+          $sha = "ace031172efa2bb15b5fe31507886307b3213bfc218b68d7e997e20ab455d8db"
+          New-Item -Type Directory portable | Out-Null
+          foreach ($file in @($app, "SHA256SUMS")) {
+            curl.exe -fsSL --retry 4 --max-time 160 "$url/$file" -o "portable/$file"
+            if ($LASTEXITCODE -ne 0) { throw "Download failed" }
+          }
+          if ((Get-Content portable/SHA256SUMS) -cnotcontains "$sha  $app") { throw "Checksum inventory mismatch" }
+          if ((Get-FileHash "portable/$app" -Algorithm SHA256).Hash -ne $sha) { throw "Binary mismatch" }
+          Get-FileHash "portable/$app" -Algorithm SHA256 | Format-List
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, OSArchitecture
+      - name: Install independent DICOM reader, decoders and Win32 test driver
+        run: python -m pip install --only-binary=:all: pywin32==312 Pillow==12.1.1 pydicom==3.0.2 numpy==2.3.5 imagecodecs==2026.11.11
+      - name: Open, anonymize, reopen and compare every signed stored sample
+        run: python -u scripts/qualify_study/published_pixels.py portable/AsterSlice-0.16.0-Windows-x64.exe evidence
+      - name: Preserve aggregate results and cropped report dialogs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: published-windows-pixels
+          path: |
+            evidence/platform.json
+            evidence/**/verified.json
+            evidence/**/report.png
+          if-no-files-found: warn
+          retention-days: 14
