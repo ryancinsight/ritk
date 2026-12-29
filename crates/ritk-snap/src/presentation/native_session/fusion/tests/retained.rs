@@ -261,3 +261,96 @@ fn navigator_keeps_maximized_edits_but_can_focus_an_existing_source() -> Result<
     retained(&pane.app, pane.view.frame());
     Ok(())
 }
+
+#[test]
+fn rejected_browse_preserves_the_held_roi_until_pointer_release() -> Result<()> {
+    use crate::presentation::{native_session::layout::screen_coordinate, PointerButton};
+    use crate::tools::interaction::{Annotation, AnnotationLocation, ToolState};
+    use crate::tools::kind::ToolKind;
+    use metis_platform::native::NativeFlow;
+
+    let _trace = crate::tests::trace();
+    let dir = tempfile::tempdir()?;
+    tracing::info_span!("arrange").in_scope(|| write(dir.path()))?;
+    for (maximize, code) in [(false, Some(0x24)), (true, Some(0x23)), (false, None)] {
+        let arrange = tracing::info_span!("arrange", maximize, ?code).entered();
+        let mut viewer = comparison(dir.path(), SECONDARY)?;
+        viewer.fuse_selection(Order::SecondOverFirst);
+        if maximize {
+            viewer.toggle_panel_maximize(2)?;
+        }
+        viewer.refresh_frame()?;
+        let panel = viewer.active_panel;
+        let source = Arc::clone(data(viewer.active_app()));
+        let card = active_series(&viewer);
+        viewer.active_app_mut().select_tool(ToolKind::RoiRect);
+        let mapping = viewer.viewports[panel].mapping();
+        let point = |p| -> Result<_> {
+            let [x, y] = mapping.project_coordinates(p);
+            Ok((
+                screen_coordinate(x, "ROI x")?,
+                screen_coordinate(y, "ROI y")?,
+            ))
+        };
+        let (x, y) = point([0.15, 0.15])?;
+        let (mid_x, mid_y) = point([1.85, 0.85])?;
+        let (end_x, end_y) = point([3.85, 1.85])?;
+        let button = MouseButton::Left;
+        drop(arrange);
+        let act = tracing::info_span!("act").entered();
+        viewer.handle_events(&[
+            WindowEvent::PointerDown { x, y, button },
+            WindowEvent::PointerMove { x: mid_x, y: mid_y },
+        ])?;
+        assert!(matches!(
+            viewer.active_app().tool_state,
+            ToolState::RoiDrag { .. }
+        ));
+        let browse = code.map_or(
+            WindowEvent::PointerWheel {
+                x: mid_x,
+                y: mid_y,
+                delta_x: 120,
+                delta_y: 0,
+                modifiers: ModifierState::NONE,
+            },
+            key,
+        );
+        let flow = viewer.handle_events(&[browse])?;
+        assert_eq!(flow, NativeFlow::Continue { repaint: true });
+        assert!(viewer.active_app().status_message.contains("fusion pane"));
+        let held = viewer.captured_buttons.contains(PointerButton::Left);
+        viewer.handle_events(&[
+            WindowEvent::PointerMove { x: end_x, y: end_y },
+            WindowEvent::PointerUp {
+                x: end_x,
+                y: end_y,
+                button,
+            },
+        ])?;
+        drop(act);
+        let _assert = tracing::info_span!("assert").entered();
+        assert_eq!(viewer.active_panel, panel);
+        assert_eq!(active_series(&viewer), card);
+        assert!(Arc::ptr_eq(data(viewer.active_app()), &source));
+        assert!(viewer.active_app().overlays.has_fusion());
+        assert!(viewer.captured_buttons.is_empty());
+        assert!(viewer.active_app().tool_state.is_idle());
+        let [Annotation::RoiRect {
+            location,
+            mean,
+            min,
+            max,
+            ..
+        }] = viewer.active_app().annotations.as_slice()
+        else {
+            anyhow::bail!("expected one completed rectangle, held after rejection = {held}");
+        };
+        assert!(held);
+        assert_eq!(*location, Some(AnnotationLocation { plane: 0, slice: 1 }));
+        // The primary middle plane stores 29, 32, ..., 50. At slope 2 and
+        // intercept -20 the release must include all eight values 38..=80.
+        assert_eq!((*min, *mean, *max), (38.0, 59.0, 80.0));
+    }
+    Ok(())
+}

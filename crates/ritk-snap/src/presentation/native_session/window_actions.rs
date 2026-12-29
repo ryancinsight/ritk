@@ -178,7 +178,9 @@ impl NativeViewerSession {
                     self.active_app_mut().status_message = format!(
                         "Series could not be opened in the active panel; its image remains displayed: {error:#}"
                     );
-                    Ok(true)
+                    // The chrome repaints the refusal. No owner changed, so
+                    // keep its reducer and native pointer capture together.
+                    Ok(false)
                 }
             },
             WindowAction::OpenSeriesInNextPanel(index) => {
