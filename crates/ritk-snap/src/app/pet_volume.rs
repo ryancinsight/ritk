@@ -34,6 +34,13 @@ impl SnapApp {
             self.status_message = status;
             self.bump_visual_revision();
         } else {
+            // Selection so far has changed only the candidate. Loading a new
+            // grid would clear the current annotations and label history.
+            if !self.can_replace_grid() {
+                self.status_message =
+                    "PET volume uses a different grid. Current edits kept.".into();
+                return false;
+            }
             self.load_volume(volume, status);
         }
         true

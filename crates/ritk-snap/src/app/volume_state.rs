@@ -73,6 +73,16 @@ impl SnapApp {
         )
     }
 
+    /// Within a study, switching grids must never silently discard edits
+    /// or reinterpret a measurement at a different patient location.
+    pub(crate) fn can_replace_grid(&self) -> bool {
+        self.annotations.is_empty()
+            && self.label_editor.is_none()
+            && self.length_calibrations.is_empty()
+            && self.tool_state.is_idle()
+            && self.custom_presets.iter().all(Option::is_none)
+    }
+
     /// Apply a newly loaded [`LoadedVolume`] to the viewer state.
     ///
     /// Sets up the viewer state (slice index, W/L, axis selection, multi-planar),

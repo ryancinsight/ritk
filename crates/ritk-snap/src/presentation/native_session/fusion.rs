@@ -77,7 +77,7 @@ impl NativeViewerSession {
         );
         if replacing {
             ensure!(
-                self.active_app().can_replace_fusion(),
+                self.active_app().can_replace_grid(),
                 "Keep measurements and settings on their original grid. Close the fusion pane before changing sources."
             );
         }

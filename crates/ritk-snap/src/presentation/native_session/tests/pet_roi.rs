@@ -14,6 +14,7 @@ use metis_platform::{native::MouseButton, Rect};
 use ritk_dicom::dataset::{DicomFile, DicomTag, VR};
 use std::path::Path;
 
+mod grid;
 mod narrow;
 
 const PET: &str = "2.25.110021.3";
