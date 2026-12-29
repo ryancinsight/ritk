@@ -110,8 +110,8 @@ class Client:
         require(result.value == str(path), "dialog filename readback mismatch")
 
 
-def wait(description, probe):
-    end = time.monotonic() + 10
+def wait(description, probe, timeout=10):
+    end = time.monotonic() + timeout
     while time.monotonic() < end:
         result = probe()
         if result:
@@ -208,7 +208,9 @@ class Viewer:
             self.last = frame
             return frame if accept(frame) else None
 
-        return wait(description, probe)
+        # A complete 409-image JPEG 2000 CT can spend more than ten seconds
+        # decoding on the runner. launch() still limits the whole case to 60 s.
+        return wait(description, probe, timeout=30)
 
     def click(self, x, y):
         require(owned_by(self.hwnd, self.pid), "lost viewer")

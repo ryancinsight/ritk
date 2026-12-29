@@ -11,6 +11,7 @@ from pathlib import Path
 
 import imagecodecs as codecs
 import numpy as np
+import openjpeg
 import pydicom
 from coded import CODE, CT, LEFT, MR, TOP, exercise, files
 from PIL import Image
@@ -127,19 +128,67 @@ def compare(expected, copy, instance):
     return differences, peak
 
 
-def inspect(source_dir, inputs, saved, count, uid, hashes):
+class DecoderComparison:
+    """Record all sample differences without imposing a lossy decoder tolerance."""
+
+    def __init__(self):
+        self.sha = hashlib.sha256()
+        self.different_images = self.different_samples = self.peak = 0
+
+    def add(self, decoded, output):
+        require(
+            decoded.shape == output.shape and decoded.dtype == output.dtype,
+            "decoder layout",
+        )
+        self.sha.update(decoded.tobytes())
+        # The exact distance between two signed 16-bit words can reach 65535.
+        delta = np.abs(decoded.astype(np.int32) - output.astype(np.int32))
+        changed = int(np.count_nonzero(delta))
+        self.different_images += int(changed > 0)
+        self.different_samples += changed
+        self.peak = max(self.peak, int(delta.max()))
+
+    def report(self):
+        return {
+            "decoded_sha256": self.sha.hexdigest(),
+            "unequal_samples": self.different_samples,
+            "different_images": self.different_images,
+            "maximum_absolute_error": self.peak,
+        }
+
+
+def inspect(source_dir, inputs, saved, count, uid, hashes, decoded):
     originals, encoded, copies = (
         files(folder, count) for folder in (source_dir, inputs, saved)
     )
     require(originals.keys() == encoded.keys() == copies.keys(), "study membership")
     source_uids, studies, series, instances = set(), set(), set(), set()
     expected_hash, saved_hash = hashlib.sha256(), hashlib.sha256()
+    streams = hashlib.sha256()
+    external = DecoderComparison()
+    second_build = DecoderComparison() if uid != JPEGLSNearLossless else None
     changed = samples = differences = peak = warnings = 0
     for number in sorted(encoded):
         path = encoded[number]
         require(digest(path) == hashes[path.name], "app altered source file")
         source = pydicom.dcmread(path)
-        expected = reference(source, uid)
+        require(
+            source.Rows == source.Columns == 512
+            and source.PixelRepresentation == 1
+            and source.BitsStored == source.BitsAllocated == 16
+            and source.HighBit == 15
+            and source.SamplesPerPixel == 1
+            and int(source.get("NumberOfFrames", 1)) == 1,
+            "source layout",
+        )
+        (frame,) = generate_frames(source.PixelData, number_of_frames=1)
+        streams.update(len(frame).to_bytes(8, "little"))
+        streams.update(frame)
+        # This file contains the decoder's full binary32 results, before the
+        # anonymizer could round, rescale, clamp, mask, or serialize anything.
+        native = np.fromfile(decoded / path.name, dtype="<f4").reshape(512, 512)
+        expected = native.astype("<i2")
+        require(np.array_equal(native, expected), "non-integral or out-of-range sample")
         original = pydicom.dcmread(originals[number]).pixel_array
         changed += int(np.count_nonzero(original != expected))
         copy = pydicom.dcmread(copies[number])
@@ -163,6 +212,9 @@ def inspect(source_dir, inputs, saved, count, uid, hashes):
         warnings += int(flagged)
         if flagged:
             require(copy.LossyImageCompression == "01", "missing loss history")
+        external.add(reference(source, uid), copy.pixel_array)
+        if second_build:
+            second_build.add(openjpeg.decode(frame), copy.pixel_array)
         mismatch, maximum = compare(expected, copy, number)
         differences += mismatch
         peak = max(peak, maximum)
@@ -195,6 +247,9 @@ def inspect(source_dir, inputs, saved, count, uid, hashes):
         "unequal_samples": differences,
         "maximum_absolute_error": peak,
         "review_images": warnings,
+        "compressed_sha256": streams.hexdigest(),
+        "imagecodecs": external.report(),
+        "pylibjpeg": second_build.report() if second_build else None,
         "decoded_sha256": expected_hash.hexdigest(),
         "output_sha256": saved_hash.hexdigest(),
         "source_syntax": str(uid),
@@ -202,7 +257,7 @@ def inspect(source_dir, inputs, saved, count, uid, hashes):
     }
 
 
-def run_case(exe, evidence, root, count, mode):
+def run_case(exe, reader, evidence, root, count, mode):
     uid = MODES[mode]
     evidence.mkdir(parents=True)
     with tempfile.TemporaryDirectory() as temp:
@@ -229,7 +284,9 @@ def run_case(exe, evidence, root, count, mode):
                 image.crop((LEFT, TOP, LEFT + 520, TOP + 282)).save(
                     evidence / "report.png"
                 )
-        result = inspect(root, inputs, saved, count, uid, hashes)
+        decoded = Path(temp) / "decoded"
+        subprocess.run([reader, inputs, decoded], check=True, timeout=60)
+        result = inspect(root, inputs, saved, count, uid, hashes, decoded)
         result.update(
             mode=mode,
             modality=pydicom.dcmread(
@@ -242,9 +299,19 @@ def run_case(exe, evidence, root, count, mode):
         )
         (evidence / "verified.json").write_text(json.dumps(result, indent=2))
         print(json.dumps(result), flush=True)
+        # The uncompressed export must always equal the native decoded source
+        # exactly. Separately check both lossless and integer JPEG-LS decoders.
+        for decoder in ("imagecodecs", "pylibjpeg"):
+            check = result[decoder]
+            if check and check["unequal_samples"]:
+                print(
+                    f"::warning::{mode} {result['modality']} {decoder} differs on {check['unequal_samples']} samples, maximum {check['maximum_absolute_error']}",
+                    flush=True,
+                )
+                require(uid == JPEG2000, "integer decoder mismatch")
 
 
-def main(exe, folder):
+def main(exe, folder, reader):
     require(sys.platform == "win32", "requires the Windows desktop")
     require(digest(exe) == EXE_DIGEST, "release executable mismatch")
     version = subprocess.check_output([exe, "--version"], text=True, timeout=20).strip()
@@ -256,6 +323,9 @@ def main(exe, folder):
         "os": platform.platform(),
         "windows": platform.win32_edition(),
         "openjpeg": codecs.jpeg2k_version(),
+        "pylibjpeg_openjpeg": openjpeg.__version__,
+        "second_openjpeg": openjpeg.utils.get_openjpeg_version(),
+        "reader_sha256": digest(reader),
         "charls": codecs.jpegls_version(),
         "numpy": np.__version__,
         "pydicom": pydicom.__version__,
@@ -267,8 +337,15 @@ def main(exe, folder):
         for root, n, name in [(MR, 94, "MR"), (CT, 409, "CT")]:
             print("Starting", name, mode, flush=True)
             try:
-                run_case(exe, folder / name / mode, root, n, mode)
-            except (RuntimeError, ValueError, OSError, KeyError, AttributeError) as exc:
+                run_case(exe, reader, folder / name / mode, root, n, mode)
+            except (
+                RuntimeError,
+                ValueError,
+                OSError,
+                KeyError,
+                AttributeError,
+                subprocess.SubprocessError,
+            ) as exc:
                 exc.add_note(f"{name} {mode}")
                 errors.append(exc)
     require(digest(exe) == EXE_DIGEST, "release executable changed")
@@ -277,4 +354,8 @@ def main(exe, folder):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]).resolve(strict=True), Path(sys.argv[2]).resolve())
+    main(
+        Path(sys.argv[1]).resolve(strict=True),
+        Path(sys.argv[2]).resolve(),
+        Path(sys.argv[3]).resolve(strict=True),
+    )
