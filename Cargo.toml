@@ -100,7 +100,7 @@ ritk-vtk = { path = "crates/ritk-vtk", version = "0.8.0" }
 ritk-io = { path = "crates/ritk-io", version = "0.20.0" }
 ritk-model = { path = "crates/ritk-model", version = "0.7.1" }
 ritk-registration = { path = "crates/ritk-registration", version = "0.61.0" }
-ritk-transform = { path = "crates/ritk-transform", version = "0.7.1" }
+ritk-transform = { path = "crates/ritk-transform", version = "0.8.0" }
 ritk-interpolation = { path = "crates/ritk-interpolation", version = "0.10.0" }
 ritk-spatial = { path = "crates/ritk-spatial", version = "0.10.0" }
 ritk-image = { path = "crates/ritk-image", version = "0.10.1" }
@@ -212,6 +212,12 @@ consus-raster = { version = "0.6.1" }
 arrayvec = "0.7"
 
 # ── Profile overrides ────────────────────────────────────────────────────────
+# The Apple silicon loader rejects a misaligned LINKEDIT string pool
+# after Cargo's implicit release stripping of the Python extension.
+# Keep the linker's symbol table. Release optimization stays enabled.
+[profile.release.package.ritk-python]
+strip = "none"
+
 # Test builds default to `opt-level = 0` and emit line tables so that
 # `STATUS_STACK_BUFFER_OVERRUN` / `STATUS_ACCESS_VIOLATION` crashes (and any
 # other panics) produce source-located backtraces without duplicating full

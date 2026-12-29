@@ -6937,8 +6937,9 @@ dependencies = [
 
 [[package]]
 name = "ritk-transform"
-version = "0.7.1"
+version = "0.8.0"
 dependencies = [
+ "aequitas 0.12.0",
  "coeus-autograd",
  "coeus-core",
  "coeus-nn",
@@ -6946,6 +6947,8 @@ dependencies = [
  "coeus-tensor",
  "eunomia",
  "getrandom 0.3.4",
+ "leto 0.55.2",
+ "leto-ops 0.56.1",
  "ritk-core",
  "ritk-image",
  "ritk-interpolation",
@@ -6957,6 +6960,8 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

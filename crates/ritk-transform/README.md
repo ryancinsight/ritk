@@ -33,7 +33,7 @@ trains axis factors around a fixed center. `RigidTransform` already rotates
 around a fixed center with ZYX order in 3D. `AffineTransform` also accepts a
 fixed center. Continue using those APIs for their existing parameter groups.
 
-Use `ItkTransform::<B, D>::new(description)` for ITK optimizer layouts.
+Use `ItkDescription` with `ItkTransform::<B, D>::new(description)` for ITK optimizer layouts.
 `Module::parameters` exposes one flat vector. `description()` takes a fresh
 snapshot after optimizer updates. In JSON, each new variant stores
 `parameters` and `fixed_parameters`. Spline descriptions also store
@@ -72,10 +72,14 @@ general spline inverse are provided. Linear inverses can be returned as
 centered affine maps, so the inverse may have a different parameterization.
 
 `ChainedTransform::new(a, b)` applies a then b. In SimpleITK the corresponding
-queue is [b, a]. JSON uses RITK order. The new public enum variants require
-downstream exhaustive matches to be updated. The Python JSON dictionaries
+queue is [b, a]. JSON uses RITK order. The five variants of `TransformDescription` and the
+original `CompositeTransform` remain unchanged. Use `ItkComposite` for
+mixed records. A `TransformStep` holds either a standard description or
+an ITK description. Both serialize with their original JSON key. The
+Python JSON dictionaries
 use snake_case type names such as `similarity2d` and `thin_plate_spline`.
-ITK transform file formats are a separate concern.
+The ITK text writer accepts the original subset only. Unsupported records
+fail instead of losing their optimizer parameters.
 
 Run `cargo test -p ritk-transform --test itk`. The committed fixture comes
 from `tests/generate_itk.py`. It compares weighted point and parameter

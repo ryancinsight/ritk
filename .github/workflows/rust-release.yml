@@ -109,7 +109,6 @@ jobs:
           "ritk-statistics": "0.11.1",
           "ritk-tensor-ops": "0.8.0",
           "ritk-tiff": "0.7.0",
-          "ritk-transform": "0.7.1",
           "ritk-vtk": "0.8.0"
         }
 
