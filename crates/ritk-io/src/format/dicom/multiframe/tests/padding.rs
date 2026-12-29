@@ -155,6 +155,8 @@ fn write_compressed_enhanced_pet(path: &std::path::Path, syntax: &TransferSyntax
         (DicomTag::new(8, 0x0016), VR::UI, ENHANCED_PET_IMAGE_STORAGE),
         (DicomTag::new(8, 0x0018), VR::UI, "2.25.1541.1"),
         (DicomTag::new(8, 0x0060), VR::CS, "PT"),
+        (DicomTag::new(0x20, 0x0d), VR::UI, "2.25.1541"),
+        (DicomTag::new(0x20, 0x0e), VR::UI, "2.25.1541.2"),
         (DicomTag::new(0x28, 0x0004), VR::CS, "MONOCHROME2"),
         (DicomTag::new(0x28, 8), VR::IS, "1"),
         (DicomTag::new(0x28, 0x1052), VR::DS, "11"),
@@ -297,12 +299,12 @@ fn retained_pet_selection_budgets_the_mask_and_preserves_stored_membership() -> 
             [0, 1, 2, 3].map(|i| padding.is_padding(i)),
             [Some(false), Some(false), Some(true), Some(false)]
         );
-        let mut samples = phase.volumes()[0]
+        let samples = phase.volumes()[0]
             .data
             .iter()
             .enumerate()
             .filter_map(|(i, &x)| (padding.is_padding(i) == Some(false)).then_some(x));
-        assert_eq!(samples.by_ref().sum::<f32>(), 82.);
+        assert_eq!(samples.sum::<f32>(), 82.);
     }
     Ok(())
 }

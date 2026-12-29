@@ -34,7 +34,7 @@ fn reference(volume: &LoadedVolume) -> Result<(&str, &str)> {
     // A concatenation member can contain frames from several phases.
     // Its top-level position cannot qualify the selected reconstruction.
     ensure!(
-        !volume.metadata.as_deref().is_some_and(|m| m.enhanced_pet_selection.is_some()),
+        volume.metadata.as_deref().is_none_or(|m| m.enhanced_pet_selection.is_none()),
         "Use the source pane to inspect Enhanced PET phases. Comparison requires independently qualified stacks."
     );
     ensure!(
