@@ -17,6 +17,7 @@ theia-camera = { workspace = true }
 leto = { workspace = true }
 moirai-parallel = { workspace = true }
 ritk-spatial = { path = "../ritk-spatial", version = "0.10.0" }
+tyche-core = { workspace = true }
 
 [dev-dependencies]
 tracing.workspace = true
