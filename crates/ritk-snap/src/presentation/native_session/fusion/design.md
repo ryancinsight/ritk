@@ -116,9 +116,26 @@ catalog rows, secondary over primary. They survive panel reordering.
 ## Enhanced PET selection
 
 A concatenation member can span several times and gates. Its instance
-position cannot qualify a phase grid. Keep Enhanced PET in the source
-pane until the selected frames can independently establish that contract.
-A phase on another grid cannot replace a viewer with work to preserve.
+position cannot qualify a phase grid. Admit either role only when the
+selected frames supply patient geometry and a common study, series and
+frame that agree with the scanned objects. Bind the proof to the decoded
+sample allocation and affine. Manual selections and display defaults do
+not establish patient coordinates.
+
+The derived pane snapshots both selections. Change time or gate in a
+source pane, then explicitly recreate the fusion to compare another
+reconstruction. Never step the derived primary in place. Reprojecting a
+measurement on each source change could silently change its physical
+support or calibration. A new selection must pass admission again and
+cannot replace a pane with edits. In each pane identify the selected
+volume using one-based dimension ordinals. Use a unique volume index
+when the complete key would exceed the available label budget.
+
+Given a concatenation with plausible member positions, changing only a
+gate's frame positions must move its overlap or reject it. With missing
+functional groups, refuse fusion even if the member positions coincide.
+With a measured region on the existing blend, stepping the source must
+leave its displayed identifiers, voxels and SUV values unchanged.
 Check each origin against the normal through the first plane in patient
 order. For a unit normal n and displacement d the transverse error is
 ‖d × n‖. Use the reader’s existing collinearity limit. Projected depth
