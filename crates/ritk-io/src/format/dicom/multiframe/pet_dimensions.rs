@@ -24,6 +24,10 @@ use crate::format::dicom::reader::{
 pub(super) const DIMENSIONS: Tag = Tag::new(0x0020, 0x9222);
 pub(super) const POINTER: Tag = Tag::new(0x0020, 0x9165);
 const GROUP: Tag = Tag::new(0x0020, 0x9167);
+const STACK_ID: Tag = Tag::new(0x0020, 0x9056);
+const FRAME_LABEL: Tag = Tag::new(0x0020, 0x9453);
+const CARDIAC: Tag = Tag::new(0x0018, 0x9118);
+const RESPIRATORY: Tag = Tag::new(0x0020, 0x9253);
 pub(super) const PER_FRAME: Tag = Tag::new(0x5200, 0x9230);
 pub(super) const SHARED: Tag = Tag::new(0x5200, 0x9229);
 pub(super) const CONTENT: Tag = Tag::new(0x0020, 0x9111);
@@ -96,6 +100,28 @@ struct Axis {
 }
 
 impl Axis {
+    // PS3.3 Table C.7.6.17-1 requires the parent sequence pointer for
+    // nested attributes. Check it independently of the value. Otherwise
+    // misdirected lookups would turn conflicting coordinates into two
+    // absent values. C.7.6.16.2 defines these functional group owners.
+    fn has_valid_owner(&self) -> bool {
+        let required = match self.attribute {
+            TEMPORAL | STACK_ID | FRAME_LABEL | IN_STACK => CONTENT,
+            POSITION => Tag::new(0x0020, 0x9113),
+            Tag {
+                group: 0x0020,
+                element: 0x9153..=0x9155 | 0x9241 | 0x9251 | 0x9252,
+            } => CARDIAC,
+            Tag {
+                group: 0x0020,
+                element: 0x9245..=0x9249 | 0x9254 | 0x9255 | 0x9257,
+            } => RESPIRATORY,
+            // Other categorical dimensions may identify a sequence itself.
+            _ => return true,
+        };
+        self.group == Some(required)
+    }
+
     // PS3.3 C.7.6.17.1 assigns missing and empty values the same
     // absence category. Borrow the encoded value so we compare categorical
     // labels, sequence contents and physical coordinates without cloning
@@ -244,10 +270,7 @@ fn partition_instance<'a>(
         .into_iter()
         .flatten()
         .chain(items(obj, SHARED).into_iter().flatten())
-        .any(|group| {
-            group.element(Tag::new(0x0018, 0x9118)).is_ok()
-                || group.element(Tag::new(0x0020, 0x9253)).is_ok()
-        });
+        .any(|group| group.element(CARDIAC).is_ok() || group.element(RESPIRATORY).is_ok());
     if obj.element(DIMENSIONS).is_err() {
         reject_temporal_organization(path, obj)?;
         ensure!(
@@ -280,16 +303,9 @@ fn partition_instance<'a>(
     );
     ensure!(
         !gated
-            || axes.iter().any(|axis| !matches!(
-                axis.attribute,
-                IN_STACK
-                    | POSITION
-                    | TEMPORAL
-                    | Tag {
-                        group: 0x0020,
-                        element: 0x9056
-                    }
-            )),
+            || axes
+                .iter()
+                .any(|axis| !matches!(axis.attribute, IN_STACK | POSITION | TEMPORAL | STACK_ID)),
         "Gated Enhanced PET has no timing or gate dimension"
     );
     let spatial: Vec<_> = axes
@@ -307,6 +323,7 @@ fn partition_instance<'a>(
         !spatial.is_empty(),
         "Enhanced PET dimensions require an in-stack or patient-position axis"
     );
+    let owners_valid = axes.iter().all(Axis::has_valid_owner);
     let shared = one_item(obj, SHARED);
     for (index, frame) in groups.iter().enumerate() {
         let content =
@@ -339,7 +356,7 @@ fn partition_instance<'a>(
                 dimensions,
                 planes: BTreeMap::new(),
                 first: frame,
-                coordinates_agree: true,
+                coordinates_agree: owners_valid,
             }
         });
         // The ordinal tuple determines membership, never the nominal value.

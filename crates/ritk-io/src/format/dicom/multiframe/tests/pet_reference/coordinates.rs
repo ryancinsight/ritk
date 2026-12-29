@@ -21,7 +21,14 @@ enum Case {
     Partial,
 }
 
-fn members(case: Case) -> Result<Vec<DicomSliceMetadata>> {
+#[derive(Debug, Clone, Copy)]
+enum Pointer {
+    Intact,
+    Omit(usize),
+    Redirect(usize),
+}
+
+fn members(case: Case, pointer: Pointer) -> Result<Vec<DicomSliceMetadata>> {
     let directory = tempfile::tempdir()?;
     let paths = write_dynamic_gated_pet_concatenation(directory.path());
     let content_tag = Tag::new(0x20, 0x9111);
@@ -29,6 +36,20 @@ fn members(case: Case) -> Result<Vec<DicomSliceMetadata>> {
     let delay = Tag::new(0x20, 0x9153);
     for (member, path) in paths.iter().enumerate() {
         let mut obj = (*DicomFile::open(path)?).clone();
+        if let Pointer::Omit(axis) | Pointer::Redirect(axis) = pointer {
+            let dimensions = Tag::new(0x20, 0x9222);
+            let group = Tag::new(0x20, 0x9167);
+            let mut axes = obj
+                .element(dimensions)?
+                .items()
+                .expect("dimensions")
+                .to_vec();
+            axes[axis].remove_element(group);
+            if matches!(pointer, Pointer::Redirect(_)) {
+                axes[axis].put_value(group, VR::AT, Tag::new(0x20, 0x9113));
+            }
+            item_with_items(&mut obj, dimensions, axes);
+        }
         let mut frames = obj.element(FRAMES)?.items().expect("frame groups").to_vec();
         for (index, frame) in frames.iter_mut().enumerate() {
             // Upper plane of the last time/gate, stored first.
@@ -77,7 +98,8 @@ fn enhanced_pet_fusion_requires_consistent_nominal_coordinates_within_each_key()
         Case::Consistent,
         Case::MissingOptional,
     ] {
-        let mut slices = tracing::info_span!("arrange", ?case).in_scope(|| members(case))?;
+        let mut slices =
+            tracing::info_span!("arrange", ?case).in_scope(|| members(case, Pointer::Intact))?;
         for _ in 0..2 {
             slices.reverse();
             let mut selection = tracing::info_span!("act").in_scope(|| select(&slices))?;
@@ -115,5 +137,41 @@ fn enhanced_pet_fusion_requires_consistent_nominal_coordinates_within_each_key()
             }
         }
     }
+    Ok(())
+}
+
+#[test]
+fn enhanced_pet_missing_or_misdirected_group_cannot_hide_a_dimension_conflict() -> Result<()> {
+    let _trace = trace();
+    let mut admitted = Vec::new();
+    for (axis, case) in [Case::Temporal, Case::Stack, Case::Gate, Case::Consistent]
+        .into_iter()
+        .enumerate()
+    {
+        for pointer in [Pointer::Omit(axis), Pointer::Redirect(axis)] {
+            let slices = tracing::info_span!("arrange", ?case, ?pointer)
+                .in_scope(|| members(case, pointer))?;
+            let mut selection = tracing::info_span!("act").in_scope(|| select(&slices))?;
+            let _assert = tracing::info_span!("assert", ?case, ?pointer).entered();
+            // Both members share the malformed dimension definition. It
+            // cannot establish any gate, even with otherwise valid values.
+            for index in [3, 0, 1, 2] {
+                let phase = selection.select(index).expect("viewable phase");
+                assert_eq!(
+                    phase.data.as_slice(),
+                    if index < 2 { [1., 2.] } else { [2., 3.] }
+                );
+                if selection.selected_spatial_reference().is_some()
+                    || selection.selected_has_patient_geometry()
+                {
+                    admitted.push((pointer, index));
+                }
+            }
+        }
+    }
+    assert!(
+        admitted.is_empty(),
+        "accepted invalid pointers {admitted:?}"
+    );
     Ok(())
 }
