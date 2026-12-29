@@ -3,7 +3,7 @@ use super::correspondence::{
     discard_conflicting_endpoint_pairs, forward_correspondences, reverse_correspondences,
     FixedToMovingCorrespondence, MovingToFixedCorrespondence, SymmetricRigidFit,
 };
-use super::lie::{invert_rigid, log_euclidean_mean};
+use super::lie::symmetric_mean;
 use super::trimmed::fit_trimmed_direction;
 
 /// Fit one rigid transform to bidirectional block correspondences.
@@ -55,8 +55,7 @@ pub fn fit_symmetric_trimmed_rigid(
     discard_conflicting_endpoint_pairs(&mut forward, &mut reverse);
     let forward_fit = fit_trimmed_direction(&forward)?;
     let reverse_fit = fit_trimmed_direction(&reverse)?;
-    let reverse_inverse = invert_rigid(&reverse_fit.transform)?;
-    let transform = log_euclidean_mean(&forward_fit.transform, &reverse_inverse)?;
+    let transform = symmetric_mean(&forward_fit.transform, &reverse_fit.transform)?;
     // Retained pairs, not supplied ones: a discarded conflict contributed to
     // neither fit and must not be reported as though it had.
     let correspondence_count = forward.len().checked_add(reverse.len()).ok_or_else(|| {
