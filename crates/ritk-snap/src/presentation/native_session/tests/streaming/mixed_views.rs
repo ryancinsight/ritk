@@ -322,3 +322,52 @@ fn ct_scroll_moves_the_reference_line_on_a_same_series_localizer() -> Result<()>
     assert_eq!(v.compare_panels[0].series_index, Some(1));
     Ok(())
 }
+
+#[test]
+fn explicit_file_chooses_the_catalog_stack_even_when_grid_sizes_match() -> Result<()> {
+    let _trace = crate::tests::trace();
+    for (modality, role, main, columns, axes) in [
+        ("CT", "LOCALIZER", "AXIAL", 2, CORONAL),
+        ("CT", "LOCALIZER", "AXIAL", 4, AXIAL),
+        ("MR", "MPR", "MPR", 4, CORONAL),
+    ] {
+        let root = info_span!("arrange", modality, role, columns).in_scope(|| -> Result<_> {
+            let source = tempfile::tempdir()?;
+            write_view(source.path(), modality, 1, main, AXIAL, 4)?;
+            write_view(source.path(), modality, 2, role, axes, columns)?;
+            write_view(source.path(), modality, 3, main, AXIAL, 4)?;
+            Ok(source)
+        })?;
+        for member in [1, 2, 3] {
+            let path = root.path().join(format!("slice-{member}.dcm"));
+            let volume = info_span!("act", member)
+                .in_scope(|| crate::dicom::load_volume_from_path(&path))?;
+            let _assert = info_span!("assert", member).entered();
+            assert_eq!(volume.source.as_deref(), Some(path.as_path()));
+            if member == 2 {
+                assert_eq!(volume.shape, [1, 2, usize::from(columns)]);
+                assert_eq!(volume.data.as_slice(), vec![2.; 2 * usize::from(columns)]);
+            } else {
+                assert_eq!(volume.shape, [2, 2, 4]);
+                assert_eq!(volume.data.as_slice(), [vec![1.; 8], vec![3.; 8]].concat());
+            }
+        }
+        assert!(crate::dicom::load_volume_from_series_uid(root.path(), "2.25.77").is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn explicit_file_cannot_hide_a_grid_error_in_the_same_ordinary_stack() -> Result<()> {
+    let _trace = crate::tests::trace();
+    let arrange = info_span!("arrange").entered();
+    let source = tempfile::tempdir()?;
+    write_view(source.path(), "CT", 1, "AXIAL", AXIAL, 4)?;
+    write_view(source.path(), "CT", 2, "AXIAL", AXIAL, 2)?;
+    drop(arrange);
+    let result = info_span!("act")
+        .in_scope(|| crate::dicom::load_volume_from_path(source.path().join("slice-1.dcm")));
+    let _assert = info_span!("assert").entered();
+    assert!(result.is_err());
+    Ok(())
+}

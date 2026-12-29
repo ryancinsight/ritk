@@ -54,6 +54,13 @@ exactly once. Use both direction vectors and the reconstruction reader's
 orientation tolerance. Incomplete or contradictory geometry still goes
 through exact member validation. A shared UID alone cannot select one view.
 
+For a direct file open, resolve the member in its containing directory’s
+display catalog before decoding. This also separates scouts sharing the
+stack’s dimensions and orientation. An explicit member selects its own
+view. Keep UID-only ambiguity and exact geometry checks. An Enhanced MR
+file can own several frame stacks, so keep its initial-frame selection in
+the reader. A catalog cannot authorize an unlisted file or a symbolic link.
+
 The mixed-view regressions exercise real Part 10 objects. Given an axial
 pair and an interleaved localizer with a different width, both cards open.
 Given two differently oriented MR reformats, the parallel planes stay together.
