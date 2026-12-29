@@ -76,6 +76,15 @@ pub(crate) fn comparison_slice(
     use super::{
         secondary_slice_for_primary, slice_center_voxel, validate_selection, validate_volume,
     };
+    // An unresampled multiframe partner such as an indexed MR has no
+    // retained per-plane origins. Its nominal pitch is insufficient.
+    if measured(primary, secondary)
+        && [primary, secondary]
+            .into_iter()
+            .any(|v| v.acquired_planes == AcquiredPlanes::ObjectFrames && !enhanced(v))
+    {
+        return Err(FusionError::MissingPatientGeometry);
+    }
     if axis != 0 || !measured(primary, secondary) {
         return secondary_slice_for_primary(primary, axis, slice, secondary, axis);
     }

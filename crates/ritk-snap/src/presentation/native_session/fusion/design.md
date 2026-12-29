@@ -182,7 +182,8 @@ A median pitch describes a reconstruction. It cannot recover the position
 of an individual acquired frame. For example, translating only the middle
 plane of a three-plane stack changes neither endpoint nor the median of
 the two gaps. Native axial comparisons involving Enhanced PET therefore
-use acquired origins on both sides when available. A resampled volume
+use acquired origins on both sides. Withhold an acquired multiframe partner
+that lacks those positions, including indexed Enhanced MR ([#1942](https://github.com/ryancinsight/ritk/issues/1942)). A resampled volume
 keeps its reconstructed grid. Reformats and caller-supplied transforms
 keep their affine semantics.
 

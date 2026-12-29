@@ -368,3 +368,30 @@ fn compare_measured_centres_even_when_median_pitch_suggests_the_opposite() -> Re
     }
     Ok(())
 }
+
+#[test]
+fn acquired_partner_cannot_substitute_object_geometry_for_frame_positions() -> Result<()> {
+    let _trace = crate::tests::trace();
+    let root = tempfile::tempdir()?;
+    let mut session = tracing::info_span!("arrange").in_scope(|| study(root.path(), |_| {}))?;
+    // Change only the association. All numeric grids and UIDs still match.
+    session.app.loaded.as_mut().context("CT")?.acquired_planes =
+        crate::AcquiredPlanes::ObjectFrames;
+    let pet = &session.compare_panels[0].app;
+    for (source, other) in [(&session.app, pet), (pet, &session.app)] {
+        let mut candidate = SnapApp::default();
+        let refusal = tracing::info_span!("act")
+            .in_scope(|| candidate.prepare_comparison(source, other, [0, 1]))
+            .expect_err("missing partner frame positions");
+        let _assert = tracing::info_span!("assert").entered();
+        assert!(
+            matches!(
+                refusal.downcast_ref::<crate::render::FusionError>(),
+                Some(crate::render::FusionError::MissingPatientGeometry)
+            ),
+            "{refusal}"
+        );
+        assert!(!candidate.overlays.has_fusion());
+    }
+    Ok(())
+}
