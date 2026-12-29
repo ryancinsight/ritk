@@ -4,13 +4,14 @@ use super::Camera;
 use leto::{Array2, FixedMatrix, FixedVector, Vector2, Vector3};
 use leto_ops::svd_decompose;
 
-/// Deterministic SplitMix64 PRNG helper (zero external RNG dependencies).
+/// Deterministic SplitMix64 counter draw via `tyche-core` SSOT.
 #[inline]
-pub(super) const fn splitmix64(mut x: u64) -> u64 {
-    x = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
-    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    x ^ (x >> 31)
+pub(super) fn splitmix64(x: u64) -> u64 {
+    tyche_core::Counter::<tyche_core::UserDomain<0>, tyche_core::SplitMix64>::word(
+        tyche_core::Seed::new(0x5249_544B_5346_4D00),
+        x,
+        0,
+    )
 }
 
 /// Skew-symmetric cross-product matrix `[v]_x` satisfying `[v]_x w = v x w`.

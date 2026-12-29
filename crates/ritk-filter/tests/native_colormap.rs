@@ -185,3 +185,83 @@ fn label_map_contour_overlay_matches_sitk() {
     .collect();
     assert_rgb_components(&out, [&exp_r, &exp_g, &exp_b]);
 }
+
+/// The half-range is 127.5 before ITK truncation, even when the full
+/// range overflows. Invalid pixels must not select either finite endpoint.
+#[test]
+fn extreme_finite_ramps_preserve_channel_order_and_endpoints() {
+    let _trace = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_span_events(tracing_subscriber::fmt::format::FmtSpan::FULL)
+            .with_test_writer()
+            .finish(),
+    );
+    for limits in [f32::MAX, f32::from_bits(1)] {
+        let _range = tracing::info_span!("range", limits).entered();
+        for with_invalid in [false, true] {
+            let img = tracing::info_span!("arrange", with_invalid).in_scope(|| {
+                let mut v = vec![-limits, 0.0, limits];
+                if with_invalid {
+                    v.extend([f32::NAN, f32::INFINITY, f32::NEG_INFINITY]);
+                }
+                let count = v.len();
+                native_image(v, [1, 1, count])
+            });
+            let n = if with_invalid { 6 } else { 3 };
+            let ramp = &[0.0, 127.0, 255.0, 0.0, 0.0, 0.0][..n];
+            let dark = &[0.0; 6][..n];
+            for (map, expected) in [
+                (Colormap::Grey, [ramp, ramp, ramp]),
+                (Colormap::Red, [ramp, dark, dark]),
+                (Colormap::Green, [dark, ramp, dark]),
+                (Colormap::Blue, [dark, dark, ramp]),
+            ] {
+                let out = tracing::info_span!("act", ?map).in_scope(|| {
+                    ScalarToRGBColormapFilter::new(map)
+                        .apply(&img, &B::default())
+                        .expect("finite endpoints")
+                });
+                tracing::info_span!("assert", ?map)
+                    .in_scope(|| assert_rgb_components(&out, expected));
+            }
+        }
+    }
+}
+
+/// 1/255 rounds upward in binary32. Its immediate predecessor crosses
+/// the first code boundary, while its successor remains inside code 1.
+#[test]
+fn first_quantization_boundary_and_invalid_samples() {
+    let _trace = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_span_events(tracing_subscriber::fmt::format::FmtSpan::FULL)
+            .with_test_writer()
+            .finish(),
+    );
+    let cut = 1.0_f32 / 255.0;
+    for (samples, expected) in [
+        (
+            [0.0, cut.next_down(), cut, cut.next_up(), 1.0],
+            [0.0, 0.0, 1.0, 1.0, 255.0],
+        ),
+        (
+            [
+                f32::NEG_INFINITY,
+                f32::INFINITY,
+                f32::NAN,
+                f32::INFINITY,
+                f32::NAN,
+            ],
+            [0.0; 5],
+        ),
+    ] {
+        let image = tracing::info_span!("arrange", ?samples)
+            .in_scope(|| native_image(samples.to_vec(), [1, 1, 5]));
+        let result = tracing::info_span!("act").in_scope(|| {
+            ScalarToRGBColormapFilter::new(Colormap::Grey)
+                .apply(&image, &B::default())
+                .expect("grey ramp")
+        });
+        tracing::info_span!("assert").in_scope(|| assert_rgb_components(&result, [&expected; 3]));
+    }
+}

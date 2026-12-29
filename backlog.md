@@ -26,11 +26,15 @@ Target: AsterSlice and RITK 1.0.0. The [sprint plan](docs/ritk-v1-sprint-plan.md
 
 [major] [PR #1752](https://github.com/ryancinsight/ritk/pull/1752) shipped [28 aligned versions](CHANGELOG.md#ritk-libraries-for-ritk-io-0190). All [registry checks](docs/ritk-stable-qualification.md#asterslice-0130-desktop-preview-and-ritk-io-0190) passed, including the RGB and grayscale precision test for ritk-png 0.7.0 (#1219).
 
+[patch] [Shared colormaps](gap_audit.md#scalar-display-range) preserve finite endpoint contrast. Follow [#1875](https://github.com/ryancinsight/ritk/issues/1875) for the separate geometry and codec work.
+
 ## Active release sequence
 
 [major] The external geometry consumer shares Spatial and Image 0.10.0 with Segmentation 0.9.0. Batch index order and remaining raw length APIs stay open in #1173 and #1174.
 
 Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately checked sprint exits, from its .0 opening gate through its .9 acceptance gate. Use .10+ for remaining required work before opening the next minor. [Patch-by-patch checklist](docs/ritk-stable-qualification.md#patch-sprint-checklist)
+
+[minor] ritk-photogrammetry 0.2.0 — [Optical estimates](docs/adr/0075-capture-priors.md) use published Consus Raster and the merged Theia camera revision. Qualify the Theia registry version before packaging the consumer.
 
 ### Priority work
 

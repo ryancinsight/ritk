@@ -105,6 +105,10 @@ Forcing a minor comparison with default features found one change in ritk-io,
 - [ ] [patch] Verify the macOS system folder picker with an early switch. Windows passed in 0.7.0. Follow [the import checklist](../backlog/RITK-SNAP-NATIVE-LOAD-001.md).
 - [x] [minor] Verify the combined changes in the 0.19.0 registry consumer on a fresh resolution.
 
+### Scalar color mapping
+
+- [x] [patch] Compare all four channel layouts at both finite extremes and at the smallest subnormal magnitudes. Check the values bracketing the first truncated display code and the all-invalid case. See the [range analysis](../gap_audit.md#scalar-display-range).
+
 ### Previous candidates
 
 - [x] [minor] AsterSlice 0.5.0 — Add a macOS Métis surface, local study plans and reproducible review. Render standalone images in the series bar at their physical aspect ratio (#1544). Scale the cyan slice handle with display density and separate it from the grayscale ramp, orientation letters and histogram (#1546). Report both contour volumes in cm³. Validate rectified CT geometry, correct superior orientation for NIfTI and previews, and check physical margins against the distance field. Both directions of the RIRE fixture pass all eight fiducial corners within one CT slice.
@@ -116,6 +120,8 @@ Forcing a minor comparison with default features found one change in ritk-io,
 The board item [RITK-STABLE-QUALIFICATION](../backlog/ritk-stable-qualification.md) owns status and next steps; this record carries its historical evidence and the patch-by-patch sprint checklist. Record new exit receipts in the [gap audit](../gap_audit.md).
 
 - [x] [minor] ritk-model 0.7.0 — Keep the [seeded consumer](../crates/ritk-model/tests/seeded_state_space.rs) running alongside the [scan comparison](../crates/ritk-model/src/ssmmorph/state_space/scan_tests.rs) throughout 0.7.x.
+
+- [x] [patch] For [capture optics](../gap_audit.md#capture-optics), verify a root-only JPEG model, 96 px equivalent estimate, 64 px explicit projection and rejection of invalid spans.
 
 ### Historical evidence and follow-ups
 

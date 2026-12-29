@@ -71,6 +71,7 @@
 
 ### Changed
 
+- [patch] Use Tyche counters for spatial sampling and support-plane fits. The private sample sequences change. Use Iris grayscale intensity for all four scalar color maps, with nonfinite pixels excluded from the range and displayed in black. Preserve contrast when the finite difference overflows.
 - [minor] Gaia extracts the surfaces of `MarchingCubesFilter` (#1678). The triangles are
   the same, in the same order, and the ball of 136 000 triangles used to compare them
   takes 30 ms instead of 91 ms. Vertices now have normals.
@@ -82,6 +83,12 @@
   with voxels below about a micrometre. Where a voxel equals the isovalue, as is common
   for whole-number intensities, several vertices now share its position.
 - [patch] A surface beside a voxel that is NaN has finite vertices. They were NaN.
+
+## ritk-photogrammetry 0.2.0 (unreleased)
+
+### Breaking
+
+- [major] A model name no longer implies a 6.4 mm active width. To reproduce that calibration when independently known, call `focal_estimate_with_sensor(Some(Length::from_unit::<Millimeter>(6.4)))` using the length types from `theia_camera`. Otherwise `focal_estimate()` uses the 35 mm equivalent or the image-size estimate. See [ADR 0075](docs/adr/0075-capture-priors.md).
 
 ## RITK libraries for ritk-io 0.20.0
 

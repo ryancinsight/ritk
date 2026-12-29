@@ -23,6 +23,7 @@ leto-ops-rigid = { workspace = true }
 moirai-parallel = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
+tyche-core = { workspace = true }
 
 [dev-dependencies]
 tracing = { workspace = true }

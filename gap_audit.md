@@ -437,6 +437,10 @@ With the same locked Métis revision and release WebAssembly bundles, the [#1233
 
 Comparing the [#1444 decoder update](https://github.com/ryancinsight/ritk/pull/1444) to published ritk-dicom 0.6.0 under an explicit minor compatibility check flags fields added to constructible structs and variants added to an exhaustive enum. Both definitions are unchanged from main `64c9986bf`. Comparing the same candidate to that source passes 196 checks with 57 skipped. The default pre-1.0 version comparison runs no checks. The owner approved [ADR 0072](docs/adr/0072-dicom-frame-migration.md) and a publication hold for both providers. The planner rejected the stale ritk-codecs 0.8.0 entry. Excluding the two approved providers preserves every other enrolled version and all validation steps. Package release remains a separate decision.
 
+## Scalar display range
+
+[PR #1907](https://github.com/ryancinsight/ritk/pull/1907) mapped the middle of a symmetric full-range ramp to black. The unscaled difference overflowed. Scale both differences by the same power of two only when required. The [public filter regression](crates/ritk-filter/tests/native_colormap.rs) also checks the smallest subnormal limits, invalid samples and adjacent inputs at the first quantization boundary.
+
 ## Spatial validation [major]
 
 [PR #1627](https://github.com/ryancinsight/ritk/pull/1627) on `ab7e561e8` updates NIfTI, Analyze and viewer callers for Gaia positions and tensor indices. The eight-crate run passes 3,343 tests with 39 skips. The two type-mismatch doctests reject physical points and reversed indices. The spatial and image suites pass eight doctests.
@@ -679,6 +683,12 @@ through a temporary output. Coverage includes the four supported scalar types,
 nonzero DOF, an unset RAS flag, padding, acquisition footer, corrupt trailers,
 and the exact expanded-byte boundary.
 
+## Capture optics
+
+[patch] Use Consus Compression 0.6.2 for both the JPEG and HDF5 consumers. Combining their locks otherwise left the JPEG consumer pointing at a missing 0.6.1. Verify the integrated lock with `cargo metadata --locked --format-version 1`.
+
+A model-only JPEG lost its camera name without a nested EXIF directory. [The capture test](crates/ritk-photogrammetry/src/capture.rs) reads that case and checks the focal estimate with known and invalid sensor widths. Regenerating the merged lock selects Aequitas 0.14.2 for the memory provider.
+
 ## FreeSurfer volume geometry
 
 The MGH 0.6.0 reader and writer use the same displaced center and therefore pass a mutual round trip. The independent viewer fixture, hand-built header and emitted-header regressions all fail on `533f2e077`. Version 0.6.1 corrects both transforms. The [inventory](docs/book/mgh_format.md#conversion-inventory) identifies the remaining stored-sample and metadata work.
@@ -910,37 +920,14 @@ viewer alongside the Part 10 quantification regression. The temporal and gated r
 
 ## Temporal and gated Enhanced PET [major]
 
-The volume-set reader groups explicit nonspatial DICOM indices and keeps
-the original frame identity for quantitative mapping. A Part 10 fixture
-interleaves time, separate cardiac and respiratory gates, and slice position. It verifies
-per-frame decay, lookup tables, patient origin, and the decoded-byte limit.
-The eframe selector and the Windows native View menu use the shared
-selection operation. Metal tests verify the reader and eframe viewer. The
-Windows cross-check requires SDK headers for ring. DICOM concatenations
-that span several SOP instances remain a separate loading contract.
-
-Locked all-target compilation passes on macOS with the eframe shell enabled.
-The combined I/O and viewer gate passes 1,482 cases on Metal.
+The reader groups nonspatial DICOM indices and retains source frame identity. The Part 10 regression interleaves time, cardiac and respiratory gates and position, checking decay, lookup tables, origin and the decoded-byte limit. The eframe and Windows View selectors share the selection operation.
+The Mac all-target build and 1,482 Metal checks passed. The Windows ring build requires SDK headers. See the [original platform record](https://github.com/ryancinsight/ritk/blob/7a282c087924c75385c9d1fa197523ec2909a681/gap_audit.md#temporal-and-gated-enhanced-pet-major).
 
 ## Enhanced PET concatenations [minor]
 
-Select a concatenation by its UID when opening one of its files. The
-volume-set reader reconstructs time points and gates across members and
-preserves source-local calibration and patient geometry. A fixture compares
-a complete object with a shuffled two-member concatenation and verifies
-display samples and SUV. It also rejects frame overlap, a missing first
-member, and aggregate budget overruns. Retained bytes remain decodable after
-source files change. A missing final member is detectable when the DICOM
-objects declare the total.
+Selecting one member resolves its concatenation UID. Shuffled members preserve time, gates, local calibration, patient geometry, display samples and SUV. Reject overlap, missing first members and aggregate budget overruns. A declared total makes a missing final member detectable. Retained bytes remain decodable after source changes.
 
-The macOS reader and viewer suite passes 1,483 cases, including eight separately rerun Metal projection cases. The Windows 2025 runner uses its installed SDK and builds the default Métis viewer. The first native capture reached the Windows client area at 1028 × 749. The request was 1280 × 800. The test now compares the PNG with the actual client area.
-
-[Windows CI](https://github.com/ryancinsight/ritk/actions/runs/44623546473)
-builds candidate `a14251cd8123119ded76ff72bbacca65b19579fe` with Windows SDK
-10.0.26100.0 and executes four reader tests and two viewer tests. The native
-test opens the two-instance PET study, verifies the captured client size
-and overlay, then checks the selected gate's samples and body-weight SUV.
-The executable reports version 0.2.0.
+The Mac suite passed 1,483 tests including eight Metal reruns. [Windows CI](https://github.com/ryancinsight/ritk/actions/runs/44623546473) ran four reader and two viewer tests at `a14251cd8123119ded76ff72bbacca65b19579fe` with SDK 10.0.26100.0. The Métis 0.2.0 capture checked the actual 1028 × 749 client area for a 1280 × 800 request, overlay, selected gate values and body-weight SUV.
 
 ## Published providers and spatial PET slice gaps [patch]
 
