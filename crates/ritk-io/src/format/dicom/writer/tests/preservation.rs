@@ -171,3 +171,38 @@ fn test_preservation_raw_bytes_round_trip() {
         "raw byte payload must survive write"
     );
 }
+
+#[test]
+fn original_patient_key_cannot_replace_the_requested_output_identity() -> anyhow::Result<()> {
+    use tracing_subscriber::fmt::format::FmtSpan;
+    let _trace = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_span_events(FmtSpan::FULL)
+            .with_test_writer()
+            .finish(),
+    );
+    let temp = tempfile::tempdir()?;
+    let source = temp.path().join("source");
+    let tag = DicomTag::new(0x10, 0x20);
+    let image = make_image(1, 4, 4, 10.0);
+    let mut metadata = tracing::info_span!("arrange").in_scope(|| -> anyhow::Result<_> {
+        let mut original = super::fixtures::make_test_metadata();
+        original.patient_id = Some("SOURCE-ID".into());
+        write_dicom_series_with_metadata(&source, &image, Some(&original))?;
+        Ok(crate::scan_dicom_path(source.join("slice_0000.dcm"))?.metadata)
+    })?;
+    assert_eq!(metadata.patient_id.as_deref(), Some("SOURCE-ID"));
+    // The public preserved object remains independent of the source ID.
+    assert_eq!(metadata.slices[0].preservation.object.get(tag), None);
+    for expected in ["REPLACEMENT", ""] {
+        let dir = tempfile::tempdir()?;
+        let output = tracing::info_span!("act").in_scope(|| -> anyhow::Result<_> {
+            metadata.patient_id = (!expected.is_empty()).then(|| expected.to_owned());
+            write_dicom_series_with_metadata(dir.path(), &image, Some(&metadata))?;
+            ritk_dicom::dataset::DicomFile::open(dir.path().join("slice_0000.dcm"))
+        })?;
+        let _assert = tracing::info_span!("assert").entered();
+        assert_eq!(output.element(tag)?.to_str()?.trim(), expected);
+    }
+    Ok(())
+}

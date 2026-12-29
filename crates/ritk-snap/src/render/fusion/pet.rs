@@ -31,6 +31,19 @@ fn reference<'a>(
     Ok(reference)
 }
 
+/// A matching physical frame does not override contradictory patient keys.
+fn check_references(
+    primary: &LoadedVolume,
+    pet: &LoadedVolume,
+    target: &crate::geometry::affine::AffineTransform,
+) -> Result<(), FusionError> {
+    if reference(primary, None)? != reference(pet, Some(target))? {
+        return Err(FusionError::IncompatibleFrameOfReference);
+    }
+    super::identity::check_patient_pair(primary, pet)
+        .map_err(|_| FusionError::IncompatibleFrameOfReference)
+}
+
 /// Blend a hot PET map into an opaque, native-size, row-major RGBA primary
 /// slice before viewport rotation or scaling. The window is in SUVbw when
 /// available, otherwise in modality units. Out-of-field, padded, nonfinite
@@ -54,9 +67,7 @@ pub fn overlay_pet_slice(
     let source = validate_volume(primary, "primary")?;
     let target = validate_volume(pet, "PET")?;
     validate_selection(primary, "primary", axis, slice)?;
-    if reference(primary, None)? != reference(pet, Some(&target))? {
-        return Err(FusionError::IncompatibleFrameOfReference);
-    }
+    check_references(primary, pet, &target)?;
     let [d, r, c] = primary.shape;
     let [width, height] = match axis {
         0 => [c, r],
@@ -170,9 +181,7 @@ pub(crate) fn validate_pet_pair(
 ) -> Result<(), FusionError> {
     let a = validate_volume(primary, "primary")?;
     let b = validate_volume(pet, "PET")?;
-    if reference(primary, None)? != reference(pet, Some(&b))? {
-        return Err(FusionError::IncompatibleFrameOfReference);
-    }
+    check_references(primary, pet, &b)?;
     // Reject disjoint fields even when the scanner reused its frame UID.
     // Test the primary sample centres against the full PET footprint in
     // both coordinate systems, including singleton and oblique grids.

@@ -24,6 +24,8 @@ pub(super) fn pet_series(folder: &Path) -> Result<()> {
         let mut file = DicomFile::open(&path)?;
         let position = format!(r"{}\20\30", 8 + instance * 2);
         for (group, element, vr, value) in [
+            (0x10, 0x20, VR::LO, "RITK-TEST-001"),
+            (0x10, 0x10, VR::PN, "FIXTURE^PATIENT"),
             (0x20, 0x0d, VR::UI, "2.25.20260905"),
             (0x20, 0x52, VR::UI, "2.25.181590"),
             (0x20, 0x32, VR::DS, position.as_str()),

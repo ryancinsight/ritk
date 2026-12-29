@@ -17,6 +17,7 @@
 - [minor] Show SUVbw mean, maximum and admitted pixel counts for source and aligned PET rectangles and ellipses. Withhold results without calibrated samples.
 
 ### Fixed
+- [patch] Refuse inconsistent patient identifiers and issuers before opening a fusion pane, attaching a PET folder or changing overlay pixels.
 - [patch] Refuse Enhanced PET comparison when instance positions cannot establish the reconstructed frame grid. Preserve edits across attempted grid changes and exclude stored padding after a phase change.
 - [patch] Refresh raw and calibrated ROI labels on each Enhanced PET phase while retaining acquisition-time measurements in stored annotations.
 - [patch] Protect edited comparisons through layout changes, asynchronous series loading, the picker and series navigation. Keep a captured region live after rejected navigation.
@@ -46,6 +47,7 @@
 - [patch] Check storage for simultaneous display, uptake and padding buffers before decoding or resampling.
 
 ### Breaking
+- [minor] The reader now rejects conflicting patient IDs within a selected series. Split the source records by patient before importing. The reader keeps the series summary and adds no second identifier to the preserved tag inventory.
 - [minor] Reject Enhanced PET phase stacks whose per-frame origins drift from the normal by more than the reader’s existing 0.0001 mm collinearity limit. The former projection could assign measurements to the wrong physical position. Supply a qualified reconstruction before measuring such a stack.
 
 ## ritk-filter and the libraries that use Gaia (unreleased)

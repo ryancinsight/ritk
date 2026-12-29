@@ -3,7 +3,7 @@
 
 M-viewer-advanced builds on the [comparison controls](../docs/manual/comparison-checklist.md). The native viewer owns panel state. The [geometry and display contract](../crates/ritk-snap/src/presentation/native_session/fusion/design.md) defines the sample grid and coverage.
 
-- [x] [minor] Preserve both sources and open a [third pane](https://github.com/ryancinsight/ritk/issues/1815) at matched patient coordinates. Verify 50% blends in source display units, padding and exact high-range offsets. Keep PET and tract imports on source panes. Clearing imports preserves fusion. Unavailable planes suppress segmentation until navigation restores a matched frame.
+- [x] [minor] Check patient identity in both fusion paths. Preserve both sources and open a [third pane](https://github.com/ryancinsight/ritk/issues/1815) at matched patient coordinates. Verify 50% blends in source display units, padding and exact high-range offsets. Keep PET and tract imports on source panes. Clearing imports preserves fusion. Unavailable planes suppress segmentation until navigation restores a matched frame.
 - [x] [minor] [Open either source order](https://github.com/ryancinsight/ritk/issues/1876) from View. Set opacity, palette, threshold, secondary level and width. Restore file windows and VOI tables.
 - [x] [minor] Measure [source and fused PET](https://github.com/ryancinsight/ritk/issues/1877) using Part 10 pointer tests for coverage and missing calibration. Verify [phase transitions](https://github.com/ryancinsight/ritk/issues/1884).
 - [x] [patch] Preserve [edits during series selection](https://github.com/ryancinsight/ritk/issues/1890) and [complete measurement labels](https://github.com/ryancinsight/ritk/issues/1887) in narrow panes.

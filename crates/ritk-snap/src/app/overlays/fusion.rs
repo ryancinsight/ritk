@@ -64,6 +64,7 @@ impl SnapApp {
             reference(primary)? == reference(secondary)?,
             "study or frame of reference identifiers differ"
         );
+        crate::render::fusion::identity::check_patient_pair(primary, secondary)?;
         let fusion = Fusion {
             primary: Arc::downgrade(&primary.data),
             rows,

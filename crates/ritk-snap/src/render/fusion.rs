@@ -21,6 +21,7 @@ use crate::LoadedVolume;
 mod aligned;
 mod errors;
 mod geometry;
+pub(crate) mod identity;
 mod pet;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod quantitative;

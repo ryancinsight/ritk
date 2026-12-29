@@ -256,8 +256,9 @@ open. In the third header, **S2/S1** means catalog row 2 over row 1.
 The denominator identifies the primary grid. Row numbers start at one
 and stay with the blend when you close or maximize a source.
 
-Check that both series share the same study and frame of reference and
-show corresponding anatomy. Fusion requires overlapping samples on a
+Check the patient and acquisition details in both source panes. The viewer
+refuses conflicting patient IDs or issuers. Check that both series share the
+same study and frame of reference and show corresponding anatomy. Fusion requires overlapping samples on a
 matching physical plane. It estimates no registration or motion. An
 unmatched plane is blank. Scroll back into the overlap to restore it.
 

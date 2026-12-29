@@ -1,6 +1,7 @@
 //! Real retained session, input routing and ownership across fusion transitions.
 mod controls;
 mod enhanced;
+mod identity;
 mod modality;
 mod retained;
 

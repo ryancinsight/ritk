@@ -30,6 +30,14 @@ the map and its undo history so returning to a matched plane restores the
 label composition.
 Storing a one-off bitmap would lose the blend on the next refresh.
 
+Check each incoming Patient ID during parsing. Reject a series containing
+different values in either scan order. Keep the original identifier out of
+generic preserved tags and diagnostics. Before combining sources, compare
+the series IDs and the issuer on every instance. Match exactly after
+trimming space padding, including whether the value is present. If both
+keys are blank the study and frame checks still apply. A matching key
+alone cannot establish corresponding anatomy.
+
 Before expanding the grid, require source-qualified spacing, one explicit
 study and frame of reference across every instance in both series, parallel
 coincident selected planes and at least one mapped secondary sample outside
