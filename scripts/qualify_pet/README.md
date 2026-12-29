@@ -1,0 +1,61 @@
+# Measured PET/CT qualification
+
+Use a local directory outside the checkout. Retain the source pseudonym
+and issuer for comparison. Keep the downloads, derivatives and captures
+private. The fetcher verifies TCIA license notices and SHA-256 over the
+ordered original files before admitting a series.
+
+- Muzi P, Wanner M, & Kinahan P. (2015). Data From RIDER Lung PET-CT.
+  The Cancer Imaging Archive. [Dataset](https://doi.org/10.7937/k9/tcia.2015.ofip7tvm),
+  [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+- Gatidis, S., Kuestner, T. (2022). A whole-body FDG-PET/CT dataset with
+  manually annotated tumor lesions (FDG-PET-CT-Lesions) (Version 2)
+  [dataset]. The Cancer Imaging Archive. [Dataset](https://doi.org/10.7937/gkr0-xv29),
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+## Reproduce
+
+From the workspace root use Python 3.10 or later with pydicom 3.0.2,
+NumPy, Pillow and curl. Set `DATA` to the local directory and `APP` to
+the installed AsterSlice executable. The executable check uses the
+1280 by 800 desktop capture surface.
+
+```sh
+python3 scripts/qualify_pet/fetch_open_pet.py "$DATA"
+cargo build --locked -p ritk-snap --example qualify_pet
+python3 scripts/qualify_pet/samples.py "${CARGO_TARGET_DIR:-target}/debug/examples/qualify_pet" "$DATA"
+python3 scripts/qualify_pet/verify.py "$APP" "$DATA"
+```
+
+## Measurements and limitations
+
+Each study supplies nine planes per reconstruction. The two gated
+acquisitions retain 10 and 16 measured slots in spatial-major order.
+The reader must deinterleave them. The classic acquisition trigger times
+remain categorical labels. They do not assert an Enhanced PET delay to a
+different reference instant. The remaining three acquisitions supply
+one stack each. The 306 source objects contain 261 PET and 45 CT planes.
+
+The [derivation](derive_pet.py) repacks classic PET as Enhanced PET
+research inputs. It preserves signedness, stored pixels, orientation,
+plane positions, per-frame rescale and frame references without resampling.
+It converts the dose from [Bq](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.8.9.2.html)
+to [MBq](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.8.22.4.html).
+This checks a frame-reading contract. Full IOD conformance, clinical
+validation and [scanner-exported Enhanced PET](https://github.com/ryancinsight/ritk/issues/1929)
+remain outside this evidence.
+
+The [sample check](samples.py) uses the original classic files to predict
+all 5,568,768 decoded activities. Only the FDG-PET-CT-Lesions case has
+complete absolute injection and correction times. For this case compare
+SUVbw using measured activity concentration times body weight in grams
+divided by the injected activity in Bq decayed to the series start.
+Check every sample at the precision of the stored SI density. Require SUV
+unavailability on the other four. No injection date is inferred.
+
+The [desktop check](verify.py) computes the middle plane in both orders
+from the original CT and PET patient coordinates. For the 16-slot study
+the plane centers differ by 0.0599823 mm. Both orders must refuse that
+plane without producing a capture. The other stacks exercise unequal
+pixel pitch and different fields of view. The native session regressions
+separately check an interactive change of phase and edited ROI ownership.

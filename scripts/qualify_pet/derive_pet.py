@@ -24,7 +24,7 @@ from pydicom import Dataset, FileMetaDataset, dcmread, dcmwrite
 from pydicom.tag import Tag
 from pydicom.uid import EnhancedPETImageStorage, ExplicitVRLittleEndian
 
-from fetch_open_pet import SERIES, load_series
+from fetch_open_pet import SERIES, STUDIES, load_series
 
 
 def item(**fields):
@@ -289,5 +289,5 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path)
     parser.add_argument("dest", type=Path)
     args = parser.parse_args()
-    for key in ["fdg", "rider-a", "rider-c", "rider-gated"]:
+    for key in STUDIES:
         generate(args.source, args.dest, key)

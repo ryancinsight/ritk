@@ -27,6 +27,14 @@ API = "https://services.cancerimagingarchive.net/nbia-api/services/v1/getImage"
 # of concatenated, unmodified DICOM Part 10 files in that order.
 # For gated PET sort by increasing Trigger Time within each axial plane.
 SERIES = {
+    ("rider-gate-match", "PT"): (
+        "1.3.6.1.4.1.9328.50.17.103698278090000421494974069725958117654", 17 * 10,
+        "38e14827ff3da8587e1f2a429229831e785e0edbcc5cd053303834616c57335e",
+    ),
+    ("rider-gate-match", "CT"): (
+        "1.3.6.1.4.1.9328.50.17.322355996027645905047546073785682261761", 27,
+        "bef71732972b965e85650725bc257e276d1aa68ea5813c01ec8e4c029d2060f6",
+    ),
     ("rider-gated", "PT"): (
         "1.3.6.1.4.1.9328.50.17.12893784853819307182854144536562408646", 20 * 16,
         "6af7a979ea0821fced5e9449b693af7238e3517d034a9b4c50345ee89b5bb1db",
@@ -62,8 +70,12 @@ SERIES = {
 }
 
 
+STUDIES = tuple(study for study, modality in SERIES if modality == "PT")
+
+
 def count(study, modality):
-    return 9 * 16 if (study, modality) == ("rider-gated", "PT") else 9
+    slots = {"rider-gated": 16, "rider-gate-match": 10}
+    return 9 * slots.get(study, 1) if modality == "PT" else 9
 
 
 def verified_series(study, modality, planes):
