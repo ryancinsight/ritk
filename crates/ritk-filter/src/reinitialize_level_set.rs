@@ -15,7 +15,8 @@
 //! Then [`FastMarchingFilter`] propagates unit speed
 //! from the *outside* seeds (`centerVal > 0`) and the *inside* seeds
 //! (`centerVal <= 0`); the output is `+T_out` on outside voxels and `-T_in` on
-//! inside voxels. A grid sample on the interface seeds both fronts at zero.
+//! inside voxels. [LevelSetBoundary] controls which fronts own an exact
+//! sample. Strict edge cuts and the propagation equation are identical.
 
 use anyhow::{ensure, Result};
 use ritk_image::tensor::Backend;
@@ -43,6 +44,18 @@ fn validate_finite_input(values: &[f32], level: f64) -> Result<()> {
     Ok(())
 }
 
+/// Ownership of samples equal to the chosen iso-value.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LevelSetBoundary {
+    /// Both fronts start at an exact crossing. This gives the physical
+    /// distance on either side of a grid-aligned plane.
+    #[default]
+    Shared,
+    /// Match SimpleITK full-band reinitialization. An exact zero is inside.
+    /// Only strict sign changes seed the outside front.
+    Itk,
+}
+
 /// Reinitialize a level-set image to a signed distance function.
 #[derive(Debug, Clone, Default)]
 pub struct ReinitializeLevelSetFilter {
@@ -64,8 +77,21 @@ impl ReinitializeLevelSetFilter {
     /// non-finite, because sign classification and crossing interpolation are
     /// undefined for NaN and infinity.
     pub fn apply<B: Backend>(&self, image: &Image<f32, B, 3>) -> Result<Image<f32, B, 3>> {
+        self.apply_with_boundary(image, LevelSetBoundary::Shared)
+    }
+
+    /// Reinitialize with explicit ownership of exact level samples.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a non-finite level or sample as in [Self::apply].
+    pub fn apply_with_boundary<B: Backend>(
+        &self,
+        image: &Image<f32, B, 3>,
+        boundary: LevelSetBoundary,
+    ) -> Result<Image<f32, B, 3>> {
         let (vals, dims) = extract_vec_infallible(image);
-        let out = self.reinitialize(&vals, dims, image.spacing().to_array())?;
+        let out = self.reinitialize(&vals, dims, image.spacing().to_array(), boundary)?;
         Ok(rebuild(out, dims, image))
     }
 
@@ -84,12 +110,36 @@ impl ReinitializeLevelSetFilter {
         B: coeus_core::ComputeBackend,
         B::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32>,
     {
+        self.apply_native_with_boundary(image, backend, LevelSetBoundary::Shared)
+    }
+
+    /// Reinitialize on the supplied backend with explicit boundary ownership.
+    ///
+    /// # Errors
+    ///
+    /// Rejects the same extraction and non-finite inputs as [Self::apply_native].
+    pub fn apply_native_with_boundary<B>(
+        &self,
+        image: &Image<f32, B, 3>,
+        backend: &B,
+        boundary: LevelSetBoundary,
+    ) -> Result<Image<f32, B, 3>>
+    where
+        B: coeus_core::ComputeBackend,
+        B::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32>,
+    {
         let (vals, dims) = ritk_tensor_ops::native::extract_image_vec(image)?;
-        let out = self.reinitialize(&vals, dims, image.spacing().to_array())?;
+        let out = self.reinitialize(&vals, dims, image.spacing().to_array(), boundary)?;
         crate::native_support::rebuild_image(out, dims, image, backend)
     }
 
-    fn reinitialize(&self, vals: &[f32], dims: [usize; 3], sp: [f64; 3]) -> Result<Vec<f32>> {
+    fn reinitialize(
+        &self,
+        vals: &[f32],
+        dims: [usize; 3],
+        sp: [f64; 3],
+        boundary: LevelSetBoundary,
+    ) -> Result<Vec<f32>> {
         validate_finite_input(vals, self.level_set_value)?;
         let [nz, ny, nx] = dims;
         let n = nz * ny * nx;
@@ -106,12 +156,12 @@ impl ReinitializeLevelSetFilter {
                     let p = [z, y, x];
                     let cv = cval(idx(z, y, x));
                     if cv == 0.0 {
-                        // A sample on the interface is a zero-time boundary
-                        // for both fronts, including a line with no strict cut.
                         in_pts.push(p);
                         in_vals.push(0.0);
-                        out_pts.push(p);
-                        out_vals.push(0.0);
+                        if boundary == LevelSetBoundary::Shared {
+                            out_pts.push(p);
+                            out_vals.push(0.0);
+                        }
                         continue;
                     }
                     let inside = cv < 0.0;
@@ -144,18 +194,21 @@ impl ReinitializeLevelSetFilter {
         for (inside, trial_points, initial_trial_values) in
             [(false, out_pts, out_vals), (true, in_pts, in_vals)]
         {
-            if trial_points.is_empty() {
-                continue;
-            }
-            let times = FastMarchingFilter {
-                trial_points,
-                initial_trial_values,
-                ..Default::default()
-            }
-            .propagate(&speed, dims, sp);
-            for (i, time) in times.into_iter().enumerate() {
+            let times = (!trial_points.is_empty()).then(|| {
+                FastMarchingFilter {
+                    trial_points,
+                    initial_trial_values,
+                    ..Default::default()
+                }
+                .propagate(&speed, dims, sp)
+            });
+            // Without a trial point, no finite arrival exists on this side.
+            // ITK represents an unreached full-band time by half the largest
+            // finite output value. Zero would create a spurious interface.
+            for (i, value) in out.iter_mut().enumerate() {
                 if (cval(i) <= 0.0) == inside {
-                    out[i] = if inside { -time } else { time };
+                    let time = times.as_ref().map_or(f32::MAX / 2.0, |t| t[i]);
+                    *value = if inside { -time } else { time };
                 }
             }
         }

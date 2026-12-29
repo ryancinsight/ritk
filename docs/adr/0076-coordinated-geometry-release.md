@@ -36,11 +36,24 @@ corners in VTK at each level, two faces and rejection of zero pitch.
 The [PET test](../../crates/ritk-io/src/format/dicom/multiframe/tests/padding.rs)
 checks stored membership across phase changes and rejection below budget.
 
-For a level-set sample equal to the threshold, both sides of the interface
-start at time zero. A missing neighbour contributes no term to the upwind
+By default, a Rust level-set sample equal to the threshold starts both
+fronts at time zero. A missing neighbour contributes no term to the upwind
 equation and zero speed admits no finite crossing. At sample i on a 2 mm
 grid with field 4i − 8 and threshold L, the signed distance in mm is
 (4i − 8 − L) / 2. The [public filter test](../../crates/ritk-filter/tests/front_contract.rs)
 uses L = 0 and 2 to cover exact and fractional intersections on both APIs.
+
+The Python binding follows SimpleITK full-band reinitialization. Its
+`LevelSetBoundary::Itk` convention gives exact-level samples to the
+inside only. A front with no seed retains half the largest finite output
+value, signed by side. Sharing a seed between both sides changed the
+[SimpleITK sphere result](https://github.com/ryancinsight/ritk/actions/runs/52610700133/job/162817465249).
+Choosing a rule based on the presence of another crossing would let a
+distant change redefine an existing boundary. Select the convention
+explicitly and use the same solver for both. At 2 mm pitch the field
+`[-2, -1, 0, 1, 2, 1, -1]` has crossings at 4 and 11 mm. At 6 mm the
+shared convention returns 2 mm and SimpleITK returns 5 mm.
+[Python parity cases](../../crates/ritk-python/tests/test_reinitialization_boundary.py)
+also check signed zero, missing outside seeds and a translated level.
 
 See the [migration table](../../CHANGELOG.md#ritk-libraries-for-ritk-io-0210).

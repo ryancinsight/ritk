@@ -7,6 +7,7 @@
 - [x] [patch] Verify that Helios Math and VTK share the same Mesh 0.14.2 registry package. A second package identity [fails qualification](https://github.com/ryancinsight/ritk/actions/runs/52593572249/job/162741030073).
 - [x] [patch] On both host and native APIs, recover the exact signed distances at and between sample centres. Preserve an impassable zero-speed barrier.
 - [x] [minor] Before [#1936](https://github.com/ryancinsight/ritk/pull/1936), all 24 [archive comparisons](https://github.com/ryancinsight/ritk/actions/runs/52596334976/job/162768305729) and both [physical isosurfaces](https://github.com/ryancinsight/ritk/actions/runs/52596334976/job/162750680628) passed. A separate consumer recovered the phase masks in order 0, 3, 1, 2, 0 and rejected a 39-byte budget where 40 bytes are required for compressed PET.
+- [x] [minor] At `efc144c9d`, the SimpleITK sphere and six analytical line tests failed on a local Python 3.11 wheel. With separate boundary conventions all seven passed against SimpleITK 2.5.8 and all three Rust front tests passed. The maximum sphere difference fell from 1.8939818 to 0.000000477 with the original 0.0001 limit.
 - [ ] [minor] Check the combined [I/O 0.21.0 reader and its dependencies](../CHANGELOG.md#ritk-libraries-for-ritk-io-0210) against the same archive, selection and budget requirements.
 - [ ] [patch] Verify archive checksums, Git tags and the same consumer with only registry sources after publication.
 

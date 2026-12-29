@@ -161,7 +161,8 @@ The remaining eight libraries retain their existing versions.
 
 ### Fixed
 
-- [patch] Reinitialize signed distances on both sides of a sample exactly at the chosen level. The positive side could stay at zero. Share one upwind implementation for host and native images and omit absent neighbours when solving for arrival time.
+- [minor] Rust reinitialization seeds both fronts at an exact sample so a grid-aligned plane keeps its physical distances. For SimpleITK compatibility, pass `LevelSetBoundary::Itk` to `apply_with_boundary` or `apply_native_with_boundary`. The Python binding uses this convention. A side with no seed retains the signed full-band limit. See [ADR 0076](docs/adr/0076-coordinated-geometry-release.md).
+- [patch] Use one upwind implementation for host and native images and omit absent neighbours when solving for arrival time.
 - [minor] **Behaviour change:** `MarchingCubesFilter` gives one vertex per cut grid edge
   and merges none. Vertices closer than 1e-4 mm were taken for one, which broke volumes
   with voxels below about a micrometre. Where a voxel equals the isovalue, as is common

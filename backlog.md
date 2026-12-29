@@ -1,6 +1,6 @@
 # RITK execution backlog
 
-[minor] Verify [ritk-io 0.21.0 and its companion libraries](CHANGELOG.md#ritk-libraries-for-ritk-io-0210) against the published graph. Check [PET selection](https://github.com/ryancinsight/ritk/issues/1899) and [fresh geometry resolution](https://github.com/ryancinsight/ritk/issues/1920).
+[minor] Verify [ritk-io 0.21.0 and its companion libraries](CHANGELOG.md#ritk-libraries-for-ritk-io-0210) against the published graph. Recheck the [SimpleITK boundary convention](docs/adr/0076-coordinated-geometry-release.md), [PET selection](https://github.com/ryancinsight/ritk/issues/1899) and [fresh geometry resolution](https://github.com/ryancinsight/ritk/issues/1920).
 
 [minor] AsterSlice 0.20.0 — [Frame-qualified Enhanced PET comparison](backlog/RITK-SNAP-NATIVE-FUSION-001.md) uses the locked ritk-io 0.21.0 reader. Verify [open acquisitions](scripts/qualify_pet/README.md) and [desktop publication](https://github.com/ryancinsight/ritk/issues/1927).
 

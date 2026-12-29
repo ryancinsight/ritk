@@ -70,3 +70,36 @@ fn signed_distance_on_and_between_grid_planes() -> anyhow::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn exact_samples_and_strict_crossings_have_distinct_ownership() -> anyhow::Result<()> {
+    use ritk_filter::reinitialize_level_set::LevelSetBoundary;
+    let _trace = trace();
+    let (field, filter) = info_span!("arrange").in_scope(|| {
+        let field = make_image_with_spacing::<f32, SequentialBackend, 3>(
+            vec![-2., -1., 0., 1., 2., 1., -1.],
+            [1, 1, 7],
+            [8., 4., 2.],
+        );
+        (field, ReinitializeLevelSetFilter::new(0.))
+    });
+    // The exact zero is at x=4 mm. The strict cut is at x=11 mm.
+    // At x=6 mm their distances are 2 and 5 mm, respectively.
+    for (boundary, expected) in [
+        (LevelSetBoundary::Shared, [-4., -2., -0., 2., 3., 1., -1.]),
+        (LevelSetBoundary::Itk, [-4., -2., -0., 5., 3., 1., -1.]),
+    ] {
+        let (host, native) = info_span!("act", ?boundary).in_scope(|| {
+            (
+                filter.apply_with_boundary(&field, boundary),
+                filter.apply_native_with_boundary(&field, &SequentialBackend, boundary),
+            )
+        });
+        let _assert = info_span!("assert", ?boundary).entered();
+        for image in [host?, native?] {
+            assert_eq!(image.data_slice()?, &expected);
+            assert!(image.data_slice()?[2].is_sign_negative());
+        }
+    }
+    Ok(())
+}
