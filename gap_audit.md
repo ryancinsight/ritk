@@ -279,6 +279,8 @@ Startup and Study Open previously included a source path in the error for a malf
 
 ## Clean registry consumer [patch]
 
+[patch] [#1917](https://github.com/ryancinsight/ritk/issues/1917) — At `fe9198a64`, [planning stopped](https://github.com/ryancinsight/ritk/actions/runs/52529559651) because fifteen versions differed from their manifests. The [independent clients](docs/ritk-stable-qualification.md#reviewed-registry-versions) now verify all 28 published pairs and the four packaged libraries. [Cartesian 0.6.3](https://github.com/ryancinsight/gaia/pull/470) resolves [#1920](https://github.com/ryancinsight/ritk/issues/1920).
+
 On December 13, 2026 the coordinated cohort reached crates.io: `ritk-spatial` 0.7.0, `ritk-codecs` 0.9.0, `ritk-dicom` 0.7.0, `ritk-io` 0.10.0, `ritk-vtk` 0.6.0 and their dependents. A clean consumer that depends only on those five registry versions resolves one version of each of the 27 RITK crates in its graph, so 0.6 and 0.7 spatial types never mix. That graph failed in leto-ops 0.52.0 with Eunomia 0.12.2 (E0277) and passed with 0.12.1.
 
 For [#1219](https://github.com/ryancinsight/ritk/issues/1219) main `4feda4cf5` rejects RGB16. The [reader test](crates/ritk-io/tests/png_precision.rs) on ritk-png 0.6.1 compares 196,608 channel codes and mixed-depth order exactly. A clean unpacked archive without Cargo.lock or overrides passes the same test against registry Spatial and Image 0.9.0, leto-ops 0.56.1 and Eunomia 0.13.13, then again locked. The 0.6.0 to 0.6.1 Rustdoc comparison passes 223 checks and skips 30.

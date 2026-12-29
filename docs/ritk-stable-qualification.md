@@ -136,10 +136,17 @@ Forcing a minor comparison with default features found one change in ritk-io,
 - [ ] [patch] Verify the macOS system folder picker with an early switch. Windows passed in 0.7.0. Follow [the import checklist](../backlog/RITK-SNAP-NATIVE-LOAD-001.md).
 - [x] [minor] Verify the combined changes in the 0.19.0 registry consumer on a fresh resolution.
 
+### Reviewed registry versions
+
+- [x] [patch] Compare the reviewed map at `fe9198a64` with the [planner](../.github/workflows/rust-release.yml) and [consumer](../scripts/check_packaged_geometry.py). The 13 matching and 15 registry-only entries are disjoint. Their union exactly reproduces all 28 name and version pairs. The planner selects zero pending releases on main and on `03fc1ce87`.
+- [x] [patch] Compile the historical and reviewed registry consumers without path overrides. Retain the typed geometry and coded DICOM export checks.
+- [x] [patch] On [66fd6c363](https://github.com/ryancinsight/ritk/actions/runs/52589708145/job/162727729658), verify all four archives and build the fresh geometry client with [Cartesian 0.6.3](https://github.com/ryancinsight/gaia/releases/tag/crate-gaia-cartesian-v0.6.3) and Aequitas 0.14.4. The [same client failed](https://github.com/ryancinsight/ritk/actions/runs/52531459151/job/162525713262) with Cartesian 0.6.2. No consumer pin is required.
+
 ### Rigid registration
 
 - [x] [patch] Compare [registration and camera fits](../scripts/bench/rigid.py) against `062399e85`. At `deabf87f5` all 27 extracted tests and ten paired timing cases passed on Apple silicon. Successful means, landmark fits and refits requested no heap storage. The full trimmed fit still allocates.
-- [ ] [patch] Recheck the Linux allocation and timing job before merging. Qualify the registration 0.61.1 and spatial 0.10.1 registry consumer before publishing dependents.
+- [x] [patch] The [Linux comparison](https://github.com/ryancinsight/ritk/actions/runs/52519072101/job/162483889377) passed before merging #1908.
+- [ ] [patch] Qualify the registration 0.61.1 and spatial 0.10.1 registry consumer before publishing dependents.
 
 ### Scalar color mapping
 

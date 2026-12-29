@@ -34,6 +34,26 @@ PUBLISHED = {
     "ritk-diffusion-scheme": "0.8.0",
 }
 
+# Preserve the last reviewed releases in the external consumer after the
+# workspace manifests advance. These versions are never publication inputs.
+REGISTRY_ONLY = {
+    "ritk-codecs": "0.10.1",
+    "ritk-dicom": "0.10.0",
+    "ritk-filter": "0.10.0",
+    "ritk-image": "0.10.1",
+    "ritk-interpolation": "0.10.0",
+    "ritk-io": "0.20.0",
+    "ritk-metaimage": "0.7.0",
+    "ritk-mif": "0.8.0",
+    "ritk-model": "0.7.1",
+    "ritk-nrrd": "0.8.0",
+    "ritk-registration": "0.61.0",
+    "ritk-spatial": "0.10.0",
+    "ritk-statistics": "0.11.1",
+    "ritk-tensor-ops": "0.8.0",
+    "ritk-tiff": "0.7.0",
+}
+
 TYPED_CLIENT = """
 pub fn voxel(grid: &ritk_spatial::CartesianGridGeometry<3>) -> ritk_spatial::Point<3> {
     grid.point(ritk_spatial::ContinuousIndex::new([2., 1., 4.]))
@@ -70,7 +90,8 @@ def main():
     # must already resolve at its reviewed version from the public index.
     if not pending <= cohort.keys():
         raise ValueError("Planner selected a package outside the reviewed release")
-    check_client(cohort, target, pending, CLIENT + TYPED_CLIENT + EXPORT_CLIENT)
+    # A newly reviewed cohort supersedes the corresponding registry versions.
+    check_client(REGISTRY_ONLY | cohort, target, pending, CLIENT + TYPED_CLIENT + EXPORT_CLIENT)
     # Package the complete geometry graph together as an independent check.
     # A published direction vector must have the same spatial type as the client.
     packages = [arg for name in PUBLISHED for arg in ("-p", name)]

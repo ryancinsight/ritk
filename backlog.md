@@ -40,6 +40,8 @@ Target: AsterSlice and RITK 1.0.0. The [sprint plan](docs/ritk-v1-sprint-plan.md
 
 ## Active release sequence
 
+[patch] [#1917](https://github.com/ryancinsight/ritk/issues/1917) — All 28 released pairs and the fresh archive client pass [qualification](docs/ritk-stable-qualification.md#reviewed-registry-versions). Qualify the [next reader cohort](https://github.com/ryancinsight/ritk/issues/1899) separately.
+
 [major] The external geometry consumer shares Spatial and Image 0.10.0 with Segmentation 0.9.0. Batch index order and remaining raw length APIs stay open in #1173 and #1174.
 
 Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately checked sprint exits, from its .0 opening gate through its .9 acceptance gate. Use .10+ for remaining required work before opening the next minor. [Patch-by-patch checklist](docs/ritk-stable-qualification.md#patch-sprint-checklist)
