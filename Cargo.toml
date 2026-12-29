@@ -75,7 +75,6 @@ ocrs = { version = "0.14.0", default-features = false, features = ["onnx"] }
 rten = { version = "0.28.0", default-features = false, features = ["onnx_format"] }
 rten-imageproc = "0.28.0"
 
-num-traits = "0.2.19"
 horae-civil-time = "0.1.0"
 horae-time = "0.9.0"
 # crates.io reserves `iris`, so the crate is published as `iris-viz`; the
@@ -137,7 +136,7 @@ metis-web = { package = "metis-web", version = "0.5.0", git = "https://github.co
 metis-ui-lang = "0.7.0"
 # Apollo FFT scratch caches use Eunomia complex values through Mnemosyne.
 mnemosyne = { package = "mnemosyne-memory", version = "0.11.0", default-features = false, features = ["std_tls", "eunomia"] }
-eunomia = { version = "0.13.6", default-features = false }
+eunomia = { version = "0.13.18", default-features = false }
 tyche-core = { version = "0.7.16", default-features = false }
 # AsterSlice exchanges Aequitas 0.12 dose quantities with Helios.
 helios-analysis = { version = "0.5.0" }
@@ -165,7 +164,6 @@ smallvec = "1"
 thiserror = "2.0"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-bytemuck = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 toml = "1.1.2"

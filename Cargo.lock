@@ -1879,9 +1879,9 @@ dependencies = [
 
 [[package]]
 name = "eunomia"
-version = "0.13.17"
+version = "0.13.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "007182c12437180916156935d46aaa1dbc67aa6335a4e5f7545ccf62495108b4"
+checksum = "66b927aee7e1ebe3a99fe9de2bce11520de8fe940a06a486f8f7331e01534608"
 dependencies = [
  "bytemuck",
  "eunomia-derive",
@@ -6162,7 +6162,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-block-matching"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -6210,7 +6210,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-codecs"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "anyhow",
  "base64",
@@ -6263,7 +6263,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-dicom"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -6327,7 +6327,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-filter"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "anyhow",
  "apollo-fft",
@@ -6376,7 +6376,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-image"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "anyhow",
  "coeus-autograd",
@@ -6405,7 +6405,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-interpolation"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -6426,7 +6426,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-io"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -6500,11 +6500,11 @@ dependencies = [
 
 [[package]]
 name = "ritk-metaimage"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "anyhow",
- "bytemuck",
  "coeus-core",
+ "eunomia",
  "flate2",
  "ritk-codecs",
  "ritk-core",
@@ -6536,11 +6536,11 @@ dependencies = [
 
 [[package]]
 name = "ritk-mif"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "anyhow",
- "bytemuck",
  "coeus-core",
+ "eunomia",
  "ritk-core",
  "ritk-diffusion-scheme",
  "ritk-image",
@@ -6567,7 +6567,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-model"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
  "coeus-autograd",
  "coeus-core",
@@ -6619,12 +6619,12 @@ dependencies = [
 
 [[package]]
 name = "ritk-nrrd"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
- "bytemuck",
  "coeus-core",
+ "eunomia",
  "flate2",
  "proptest",
  "ritk-codecs",
@@ -6708,7 +6708,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-registration"
-version = "0.61.0"
+version = "0.61.1"
 dependencies = [
  "anyhow",
  "base64",
@@ -6804,7 +6804,6 @@ dependencies = [
  "mnemosyne-memory 0.11.0 (registry+https://github.com/rust-lang/crates.io-index)",
  "moirai-pal 0.12.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "moirai-runtime",
- "num-traits",
  "ocrs",
  "pollster",
  "ritk-annotation",
@@ -6842,7 +6841,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-spatial"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "aequitas 0.12.0",
  "eunomia",
@@ -6859,7 +6858,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-statistics"
-version = "0.11.1"
+version = "0.11.2"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -6901,7 +6900,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-tensor-ops"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "anyhow",
  "coeus-core",
@@ -6915,7 +6914,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-tiff"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "anyhow",
  "base64",

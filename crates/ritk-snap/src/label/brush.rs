@@ -1,7 +1,7 @@
 //! Closed brush balls on the acquired [depth, row, column] lattice.
 use crate::geometry::length_mm;
 use aequitas::systems::si::quantities::Length;
-use num_traits::ToPrimitive;
+use eunomia::convert::IntegerTarget;
 
 pub(crate) const SPACING_REQUIRED: &str = "Brush needs qualified spacing. Choose a voxel radius.";
 
@@ -35,9 +35,7 @@ impl Brush {
                     return 0;
                 }
                 let limit = shape[i] - 1;
-                (length_mm(radius) / length_mm(pitch[i]))
-                    .ceil()
-                    .to_usize()
+                usize::try_from_rounded((length_mm(radius) / length_mm(pitch[i])).ceil())
                     .unwrap_or(limit)
                     .min(limit)
             }),

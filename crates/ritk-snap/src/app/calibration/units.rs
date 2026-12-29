@@ -4,7 +4,7 @@ use aequitas::systems::si::{
     quantities::Length,
     units::{Inch, Millimeter},
 };
-use num_traits::ToPrimitive;
+use eunomia::FloatElement;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CalibrationUnit {
@@ -61,10 +61,7 @@ impl CalibrationUnit {
                 Length::<f64>::from_unit::<Millimeter>(distance_f64 / FRENCH_PER_MILLIMETRE)
             }
         };
-        let millimetres = length
-            .in_unit::<Millimeter>()
-            .to_f32()
-            .ok_or(CalibrationInputError::OutsideRange)?;
+        let millimetres = f32::from_f64(length.in_unit::<Millimeter>());
         if !millimetres.is_finite() || millimetres <= 0.0 {
             return Err(CalibrationInputError::OutsideRange);
         }
