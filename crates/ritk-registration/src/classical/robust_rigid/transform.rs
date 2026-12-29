@@ -1,12 +1,9 @@
-use leto::{Array2, FixedMatrix, FixedVector};
-
 use super::super::error::{RegistrationError, Result};
-use super::super::spatial::{
-    build_homogeneous_matrix, center_points, compute_centroid, kabsch_algorithm,
-};
+use super::super::spatial::build_homogeneous_matrix;
 use super::correspondence::RigidCorrespondence;
 use super::limits::RANK_TOLERANCE;
 use crate::types::AffineTransform;
+use leto::{FixedMatrix, FixedVector};
 
 type Matrix3 = FixedMatrix<f64, 3, 3>;
 type Vector3 = FixedVector<f64, 3>;
@@ -21,83 +18,40 @@ pub(in crate::classical) fn fit_indices(
             indices.len()
         )));
     }
-    let value_count = indices.len().checked_mul(3).ok_or_else(|| {
-        RegistrationError::InvalidInput("rigid coordinate count overflows usize".to_owned())
-    })?;
-    let mut fixed_values = Vec::new();
-    fixed_values
-        .try_reserve_exact(value_count)
-        .map_err(|error| {
-            RegistrationError::InvalidInput(format!(
-                "cannot allocate {value_count} fixed rigid coordinates: {error}"
-            ))
-        })?;
-    let mut moving_values = Vec::new();
-    moving_values
-        .try_reserve_exact(value_count)
-        .map_err(|error| {
-            RegistrationError::InvalidInput(format!(
-                "cannot allocate {value_count} moving rigid coordinates: {error}"
-            ))
-        })?;
-    for &index in indices {
-        let pair = correspondences
-            .get(index)
-            .expect("invariant: retained correspondence index came from this slice");
-        fixed_values.extend_from_slice(&pair.source_mm);
-        moving_values.extend_from_slice(&pair.target_mm);
-    }
-    let fixed = Array2::from_vec([indices.len(), 3], fixed_values).map_err(|error| {
-        RegistrationError::NumericalFailure(format!(
-            "cannot lay out fixed rigid correspondences: {error}"
-        ))
-    })?;
-    let moving = Array2::from_vec([indices.len(), 3], moving_values).map_err(|error| {
-        RegistrationError::NumericalFailure(format!(
-            "cannot lay out moving rigid correspondences: {error}"
-        ))
-    })?;
-    let fixed_centroid = compute_centroid(&fixed);
-    let moving_centroid = compute_centroid(&moving);
-    let fixed_centered = center_points(&fixed, &fixed_centroid);
-    let moving_centered = center_points(&moving, &moving_centroid);
-    ensure_non_collinear(&fixed_centered, "fixed")?;
-    ensure_non_collinear(&moving_centered, "moving")?;
-
-    // `kabsch_algorithm(target, source)` maps source to target. The public
-    // correspondence convention here is fixed→moving.
-    let rotation = kabsch_algorithm(&moving_centered, &fixed_centered)?;
-    let matrix = Matrix3::from_rows([
-        [rotation[0], rotation[1], rotation[2]],
-        [rotation[3], rotation[4], rotation[5]],
-        [rotation[6], rotation[7], rotation[8]],
-    ]);
-    let translation = moving_centroid - matrix * fixed_centroid;
-    let transform =
-        build_homogeneous_matrix(&rotation, &[translation[0], translation[1], translation[2]]);
-    if transform.as_array().iter().all(|value| value.is_finite()) {
-        Ok(transform)
-    } else {
-        Err(RegistrationError::NumericalFailure(
-            "rigid fit produced a non-finite transform".to_owned(),
-        ))
-    }
+    let pair = |i: usize| &correspondences[indices[i]];
+    // The trimming policy tests each cloud independently. Cross-covariance
+    // rank alone cannot replace these two geometric checks.
+    ensure_non_collinear(indices.len(), |i| pair(i).source_mm, "fixed")?;
+    ensure_non_collinear(indices.len(), |i| pair(i).target_mm, "moving")?;
+    let fit = leto_ops_rigid::kabsch_rigid_by(indices.len(), |i| {
+        let p = pair(i);
+        (p.source_mm, p.target_mm)
+    })
+    .map_err(|err| RegistrationError::NumericalFailure(err.to_string()))?;
+    let rotation = std::array::from_fn(|i| fit.rotation[(i / 3, i % 3)]);
+    Ok(build_homogeneous_matrix(&rotation, &fit.translation))
 }
 
-fn ensure_non_collinear(points: &Array2<f64>, context: &str) -> Result<()> {
+fn ensure_non_collinear(n: usize, point: impl Fn(usize) -> [f64; 3], context: &str) -> Result<()> {
+    let origin = Vector3::new(point(0));
+    let mut sum = Vector3::zeros();
+    let mut scale = 0.0_f64;
+    for i in 0..n {
+        let delta = Vector3::new(point(i)) - origin;
+        sum += delta;
+        for j in 0..3 {
+            scale = scale.max(delta[j].abs());
+        }
+    }
+    if scale == 0.0 || !scale.is_finite() {
+        return Err(RegistrationError::InvalidInput(format!(
+            "{context} rigid correspondences are collinear or numerically rank deficient"
+        )));
+    }
+    let center = sum / n as f64;
     let mut covariance = Matrix3::zeros();
-    for row in 0..points.shape()[0] {
-        let point = Vector3::new([
-            *points
-                .get([row, 0])
-                .expect("invariant: three-column point array"),
-            *points
-                .get([row, 1])
-                .expect("invariant: three-column point array"),
-            *points
-                .get([row, 2])
-                .expect("invariant: three-column point array"),
-        ]);
+    for i in 0..n {
+        let point = (Vector3::new(point(i)) - origin - center) / scale;
         covariance += Matrix3::from_rows([
             [
                 point[0] * point[0],
@@ -124,7 +78,7 @@ fn ensure_non_collinear(points: &Array2<f64>, context: &str) -> Result<()> {
     // It is zero exactly for rank < 2; sqrt(epsilon) rejects numerically
     // unresolved second axes without assigning a dimensional scale.
     let second_elementary = ((trace * trace - frobenius_squared) * 0.5).max(0.0);
-    if trace <= 0.0 || second_elementary <= RANK_TOLERANCE * trace * trace {
+    if !trace.is_finite() || trace <= 0.0 || second_elementary <= RANK_TOLERANCE * trace * trace {
         return Err(RegistrationError::InvalidInput(format!(
             "{context} rigid correspondences are collinear or numerically rank deficient"
         )));

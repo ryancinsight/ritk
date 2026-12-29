@@ -1,20 +1,17 @@
 use super::super::error::{RegistrationError, Result};
 use super::super::spatial::{
-    apply_affine_perturbation, apply_transform_perturbation, build_homogeneous_matrix,
-    center_points, compute_centroid, compute_fre, extract_spatial_transform,
-    generate_affine_perturbations, generate_transform_perturbations, kabsch_algorithm,
-    SpatialTransform,
+    apply_affine_perturbation, apply_transform_perturbation, build_homogeneous_matrix, compute_fre,
+    extract_spatial_transform, generate_affine_perturbations, generate_transform_perturbations,
+    landmark_fit, SpatialTransform,
 };
 use super::config::ClassicalConfig;
 use super::metric::{MutualInformationMetric, Objective};
 use super::result::RegistrationResult;
 use crate::types::AffineTransform;
 use crate::validation::{ConvergenceStatus, RegistrationQualityMetrics};
-use leto::{Array1, Array2, Array3, FixedMatrix};
+use leto::{Array1, Array2, Array3};
 
 use super::super::temporal::{TemporalSync, TemporalSyncError, TemporalSyncResult};
-
-type Matrix3 = FixedMatrix<f64, 3, 3>;
 
 #[derive(Clone, Copy)]
 enum Motion {
@@ -73,23 +70,7 @@ impl ImageRegistration {
             ));
         }
 
-        // Compute centroids and center the point sets
-        let centroid_fixed = compute_centroid(fixed);
-        let centroid_moving = compute_centroid(moving);
-        let fixed_centered = center_points(fixed, &centroid_fixed);
-        let moving_centered = center_points(moving, &centroid_moving);
-
-        // Kabsch SVD for optimal rotation
-        let rotation = kabsch_algorithm(&fixed_centered, &moving_centered)?;
-
-        // Translation: t = centroid_fixed - R * centroid_moving
-        let r = Matrix3::from_rows([
-            [rotation[0], rotation[1], rotation[2]],
-            [rotation[3], rotation[4], rotation[5]],
-            [rotation[6], rotation[7], rotation[8]],
-        ]);
-        let t = centroid_fixed - r * centroid_moving;
-        let translation = [t[0], t[1], t[2]];
+        let (rotation, translation) = landmark_fit(fixed, moving)?;
 
         // Build homogeneous transformation matrix
         let transform = build_homogeneous_matrix(&rotation, &translation);

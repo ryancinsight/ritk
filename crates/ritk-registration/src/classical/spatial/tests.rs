@@ -7,8 +7,10 @@ use leto::Array2;
 fn test_kabsch_identity() {
     let fixed = Array2::from_vec([3, 3], vec![0., 0., 0., 1., 0., 0., 0., 1., 0.])
         .expect("valid dimension");
-    let rotation = kabsch_algorithm(&fixed, &fixed).expect("infallible: validated precondition");
+    let (rotation, translation) =
+        landmark_fit(&fixed, &fixed).expect("infallible: validated precondition");
 
+    assert_eq!(translation, [0.0; 3]);
     let expected = [1., 0., 0., 0., 1., 0., 0., 0., 1.];
     for (r, e) in rotation.iter().zip(expected.iter()) {
         assert!((r - e).abs() < 1e-10, "rotation[i]={r} expected {e}");
@@ -113,4 +115,18 @@ fn affine_perturbations_span_all_twelve_dof() {
     assert!((sheared.0[1] - 0.1).abs() < 1e-12);
     assert!((sheared.0[2] - (-0.2)).abs() < 1e-12);
     assert!((sheared.0[6] - 0.3).abs() < 1e-12);
+}
+
+#[test]
+fn landmark_direction_and_fre_are_in_input_units() {
+    let moving =
+        Array2::from_vec([3, 3], vec![0., 0., 0., 1., 0., 0., 0., 2., 0.]).expect("moving");
+    let fixed = Array2::from_vec([3, 3], vec![4., 5., 6., 4., 6., 6., 2., 5., 6.]).expect("fixed");
+    let (r, t) = landmark_fit(&fixed, &moving).expect("fit");
+    assert!((r[1] + 1.).abs() < 1e-13);
+    assert!(compute_fre(&fixed, &moving, &r, &t) < 1e-13);
+    let shifted = [t[0] + 3., t[1] + 4., t[2]];
+    assert!((compute_fre(&fixed, &moving, &r, &shifted) - 5.).abs() < 1e-13);
+    let short = Array2::from_vec([2, 3], vec![0.; 6]).expect("short");
+    assert!(landmark_fit(&short, &short).is_err());
 }
