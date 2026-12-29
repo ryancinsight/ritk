@@ -11,6 +11,7 @@ M-viewer-advanced builds on the [comparison controls](../docs/manual/comparison-
 - [x] [minor] Bind [Enhanced PET fusion](https://github.com/ryancinsight/ritk/issues/1896) to the selected source frames. Display the chosen dimensions and retain the original grid and calibration for edited comparisons.
 - [ ] [minor] Verify [open PET/CT measurements](../scripts/qualify_pet/README.md) and [the two desktop packages](https://github.com/ryancinsight/ritk/issues/1927).
 - [ ] [minor] Qualify a [scanner-exported Enhanced PET pair](https://github.com/ryancinsight/ritk/issues/1929). Check [caller-supplied grids](https://github.com/ryancinsight/ritk/issues/1935) separately and [publish the reader](https://github.com/ryancinsight/ritk/issues/1899) with the next library cohort.
+- [ ] [minor] Retain [Enhanced MR partner positions](https://github.com/ryancinsight/ritk/issues/1942). Distinguish malformed values from absent ones in [direct pixel](https://github.com/ryancinsight/ritk/issues/1940) and [multiframe rescale](https://github.com/ryancinsight/ritk/issues/1941) paths.
 - [ ] [patch] Check [routing after reversal](https://github.com/ryancinsight/ritk/issues/1897) and [label placement around obstacles](https://github.com/ryancinsight/ritk/issues/1898).
 - [ ] [minor] Normalize [distinct valid frame references](https://github.com/ryancinsight/ritk/issues/1879) before spatial interpolation.
 - [ ] [minor] Qualify quantitative regions for the separate [PET-folder overlay](https://github.com/ryancinsight/ritk/issues/1881).

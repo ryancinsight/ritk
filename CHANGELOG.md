@@ -18,10 +18,12 @@
 
 ### Added
 
+- Read each acquired frame origin on the selected grid. Preserve exact coordinates when median spacing loses them and charge storage against the read budget.
 - Inspect patient geometry and spatial references for the selected Enhanced PET reconstruction. Check the retained SOP instances and shared SUVbw sample ownership without scanning the volume.
 
 ### Fixed
 
+- Read space-padded classic DICOM rescale coefficients and reject invalid values before calibration. RIDER Lung CT stored zero now maps to −1024 HU.
 - Recognize the current DICOM body-weight SUV code alongside its legacy spelling. Exclude sampled or distorted geometry from frame qualification.
 - Order static Enhanced PET samples, masks and calibration by patient position. Reject invalid multiframe pixel spacing without a panic.
 

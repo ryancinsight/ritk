@@ -25,6 +25,7 @@ python3 scripts/qualify_pet/fetch_open_pet.py "$DATA"
 cargo build --locked -p ritk-snap --example qualify_pet
 python3 scripts/qualify_pet/samples.py "${CARGO_TARGET_DIR:-target}/debug/examples/qualify_pet" "$DATA"
 python3 scripts/qualify_pet/verify.py "$APP" "$DATA"
+python3 scripts/qualify_pet/test_mapping.py
 python3 scripts/qualify_pet/regions.py "$DATA"
 ```
 
@@ -58,11 +59,22 @@ The [desktop check](verify.py) computes the middle plane in both orders
 from the original CT and PET patient coordinates. For the 16-slot study
 the plane centers differ by 0.0599823 mm. Both orders must refuse that
 plane without producing a capture. The other stacks exercise unequal
-pixel pitch and different fields of view. The native session regressions
-separately check an interactive change of phase and edited ROI ownership.
+pixel pitch and different fields of view. The installed capture check
+covers an unobscured rectangle of 284 × 424 pixels per pane. It omits the
+border, colour scale, labels and track. The [native tests](regions.py)
+also check the complete image buffers before UI composition. Both tests
+compare all colour channels and opacity in all three panes.
 
-The [region check](regions.py) runs the external-data nextest case with
-the two verified FDG series. Draw a 16 × 16 pixel rectangle in the third
+RIDER-C exercises the difference between acquired and nominal positions.
+At index 4 the measured separation is 0.00001525879 mm while the two
+median pitches predict 0.00001651758 mm. Only the measured separation
+lies within the existing plane bound of 5 × 2⁻²⁰ times the secondary pitch.
+At the left and top edges the CT centres map to PET coordinate −0.5.
+The [rounding test](test_mapping.py) checks that exact boundary and its
+neighbours. The overlay excludes 1,023 pixels along these two edges.
+
+The external-data nextest cases require cargo-nextest and verified files.
+For FDG they also draw a 16 × 16 pixel rectangle in the third
 pane in both orders. Check both displayed SUVbw statistics at three
 decimals and the coverage count. The PET grid selects distinct source
 samples. On the CT grid each CT pixel contributes its nearest PET sample,
