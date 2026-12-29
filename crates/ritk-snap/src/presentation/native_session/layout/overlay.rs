@@ -5,14 +5,12 @@ use super::overlay_clinical::{append_clinical_corners, append_scale_bar};
 use anyhow::{anyhow, Result};
 use metis_platform::rasterizer::CornerRadius;
 use metis_platform::{Color, RasterLine, Rect};
-use metis_ui_lang::{DisplayCommand, DisplayList, PlacementObstacle, PlacementRegion};
+use metis_ui_lang::{DisplayCommand, DisplayList, PlacementObstacle};
 
 use super::super::frame::RenderedView;
 use super::super::projection::RenderedProjection;
 use super::geometry::NativeViewport;
-use super::text::{
-    fit_text, text_command, text_style, TextStyle, PANEL_DETAIL_SIZE, PANEL_TITLE_SIZE,
-};
+use super::text::{fit_text, text_command, text_style, PANEL_DETAIL_SIZE, PANEL_TITLE_SIZE};
 use crate::app::PRODUCT_NAME;
 use crate::ui::coordinate_system::OrientationLabels;
 use crate::ui::coordinate_system::{edge_slot, orientation_labels, remap_labels_by_slots};
@@ -384,32 +382,6 @@ impl OverlayCommands {
         )
     }
 
-    pub(in crate::presentation::native_session) fn push_text_inside(
-        &mut self,
-        text: &str,
-        style: TextStyle,
-        origin: (i32, i32),
-        bounds: Rect,
-        frame: Rect,
-        reserved: &[PlacementObstacle],
-    ) -> Result<bool> {
-        let Some(glyph) = style.extent(0, 0, text) else {
-            return Ok(false);
-        };
-        let obstacles = self.placement_obstacles(frame, reserved)?;
-        let region = PlacementRegion::new(glyph, bounds, &obstacles)?;
-        if let Some(clear) = region.place(origin)? {
-            self.push(text_command(
-                text,
-                clear.x - glyph.x,
-                clear.y - glyph.y,
-                style,
-            ));
-            return Ok(true);
-        }
-        Ok(false)
-    }
-
     /// Appends another overlay's commands after this one's.
     pub(crate) fn extend(&mut self, other: Self) -> Result<()> {
         self.commands
@@ -428,6 +400,7 @@ impl OverlayCommands {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use metis_ui_lang::PlacementRegion;
 
     fn assert_frame_clip_phase() {
         let (frame, panel, glyph) = (
@@ -465,7 +438,7 @@ mod tests {
         let labels = ["90.0 deg", "80.0 deg", "70.0 deg", "60.0 deg", "12.0 mm"];
         for label in labels {
             overlay
-                .push_text_inside(label, style, (colorbar_x, 86), bounds, pane, &[])
+                .push_lines_inside(&[label], style, (colorbar_x, 86), bounds, pane, &[])
                 .expect("place measurement label");
         }
         assert_eq!(overlay.commands.len(), labels.len() + 1);

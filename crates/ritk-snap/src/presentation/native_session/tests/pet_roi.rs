@@ -14,6 +14,8 @@ use metis_platform::{native::MouseButton, Rect};
 use ritk_dicom::dataset::{DicomFile, DicomTag, VR};
 use std::path::Path;
 
+mod narrow;
+
 const PET: &str = "2.25.110021.3";
 const FULL: [[f64; 2]; 2] = [[0.15, 0.15], [1.85, 1.85]];
 const WIDE: [[f64; 2]; 2] = [[0.15, 0.15], [3.85, 1.85]];
@@ -146,7 +148,7 @@ fn native_pet_and_partial_fusion_read_calibrated_samples_and_keep_primary_values
     );
     assert_ne!(session.compare_panels[1].rendered_view().frame(), &before);
     assert_eq!(inverted, fused);
-    Ok(())
+    narrow::assert_resized(&mut session, &[(1, &primary), (2, &fused)])
 }
 
 #[test]
@@ -216,7 +218,7 @@ fn missing_weight_never_promotes_activity_to_suvbw() -> Result<()> {
     assert_eq!(&source[1..], ["Primary SUVbw unavailable"]);
     assert!(fused[0].starts_with("Mean 53.0 "), "{fused:?}");
     assert_eq!(&fused[1..], ["Fused SUVbw unavailable"]);
-    Ok(())
+    narrow::assert_resized(&mut session, &[(1, &source), (2, &fused)])
 }
 
 #[test]
@@ -250,6 +252,7 @@ fn primary_and_fused_sources_keep_distinct_physical_samples_and_calibration() ->
         tracing::info_span!("act").in_scope(|| draw(&mut session, 2, ToolKind::RoiRect, FULL))?;
     let _assert = tracing::info_span!("assert").entered();
     assert!(labels[0].starts_with("Mean 4125.0 "), "{labels:?}");
+    narrow::assert_resized(&mut session, &[(2, &labels)])?;
     assert_eq!(
         &labels[1..],
         [
