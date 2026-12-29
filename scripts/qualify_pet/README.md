@@ -25,6 +25,7 @@ python3 scripts/qualify_pet/fetch_open_pet.py "$DATA"
 cargo build --locked -p ritk-snap --example qualify_pet
 python3 scripts/qualify_pet/samples.py "${CARGO_TARGET_DIR:-target}/debug/examples/qualify_pet" "$DATA"
 python3 scripts/qualify_pet/verify.py "$APP" "$DATA"
+python3 scripts/qualify_pet/regions.py "$DATA"
 ```
 
 ## Measurements and limitations
@@ -59,6 +60,14 @@ the plane centers differ by 0.0599823 mm. Both orders must refuse that
 plane without producing a capture. The other stacks exercise unequal
 pixel pitch and different fields of view. The native session regressions
 separately check an interactive change of phase and edited ROI ownership.
+
+The [region check](regions.py) runs the external-data nextest case with
+the two verified FDG series. Draw a 16 × 16 pixel rectangle in the third
+pane in both orders. Check both displayed SUVbw statistics at three
+decimals and the coverage count. The PET grid selects distinct source
+samples. On the CT grid each CT pixel contributes its nearest PET sample,
+including repeated indices. The code computes the two populations
+independently of the viewer before sending any pointer events.
 
 ## Independent unit reference
 

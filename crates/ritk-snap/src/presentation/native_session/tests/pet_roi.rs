@@ -17,6 +17,7 @@ use std::path::Path;
 mod edits;
 mod enhanced;
 mod grid;
+mod measured;
 mod narrow;
 mod padding;
 
