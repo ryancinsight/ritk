@@ -739,6 +739,10 @@ and need frame-specific normalization before interpolation to support
 quantitative SUV. Native Windows UI verification remains part of
 [RITK-SNAP-NATIVE-FUSION-001](backlog/RITK-SNAP-NATIVE-FUSION-001.md).
 
+## Binary closing
+
+The new [direct lattice test](crates/ritk-morphology/tests/closing.rs) uses the inclusive ball for dilation and checks strict and inclusive erosion independently. It enumerates all 256 two-cube masks at radii 1 and 2 and checks radii 1 through 15 on a thin domain. The [native and Chromium comparison](https://github.com/ryancinsight/ritk/actions/runs/52441050006) at `4e58ed403` used the original lock. Repeat on the integrated dependency graph.
+
 ## DICOM multiframe geometry
 
 Generic scalar and color headers and writer inputs carry typed lengths.
