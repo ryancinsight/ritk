@@ -73,34 +73,14 @@ pub(super) fn rect_population(
     spacing: [f32; 2],
     is_padding: impl Fn(usize) -> bool,
 ) -> RoiIntensity {
-    // Edge coordinates: pixel i spans [i, i + 1). The drawn box is clipped to
-    // the image, and every pixel whose span overlaps that box is admitted.
-    let clip = |a: f32, b: f32, extent: usize| {
-        let extent = extent as f32;
-        (a.min(b).clamp(0.0, extent), a.max(b).clamp(0.0, extent))
-    };
-    let (r0, r1) = clip(p1[0], p2[0], height);
-    let (c0, c1) = clip(p1[1], p2[1], width);
-    if !(r0.is_finite() && r1.is_finite() && c0.is_finite() && c1.is_finite()) {
-        return RoiIntensity::from_population(
-            ritk_statistics::population::IntensityPopulation::default(),
-            0.0,
-        );
-    }
-    let r_range = (r0.floor() as usize)..(r1.ceil() as usize);
-    let c_range = (c0.floor() as usize)..(c1.ceil() as usize);
-
     let mut population = ritk_statistics::population::IntensityPopulation::default();
-    for r in r_range {
-        for c in c_range.clone() {
-            let idx = r * width + c;
-            if idx < pixels.len() {
-                population.push_if(pixels[idx], !is_padding(idx));
-            }
+    let [rows, cols] = visit_rect(p1, p2, width, height, |r, c| {
+        let idx = r * width + c;
+        if let Some(&sample) = pixels.get(idx) {
+            population.push_if(sample, !is_padding(idx));
         }
-    }
-
-    let area_mm2 = (r1 - r0) * spacing[0] * (c1 - c0) * spacing[1];
+    });
+    let area_mm2 = rows * spacing[0] * cols * spacing[1];
     RoiIntensity::from_population(population, area_mm2)
 }
 
@@ -120,42 +100,83 @@ pub(super) fn ellipse_population(
     let center = [cy, cx];
     let radii = [a, b];
 
-    if a < f32::EPSILON || b < f32::EPSILON {
+    let mut population = ritk_statistics::population::IntensityPopulation::default();
+    let valid = visit_ellipse(center, radii, width, height, |r, c| {
+        let idx = r * width + c;
+        if let Some(&sample) = pixels.get(idx) {
+            population.push_if(sample, !is_padding(idx));
+        }
+    });
+    if !valid {
         return (
             center,
             radii,
-            RoiIntensity::from_population(
-                ritk_statistics::population::IntensityPopulation::default(),
-                0.0,
-            ),
+            RoiIntensity::from_population(population, 0.0),
         );
     }
-
-    let r_min = ((cy - a).floor().max(0.0) as usize).min(height.saturating_sub(1));
-    let r_max = ((cy + a).ceil().max(0.0) as usize).min(height.saturating_sub(1));
-    let c_min = ((cx - b).floor().max(0.0) as usize).min(width.saturating_sub(1));
-    let c_max = ((cx + b).ceil().max(0.0) as usize).min(width.saturating_sub(1));
-
-    let mut population = ritk_statistics::population::IntensityPopulation::default();
-    for r in r_min..=r_max {
-        let dr = (r as f32 + 0.5 - cy) / a;
-        for c in c_min..=c_max {
-            let dc = (c as f32 + 0.5 - cx) / b;
-            if dr * dr + dc * dc <= 1.0 {
-                let idx = r * width + c;
-                if idx < pixels.len() {
-                    population.push_if(pixels[idx], !is_padding(idx));
-                }
-            }
-        }
-    }
-
     let area_mm2 = std::f32::consts::PI * a * spacing[0] * b * spacing[1];
     (
         center,
         radii,
         RoiIntensity::from_population(population, area_mm2),
     )
+}
+
+fn visit_rect(
+    p1: [f32; 2],
+    p2: [f32; 2],
+    width: usize,
+    height: usize,
+    mut visit: impl FnMut(usize, usize),
+) -> [f32; 2] {
+    // Edge coordinates: pixel i spans [i, i + 1). The drawn box is clipped to
+    // the image, and every pixel whose span overlaps that box is admitted.
+    let clip = |a: f32, b: f32, extent: usize| {
+        let extent = extent as f32;
+        (a.min(b).clamp(0.0, extent), a.max(b).clamp(0.0, extent))
+    };
+    let (r0, r1) = clip(p1[0], p2[0], height);
+    let (c0, c1) = clip(p1[1], p2[1], width);
+    if !(r0.is_finite() && r1.is_finite() && c0.is_finite() && c1.is_finite()) {
+        return [0.0, 0.0];
+    }
+    let r_range = (r0.floor() as usize)..((r1.ceil() as usize).min(height));
+    let c_range = (c0.floor() as usize)..((c1.ceil() as usize).min(width));
+
+    for r in r_range {
+        for c in c_range.clone() {
+            visit(r, c);
+        }
+    }
+    [r1 - r0, c1 - c0]
+}
+
+fn visit_ellipse(
+    [cy, cx]: [f32; 2],
+    [a, b]: [f32; 2],
+    width: usize,
+    height: usize,
+    mut visit: impl FnMut(usize, usize),
+) -> bool {
+    if a < f32::EPSILON || b < f32::EPSILON || width == 0 || height == 0 {
+        return false;
+    }
+    let r_min = ((cy - a).floor().max(0.0) as usize).min(height.saturating_sub(1));
+    let r_max = ((cy + a).ceil().max(0.0) as usize).min(height.saturating_sub(1));
+    let c_min = ((cx - b).floor().max(0.0) as usize).min(width.saturating_sub(1));
+    let c_max = ((cx + b).ceil().max(0.0) as usize).min(width.saturating_sub(1));
+
+    for r in r_min..=r_max {
+        let dr = (r as f32 + 0.5 - cy) / a;
+        for c in c_min..=c_max {
+            let dc = (c as f32 + 0.5 - cx) / b;
+            if dr * dr + dc * dc <= 1.0 {
+                visit(r, c);
+            }
+        }
+    }
+
+    true
 }
 
 #[cfg(test)]

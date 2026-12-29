@@ -22,7 +22,7 @@ enum SecondaryDisplay<'a> {
 pub(crate) struct AlignedPlane<'a> {
     primary: AffineTransform,
     secondary: AffineTransform,
-    source: FusedSliceParams<'a>,
+    pub(super) source: FusedSliceParams<'a>,
     minimum: u8,
     display: SecondaryDisplay<'a>,
     colors: [[u8; 4]; 256],
@@ -79,7 +79,7 @@ impl<'a> AlignedPlane<'a> {
 
     // A near-parallel plane can drift at the edges, so verify coincidence
     // at each sample, beyond the shared center check.
-    fn sample(&self, voxel: [f64; 3]) -> Result<Option<u8>, FusionError> {
+    pub(super) fn mapped_voxel(&self, voxel: [f64; 3]) -> Result<Option<[usize; 3]>, FusionError> {
         let point = self
             .secondary
             .patient_to_voxel(self.primary.voxel_to_patient(voxel));
@@ -90,9 +90,17 @@ impl<'a> AlignedPlane<'a> {
         {
             return Err(FusionError::PlaneMismatch);
         }
-        let Some(sample @ [z, y, x]) =
-            nearest_secondary_voxel(source.volume, point, source.axis, source.slice)
-        else {
+        Ok(nearest_secondary_voxel(
+            source.volume,
+            point,
+            source.axis,
+            source.slice,
+        ))
+    }
+
+    fn sample(&self, voxel: [f64; 3]) -> Result<Option<u8>, FusionError> {
+        let source = &self.source;
+        let Some(sample @ [z, y, x]) = self.mapped_voxel(voxel)? else {
             return Ok(None);
         };
         let value = source.volume.pixel_at(z, y, x);

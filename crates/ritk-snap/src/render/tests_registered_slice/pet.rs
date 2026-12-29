@@ -15,7 +15,7 @@ fn registered_secondary_suv_uses_qualified_units_and_preserves_geometry() -> Res
     let mut viewer = RegisteredViewer::open(&path)?;
     let mut pet = viewer.volume(1).context("secondary")?.clone();
     pet.modality = Some(ritk_io::literal_arraystring::<16>("PT"));
-    assert!(secondary_suv(&pet).is_none());
+    assert!(qualified_suv(&pet).is_none());
     assert_eq!(
         viewer.sample_suvbw(RegisteredImage::Secondary(0), [1, 2, 3])?,
         None
@@ -26,10 +26,10 @@ fn registered_secondary_suv_uses_qualified_units_and_preserves_geometry() -> Res
         ..DicomSliceMetadata::default()
     });
     pet.metadata = Some(Box::new(metadata));
-    let suv = secondary_suv(&pet).context("qualified PET metadata")?;
+    let suv = qualified_suv(&pet).context("qualified PET metadata")?;
     assert_eq!(suv.apply(&pet, [2, 1, 1], 2.5), Some(2.5));
     pet.modality = Some(ritk_io::literal_arraystring::<16>("CT"));
-    assert!(secondary_suv(&pet).is_none());
+    assert!(qualified_suv(&pet).is_none());
 
     // Configure just the prepared display state for the existing synthetic
     // secondary acquisition. Its transform and raw samples remain unchanged.
