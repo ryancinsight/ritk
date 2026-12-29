@@ -166,4 +166,5 @@ fn retained_edits_detect_in_plane_frame_motion_even_when_the_affines_match() -> 
         0
     );
     assert_eq!(readout(&session, 1)?, before);
+    Ok(())
 }
