@@ -7,7 +7,11 @@ use crate::presentation::native_session::window_controls::WindowAction;
 use ritk_dicom::dataset::{Dataset, Value};
 use std::path::Path;
 
-fn items(obj: &mut Dataset, group: u16, element: u16) -> &mut [Dataset] {
+pub(in crate::presentation::native_session) fn items(
+    obj: &mut Dataset,
+    group: u16,
+    element: u16,
+) -> &mut [Dataset] {
     let Value::Sequence(seq) = obj
         .get_mut(DicomTag::new(group, element))
         .expect("sequence")
@@ -325,5 +329,42 @@ fn imported_heatmap_requires_the_same_selected_frame_evidence() -> Result<()> {
     assert_eq!(&pixels[4..], &base[4..]);
     assert!(matches!(refusal, Err(FusionError::MissingPatientGeometry)));
     assert_eq!(rejected, base);
+    Ok(())
+}
+
+#[test]
+fn compare_measured_centres_even_when_median_pitch_suggests_the_opposite() -> Result<()> {
+    let _trace = crate::tests::trace();
+    // Three planes give two gaps. Their median is half the endpoint
+    // separation, independent of the middle position. At index one and
+    // 3 mm pitch the existing coincidence bound is 2 * 3 * 2^-20 mm.
+    // Place the centre just inside and outside that bound in both orders.
+    for order in [0, 1] {
+        for (end, middle, expected) in [("10", "7.000006", false), ("10.00004", "7.000005", true)] {
+            let root = tempfile::tempdir()?;
+            let mut session = tracing::info_span!("arrange", order, middle).in_scope(|| {
+                study(root.path(), |_| {})?;
+                for (name, z) in [("a.dcm", end), ("b.dcm", middle)] {
+                    let path = root.path().join(PRIMARY).join(name);
+                    let mut file = DicomFile::open(&path)?;
+                    file.put_value(DicomTag::new(0x20, 0x32), VR::DS, format!(r"0\0\{z}"));
+                    file.write_to_file(path)?;
+                }
+                comparison(root.path(), "2.25.325")
+            })?;
+            session.refresh_frame()?;
+            tracing::info_span!("act").in_scope(|| controls::select(&mut session, order))?;
+            let _assert = tracing::info_span!("assert").entered();
+            let status = &session.active_app().status_message;
+            assert_eq!(
+                session.viewports.len(),
+                if expected { 3 } else { 2 },
+                "{order} {middle} {status}"
+            );
+            if !expected {
+                assert!(status.contains("does not coincide"), "{status}");
+            }
+        }
+    }
     Ok(())
 }

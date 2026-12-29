@@ -1,7 +1,7 @@
 //! Re-evaluating a pinned ROI against the newly selected source gate
 //! would show 5 instead of 1 even though its two raw samples are identical.
 use super::*;
-use crate::presentation::native_session::fusion::tests::enhanced::study;
+use crate::presentation::native_session::fusion::tests::enhanced::{items, study};
 
 #[test]
 fn edited_fusion_keeps_the_original_pet_calibration_when_the_source_steps() -> Result<()> {
@@ -118,4 +118,52 @@ fn losing_frame_evidence_on_the_same_numeric_grid_protects_edits_and_rechecks_sp
         .status_message
         .contains("different grid"));
     Ok(())
+}
+
+#[test]
+fn retained_edits_detect_in_plane_frame_motion_even_when_the_affines_match() -> Result<()> {
+    let _trace = crate::tests::trace();
+    let root = tempfile::tempdir()?;
+    let mut session = tracing::info_span!("arrange").in_scope(|| {
+        study(root.path(), |file| {
+            let position = DicomTag::new(0x20, 0x32);
+            let frame = &mut items(file, 0x5200, 0x9230)[2];
+            let plane = &mut items(frame, 0x20, 0x9113)[0];
+            if plane
+                .element(position)
+                .expect("position")
+                .to_str()
+                .expect("DS")
+                == r"0\0\7"
+            {
+                plane.put_value(position, VR::DS, r"0.00005\0\7");
+            }
+        })
+    })?;
+    session.active_panel = 1;
+    session.refresh_frame()?;
+    let selected = session
+        .active_app()
+        .enhanced_pet_selection()
+        .expect("phases");
+    let mut next = selected.clone();
+    let gate = next.select(1).expect("next");
+    assert_eq!(gate.origin, selected.volumes()[0].origin);
+    assert_eq!(gate.spacing, selected.volumes()[0].spacing);
+    assert_eq!(gate.direction, selected.volumes()[0].direction);
+    assert!(next.selected_has_patient_geometry());
+    let before = draw(&mut session, 1, ToolKind::RoiRect, [[0.2, 0.2], [0.8, 0.8]])?;
+    tracing::info_span!("act")
+        .in_scope(|| session.apply_window_action(WindowAction::StepEnhancedPetVolume(1)))?;
+    session.refresh_frame()?;
+    let _assert = tracing::info_span!("assert").entered();
+    assert_eq!(
+        session
+            .active_app()
+            .enhanced_pet_selection()
+            .expect("source")
+            .selected_index(),
+        0
+    );
+    assert_eq!(readout(&session, 1)?, before);
 }
