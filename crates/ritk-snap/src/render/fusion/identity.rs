@@ -82,7 +82,8 @@ pub(crate) fn enhanced_reference(
     let (study, series, frame) = selection
         .selected_spatial_reference()
         .ok_or(MissingPatientGeometry)?;
-    if meta.study_instance_uid.as_deref() != Some(study)
+    if !selection.matches_source_instances(&meta.slices)
+        || meta.study_instance_uid.as_deref() != Some(study)
         || meta.series_instance_uid.as_deref() != Some(series)
         || meta.frame_of_reference_uid.as_deref() != Some(frame)
         || meta.common_spatial_reference() != Some((study, frame))

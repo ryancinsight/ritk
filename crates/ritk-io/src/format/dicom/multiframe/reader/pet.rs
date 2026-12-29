@@ -37,6 +37,8 @@ struct PhaseEvidence {
 struct SelectionEvidence {
     phases: Vec<PhaseEvidence>,
     reference: Option<qualification::Reference>,
+    // One compact identifier per bounded input instance, in scan order.
+    members: Vec<arrayvec::ArrayString<64>>,
 }
 
 impl std::fmt::Debug for SelectionEvidence {
@@ -92,6 +94,7 @@ impl EnhancedPetSelection {
                     })
                     .collect(),
                 reference: None,
+                members: Vec::new(),
             }),
             volumes: volumes.into(),
             selected: 0,
@@ -141,6 +144,27 @@ impl EnhancedPetSelection {
         let [study, series, frame] = self.evidence.reference.as_ref()?;
         self.selected_has_patient_geometry()
             .then_some((study, series, frame))
+    }
+
+    /// Check that the retained scan still names the same Enhanced PET SOP
+    /// instances in source order, even after a viewer clones its metadata.
+    /// A manually constructed selection has no decoded source identities.
+    #[must_use]
+    pub fn matches_source_instances(&self, instances: &[DicomSliceMetadata]) -> bool {
+        self.evidence.reference.is_some()
+            && self.evidence.members.len() == instances.len()
+            && self
+                .evidence
+                .members
+                .iter()
+                .zip(instances)
+                .all(|(uid, instance)| {
+                    instance.sop_instance_uid.as_ref() == Some(uid)
+                        && instance
+                            .sop_class_uid
+                            .as_deref()
+                            .is_some_and(is_enhanced_pet)
+                })
     }
 
     /// Spatial volumes ordered by their nonspatial dimension ordinals.
@@ -246,6 +270,13 @@ fn decode_instances(
     }
     let phases = evidence.map(|selection| {
         selection.reference = qualification::common_reference(instances, &objects);
+        if selection.reference.is_some() {
+            // common_reference validated the individual SOP identities above.
+            selection.members = instances
+                .iter()
+                .filter_map(|i| i.sop_instance_uid)
+                .collect();
+        }
         &mut selection.phases
     });
     decode_pet(&objects, budget, phases)

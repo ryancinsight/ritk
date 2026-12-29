@@ -217,6 +217,8 @@ fn admission_rejects_a_detached_selection_in_either_role() -> Result<()> {
         "geometry",
         "calibration",
         "identity",
+        "SOP class",
+        "SOP instance",
         "selection",
         "padding",
     ] {
@@ -235,6 +237,8 @@ fn admission_rejects_a_detached_selection_in_either_role() -> Result<()> {
                     .clone()
             }
             "identity" => meta.series_instance_uid = None,
+            "SOP class" => meta.slices[0].sop_class_uid = None,
+            "SOP instance" => meta.slices[0].sop_instance_uid = meta.slices[1].sop_instance_uid,
             "selection" => meta.enhanced_pet_selection = None,
             "padding" => changed.padding.try_mark(0).expect("valid sample"),
             _ => unreachable!(),
@@ -258,7 +262,10 @@ fn imported_heatmap_requires_the_same_selected_frame_evidence() -> Result<()> {
     let _trace = crate::tests::trace();
     let root = tempfile::tempdir()?;
     let session = tracing::info_span!("arrange").in_scope(|| study(root.path(), |_| {}))?;
-    let primary = session.app.loaded.as_ref().context("CT")?;
+    use iris::color::{ColorMap, Normalized};
+    let mut primary = session.app.loaded.as_ref().context("CT")?.clone();
+    // Select z=5.5 mm, half way between SUVbw 0.5 and 1.0.
+    primary.origin[2] -= 1.5;
     let mut pet = session.compare_panels[0]
         .app
         .loaded
@@ -270,7 +277,7 @@ fn imported_heatmap_requires_the_same_selected_frame_evidence() -> Result<()> {
     let paint = |image: &mut [u8], source: &crate::LoadedVolume| {
         overlay_pet_slice(
             image,
-            primary,
+            &primary,
             0,
             1,
             source,
@@ -288,7 +295,13 @@ fn imported_heatmap_requires_the_same_selected_frame_evidence() -> Result<()> {
     let refusal = paint(&mut rejected, &pet);
     drop(act);
     let _assert = tracing::info_span!("assert").entered();
-    assert_ne!(pixels, base);
+    // LINEAR centre 1, width 2 maps 0.75 to round(255 × 0.75) = 191.
+    // The singleton PET plane covers only the first CT voxel.
+    let expected = crate::render::NamedColorMap::Hot
+        .sample(Normalized::from_u8(191))
+        .to_rgba8();
+    assert_eq!(&pixels[..4], &expected);
+    assert_eq!(&pixels[4..], &base[4..]);
     assert!(matches!(refusal, Err(FusionError::MissingPatientGeometry)));
     assert_eq!(rejected, base);
     Ok(())

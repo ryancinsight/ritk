@@ -59,3 +59,12 @@ the plane centers differ by 0.0599823 mm. Both orders must refuse that
 plane without producing a capture. The other stacks exercise unequal
 pixel pitch and different fields of view. The native session regressions
 separately check an interactive change of phase and edited ROI ownership.
+
+## Independent unit reference
+
+Run `python3 scripts/qualify_pet/direct.py PATH_TO_QUALIFY_PET` for the
+[oncoray IBSI digital SUV object 7_2_0](https://github.com/oncoray/suv_computation/tree/db3be81847f40a8484921a069ec99a39d0855aba/DRO)
+and its original mask ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+This supplementary digital phantom supplies the current [DICOM CID 85](https://dicom.nema.org/medical/DICOM/current/output/chtml/part16/sect_CID_85.html)
+code for direct SUVbw. Its 203,202 masked voxels have expected counts of
+515 at 0.2, 202,172 at 1 and 515 at 4 g/mL.

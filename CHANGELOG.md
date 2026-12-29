@@ -18,7 +18,7 @@
 
 ### Added
 
-- Inspect patient geometry and spatial references for the selected Enhanced PET reconstruction. Check shared SUVbw sample ownership without scanning the volume.
+- Inspect patient geometry and spatial references for the selected Enhanced PET reconstruction. Check the retained SOP instances and shared SUVbw sample ownership without scanning the volume.
 
 ### Fixed
 
