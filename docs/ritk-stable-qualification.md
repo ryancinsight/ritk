@@ -22,7 +22,7 @@
 
 ### AsterSlice open PET discovery
 
-- [x] [patch] Reconcile the [instance audit](../scripts/qualify_pet/discovery/README.md) with 58,908,561 IDC v26 objects. Two independent reads agree on all 40 class totals. No .130 objects occur in this snapshot.
+- [x] [patch] Reconcile the [instance audit](../scripts/qualify_pet/discovery/README.md) with 58,908,561 IDC v26 objects. Two independent reads agree on all 40 class totals. No .130 objects occur in this snapshot. The [main report](https://github.com/ryancinsight/ritk/actions/runs/52689734967) matches both local JSON outputs byte for byte.
 - [ ] [minor] Qualify [an open scanner-exported pair](https://github.com/ryancinsight/ritk/issues/1929) with matched anatomy, a verified spatial reference, both fusion orders and independent uptake values.
 
 ### AsterSlice 0.20.0 Enhanced PET comparison
@@ -36,6 +36,7 @@
 - [x] [minor] Match all four [CI-published files](https://github.com/ryancinsight/ritk/actions/runs/52626302818) byte for byte on [fresh download](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.20.0). Repeat both orders on the five open studies in the downloaded Mac app. The Windows executable matches the portable test receipt. [Library publication](https://github.com/ryancinsight/ritk/issues/1899) has its own release process.
 
 - [x] [patch] In the [open PMOD study](../scripts/qualify_pet/pmod/README.md), the Mac preview rejects both fusion orders for each pair at discovery. A fresh ritk-io 0.21.0 consumer matches all 126,087,192 display samples from the first object and rejects the second object's single-member total. Neither PET object establishes scanner export.
+- [ ] [patch] Verify [resumed transfer](https://github.com/ryancinsight/ritk/issues/1971) against the original SHA-256 and both PMOD cases with Windows registration dispatched using `pmod=true`.
 
 ### AsterSlice 0.19.1 folder progress
 
