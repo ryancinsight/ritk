@@ -18,7 +18,7 @@ differ.
 
 ## Documentation
 
-- [AsterSlice 0.19.1 desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.19.1) for [Apple silicon](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.19.1/AsterSlice-0.19.1-macOS-arm64.zip) and [Windows x64](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.19.1/AsterSlice-0.19.1-Windows-x64.exe). The [illustrated PDF](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.19.1/AsterSlice-0.19.1-Anonymization-Manual.pdf) shows how to open a series during import, link panes and anonymize a CT or MR study. Pages 5–10 demonstrate masking, export and independent review. The Mac app has an ad hoc signature without notarization. The Windows executable is unsigned.
+- [AsterSlice 0.20.0 desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.20.0) for [Apple silicon](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.20.0/AsterSlice-0.20.0-macOS-arm64.zip) and [Windows x64](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.20.0/AsterSlice-0.20.0-Windows-x64.exe). The [0.19.1 illustrated PDF](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.19.1/AsterSlice-0.19.1-Anonymization-Manual.pdf) shows how to open a series during import, link panes and anonymize a CT or MR study. Pages 5–10 demonstrate masking, export and independent review. The Mac app has an ad hoc signature without notarization. The Windows executable is unsigned.
 - [DICOM anonymization manual](docs/manual/dicom-workflow.md) for preparing a CT or MRI study, reviewing one assigned code and verifying the saved copy.
 - [DICOM viewer manual](docs/manual/viewer.md) for Windows controls,
   measurements, annotation editing, and current screenshots.
@@ -97,9 +97,9 @@ a single DICOM file, a `DICOMDIR` file, or a NIfTI, MetaImage, NRRD, or FreeSurf
 I/O in `ritk-io` and presentation logic in `ritk-snap`, with a vertical module
 split for input path normalization, hanging-protocol selection, series
 discovery, metadata row construction, session snapshot persistence, rendering,
-and tools. AsterSlice 0.19.1 uses Métis for Windows, macOS and Linux.
+and tools. AsterSlice 0.20.0 uses Métis for Windows, macOS and Linux.
 [Compare PET, CT and MR series](docs/manual/viewer.md#fuse-two-series-and-read-pet-uptake)
-with independent display settings and calibrated SUVbw region measurements.
+with independent display settings, [frame-qualified Enhanced PET](scripts/qualify_pet/README.md) and calibrated SUVbw region measurements.
 Linux supports X11 and Wayland. Install Zenity for file and folder dialogs.
 See [desktop startup and three-pane comparison](crates/ritk-snap/README.md).
 To capture a deterministic frame, run
