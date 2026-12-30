@@ -24,6 +24,8 @@
 - [x] [minor] [Windows verification](https://github.com/ryancinsight/ritk/actions/runs/52618200159) binds the tested EXE to build 52610356786 and commit `6085c30c2`. Check both phantom series, fusion controls and independent readback of Basic and Strict exports.
 - [x] [minor] Match all four [CI-published files](https://github.com/ryancinsight/ritk/actions/runs/52626302818) byte for byte on [fresh download](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.20.0). Repeat both orders on the five open studies in the downloaded Mac app. The Windows executable matches the portable test receipt. [Library publication](https://github.com/ryancinsight/ritk/issues/1899) has its own release process.
 
+- [x] [patch] In the [open PMOD study](../scripts/qualify_pet/pmod/README.md), the Mac preview rejects both fusion orders for each pair at discovery. A fresh ritk-io 0.21.0 consumer matches all 126,087,192 display samples from the first object and rejects the second object's single-member total. Neither PET object establishes scanner export.
+
 ### AsterSlice 0.19.1 folder progress
 
 - [x] [patch] At `09ded0095`, the [three-file test](../crates/ritk-snap/src/presentation/native_session/tests/streaming/unindexed.rs) saw just the first header. Each callback now precedes the next probe. The final stack matches the synchronous catalog, including member order.
