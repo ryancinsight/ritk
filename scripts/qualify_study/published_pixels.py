@@ -25,7 +25,7 @@ from pydicom.uid import (
 from viewer import launch, require
 from wavelet.check import crosscheck
 
-EXE_DIGEST = "ace031172efa2bb15b5fe31507886307b3213bfc218b68d7e997e20ab455d8db"
+EXE_DIGEST = "31378f8e86804ca63a2ba2eaadde9720c8e5439ac5359b49b3954b8e97aa2da8"
 MODES = {
     "j2k-lossless": JPEG2000Lossless,
     "j2k-lossy": JPEG2000,
@@ -323,7 +323,7 @@ def main(exe, folder, reader):
     require(sys.platform == "win32", "requires the Windows desktop")
     require(digest(exe) == EXE_DIGEST, "release executable mismatch")
     version = subprocess.check_output([exe, "--version"], text=True, timeout=20).strip()
-    require(version == "asterslice 0.16.0", "unexpected executable version")
+    require(version == "asterslice 0.20.1", "unexpected executable version")
     folder.mkdir()
     host = {
         "version": version,
