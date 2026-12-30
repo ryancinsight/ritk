@@ -8,6 +8,20 @@
 
 # CHANGELOG
 
+## ritk-dicom 0.12.0 and ritk-io 0.24.0
+
+### Added
+
+- `FileReadCancel::is_cancelled` reports cancellation on the calling thread. Bounded reads check cancellation before allocating and reject growth during a read.
+- [DICOM admission](https://github.com/ryancinsight/ritk/pull/1970) accepts an explicit budget for display metadata, stack selection and decoding. `scan_dicom_part10_owned_with_budget` transfers named buffers into the strict scanner. The caller can decode the same retained bytes without reopening a path. Generic reader defaults are unchanged.
+
+## AsterSlice 0.20.1
+
+### Fixed
+
+- The desktop opens larger native DICOM files under a [320 MiB per-file limit](crates/ritk-snap/src/dicom/study_open.md#large-native-dicom-files). Selection, comparison and reload apply the same limits. The display catalog releases raw CT and PET buffers.
+- Both [open PMOD pairs](scripts/qualify_pet/pmod/README.md) now reach specific refusals. The first lacks a verified spatial reference. The second declares an invalid concatenation total. Neither establishes scanner-exported fusion.
+
 ## ritk-io 0.22.1
 
 ### Fixed

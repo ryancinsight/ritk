@@ -1,5 +1,15 @@
 # RITK stable-release qualification record
 
+### ritk-dicom 0.12.0 and ritk-io 0.24.0
+
+- [x] [minor] Reproduce the [missing public APIs](https://github.com/ryancinsight/ritk/issues/1974) against ritk-dicom 0.11.0 and ritk-io 0.23.0. The [open consumer](../crates/ritk-snap/examples/qualify_pmod.rs) requires cancellation, ownership transfer and the measured results. With `--release-type minor`, cargo-semver-checks 0.51.0 passes 202 checks per package against the registry and skips 58 per package.
+- [ ] [minor] Verify both CI archives in dependency order and run the same consumer with only registry dependencies.
+
+### AsterSlice 0.20.1 native DICOM admission
+
+- [x] [patch] The [large-file change](https://github.com/ryancinsight/ritk/pull/1970) at `42c62f1ba` and the candidate reader produce identical results on macOS. Both orders now reject the 1,078-frame pair for unqualified geometry and the 1,180-frame pair for an invalid concatenation total. The [originals](../scripts/qualify_pet/pmod/README.md) remain unchanged.
+- [ ] [patch] Verify the [portable Windows executable and Mac app](https://github.com/ryancinsight/ritk/issues/1975) on the integrated revision. Check fresh downloads after CI publication.
+
 ### ritk-io 0.22.1
 
 - [x] [patch] Reproduce [#1966](https://github.com/ryancinsight/ritk/issues/1966) with the 1,180-frame [PMOD export](https://doi.org/10.5281/zenodo.3968290). Check each member independently with [absent, invalid, matching and mismatched totals](../crates/ritk-io/src/format/dicom/multiframe/tests/pet_reference/concatenation.rs). Retain the measured values on accepted prefixes and pairs.

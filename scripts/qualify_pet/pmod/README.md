@@ -20,7 +20,10 @@ and positions cannot establish registration across distinct studies
 with empty CT frame references.
 
 The [reader check](../../../crates/ritk-snap/examples/qualify_pmod.rs)
-bounds the input to one object and the output to two display-width
+passes the original Part 10 allocation to the strict scanner, checks
+the retained allocation and decodes its contents. On the readable object
+it requires cancellation to stop decoding, then repeats the decode after
+the guard drops. It bounds input to one object and output to two display-width
 carriers plus a packed mask. At 1,078 frames, all 126,087,192 display
 values match the independent per-plane transform by SHA-256. The exact
 workspace fits and one byte less fails. UCUM `{SUV}` leaves normalization
