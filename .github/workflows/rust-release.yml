@@ -92,11 +92,11 @@ jobs:
           "ritk-core": "0.17.0",
           "ritk-dicom": "0.11.0",
           "ritk-diffusion-scheme": "0.11.0",
-          "ritk-filter": "0.12.0",
+          "ritk-filter": "0.13.0",
           "ritk-image": "0.11.0",
           "ritk-image-io": "0.8.0",
           "ritk-interpolation": "0.11.0",
-          "ritk-io": "0.22.1",
+          "ritk-io": "0.23.0",
           "ritk-jpeg": "0.9.0",
           "ritk-metaimage": "0.8.0",
           "ritk-mgh": "0.11.0",
@@ -107,14 +107,14 @@ jobs:
           "ritk-nrrd": "0.9.0",
           "ritk-parcellation": "0.8.0",
           "ritk-png": "0.8.0",
-          "ritk-registration": "0.63.0",
-          "ritk-segmentation": "0.12.0",
+          "ritk-registration": "0.64.0",
+          "ritk-segmentation": "0.13.0",
           "ritk-spatial": "0.11.0",
           "ritk-statistics": "0.12.0",
           "ritk-tensor-ops": "0.9.0",
           "ritk-tiff": "0.8.0",
           "ritk-transform": "0.9.0",
-          "ritk-vtk": "0.10.0"
+          "ritk-vtk": "0.11.0"
         }
 
   # Exercise the same pinned Atlas planner on release-list changes.

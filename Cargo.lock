@@ -2177,9 +2177,9 @@ dependencies = [
 
 [[package]]
 name = "gaia-mesh"
-version = "0.16.2"
+version = "0.17.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2abb37c32d4dd400400d11fb69d6adda5f8072337e5a08a16fc9d94b6b5d6ec7"
+checksum = "21ca9b6379666707291add3155d97a2e4df388a31ddc1a55a2bbf60619e3acef"
 dependencies = [
  "aequitas 0.14.4",
  "consus-zip",
@@ -2423,9 +2423,9 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
 name = "helios-analysis"
-version = "0.6.0"
+version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "131f0e636f31c3e908e7d0fb9869b4457d62cf416ad3cdf236598bee50f9a014"
+checksum = "578f36d99c990cef621c055e7a3d710ced2fe174f91a3d687a6bd21e2ade2bfc"
 dependencies = [
  "aequitas 0.14.4",
  "asclepius",
@@ -2438,9 +2438,9 @@ dependencies = [
 
 [[package]]
 name = "helios-domain"
-version = "0.5.0"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b678d35aff1fe7fa40069ddcba91b5dad1891f5e157f6a296a486aa789e79e6a"
+checksum = "5a7db9129d72497c2942e333dd49bec230a5d72ce41faf095faade81e9df6a75"
 dependencies = [
  "aequitas 0.14.4",
  "eunomia 0.14.1",
@@ -2453,9 +2453,9 @@ dependencies = [
 
 [[package]]
 name = "helios-math"
-version = "0.5.0"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fedaf3fe9f10004094619899be4a34a5a842a23fc0cc06044860cedecd8de48d"
+checksum = "658acff9305b60577f6b97aa254c8aabe0e8bb3ac94986e3ea9d83703500de70"
 dependencies = [
  "eunomia 0.14.1",
  "gaia-mesh",
@@ -6303,7 +6303,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-cli"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -6361,7 +6361,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-connectome"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "aequitas 0.12.0",
  "eunomia 0.14.1",
@@ -6457,7 +6457,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-filter"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "apollo-fft 0.35.0",
@@ -6556,7 +6556,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-io"
-version = "0.22.1"
+version = "0.23.0"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -6810,7 +6810,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-python"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -6838,7 +6838,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-registration"
-version = "0.63.0"
+version = "0.64.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -6884,7 +6884,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-segmentation"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -6911,7 +6911,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-snap"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "aequitas 0.12.0",
  "aequitas 0.14.4",
@@ -7028,7 +7028,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-tck"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "consus-core 0.5.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "gaia-mesh",
@@ -7066,7 +7066,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-tractography"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "aequitas 0.12.0",
  "apollo-sht",
@@ -7116,7 +7116,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-trk"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "gaia-mesh",
  "ritk-core",
@@ -7126,7 +7126,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-trx"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "gaia-mesh",
  "serde",
@@ -7136,7 +7136,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-vtk"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "base64",

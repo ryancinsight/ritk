@@ -6,47 +6,10 @@
 //! segments forming the iso-contour `{(y, x) : I(y, x) = c}` using the
 //! marching-squares algorithm.
 //!
-//! ## Cell and corner convention
-//!
-//! For each 2×2 pixel cell at grid position (y, x):
-//! ```text
-//! v0 = I[y  ][x  ]   (top-left,     TL)  bit 0
-//! v1 = I[y  ][x+1]   (top-right,    TR)  bit 1
-//! v2 = I[y+1][x+1]   (bottom-right, BR)  bit 2
-//! v3 = I[y+1][x  ]   (bottom-left,  BL)  bit 3
-//! ```
-//!
-//! Case index = (v0>c)·2⁰ + (v1>c)·2¹ + (v2>c)·2² + (v3>c)·2³  → 16 cases.
-//!
-//! ## Edge numbering
-//!
-//! ```text
-//! Edge 0 (top):    TL@(y,  x  ) → TR@(y,  x+1)   y constant,   x interpolated
-//! Edge 1 (right):  TR@(y,  x+1) → BR@(y+1,x+1)   x constant,   y interpolated
-//! Edge 2 (bottom): BR@(y+1,x+1) → BL@(y+1,x  )   y+1 constant, x interpolated
-//! Edge 3 (left):   BL@(y+1,x  ) → TL@(y,  x  )   x constant,   y interpolated
-//! ```
-//!
-//! Crossing positions use linear interpolation
-//! `t = (c − a) / (b − a)` clamped to [0, 1], always taken from the edge's
-//! lower-index endpoint `a` (left end of a horizontal edge, upper end of a
-//! vertical edge) regardless of the edge's traversal direction above.
-//!
-//! ## Ambiguous cases 5 and 10
-//!
-//! Resolved by splitting into two segments that maintain two isolated interior
-//! sub-regions (asymptotic-decider convention):
-//! - Case 5 (TL+BR above): segments (edge3→edge0) and (edge1→edge2).
-//! - Case 10 (TR+BL above): segments (edge0→edge1) and (edge2→edge3).
-//!
-//! ## Polyline assembly
-//!
-//! Segments are chained greedily into polylines via a
-//! `HashMap<(u32, u32), Vec<usize>>` keyed on bit-exact f32 endpoint
-//! coordinates. Each shared-edge crossing is interpolated in one canonical
-//! orientation (from the edge's lower-index endpoint), so both cells sharing
-//! the edge produce the bit-identical point and equality holds without
-//! rounding.
+//! Gaia handles canonical shared edges and isolates interior corners in
+//! saddle cells. Use the index extractor only. The returned coordinates
+//! remain pixel counts even if the source has a nontrivial physical frame.
+//! Loop starting vertex and traversal direction are unspecified.
 //!
 //! ## Input convention
 //!
@@ -59,7 +22,7 @@
 //! - Maple, C. (2003). "Geometric design and space planning using the marching
 //!   squares and marching cube algorithms." *Proc. ICCGM 2003*.
 
-use std::collections::HashMap;
+use gaia::domain::geometry::isosurface::{marching_squares_index, IsoContourOptions};
 
 use ritk_image::tensor::Backend;
 use ritk_image::Image;
@@ -117,12 +80,7 @@ impl ContourExtractor2DImageFilter {
         debug_assert_eq!(_nz, 1, "ContourExtractor2DImageFilter requires nz = 1");
 
         // The z = 0 slice as a flat [ny × nx] row-major buffer.
-        assemble_polylines(extract_segments(
-            &vals[..ny * nx],
-            ny,
-            nx,
-            self.contour_value,
-        ))
+        pixel_contours(&vals, ny, nx, self.contour_value)
     }
 
     /// Coeus-native counterpart to the legacy application method.
@@ -139,209 +97,28 @@ impl ContourExtractor2DImageFilter {
         let [_nz, ny, nx] = dims;
         debug_assert_eq!(_nz, 1, "ContourExtractor2DImageFilter requires nz = 1");
 
-        Ok(assemble_polylines(extract_segments(
-            &vals[..ny * nx],
-            ny,
-            nx,
-            self.contour_value,
-        )))
+        Ok(pixel_contours(&vals, ny, nx, self.contour_value))
     }
 }
 
-// ── Segment extraction ────────────────────────────────────────────────────────
-
-/// Marching-squares segments of the iso-line `I = c` on a row-major
-/// `[ny × nx]` slice. Single source of truth for [`ContourExtractor2DImageFilter::apply`]
-/// and [`ContourExtractor2DImageFilter::apply_native`].
-///
-/// Every edge crossing is computed in a **canonical orientation** — from the
-/// edge's lower-index endpoint (left end of a horizontal edge, upper end of a
-/// vertical edge) — so the two cells sharing an edge evaluate the identical
-/// expression `base + interp(lower, upper, c)` and produce bit-identical
-/// points. (Interpolating `t` from one side and `1 − t′` from the other agrees
-/// only in exact arithmetic and splits contours at the bit-exact assembly.)
-fn extract_segments(slice: &[f32], ny: usize, nx: usize, c: f32) -> Vec<[ContourPoint; 2]> {
-    let get = |y: usize, x: usize| -> f32 { slice[y * nx + x] };
-    let mut segments: Vec<[ContourPoint; 2]> = Vec::new();
-
-    for y in 0..ny.saturating_sub(1) {
-        for x in 0..nx.saturating_sub(1) {
-            let v0 = get(y, x); // TL
-            let v1 = get(y, x + 1); // TR
-            let v2 = get(y + 1, x + 1); // BR
-            let v3 = get(y + 1, x); // BL
-
-            let case_idx = ((v0 > c) as u8)
-                | (((v1 > c) as u8) << 1)
-                | (((v2 > c) as u8) << 2)
-                | (((v3 > c) as u8) << 3);
-
-            // Cases 0 and 15 produce no crossings.
-            if case_idx == 0 || case_idx == 15 {
-                continue;
-            }
-
-            let (fy, fx) = (y as f32, x as f32);
-            let (fy1, fx1) = ((y + 1) as f32, (x + 1) as f32);
-
-            let edge_pt = |edge: u8| -> ContourPoint {
-                match edge {
-                    // Edge 0 (top, row y): from TL towards TR.
-                    0 => ContourPoint {
-                        y: fy,
-                        x: fx + interp(v0, v1, c),
-                    },
-                    // Edge 1 (right, column x+1): from TR down towards BR.
-                    1 => ContourPoint {
-                        y: fy + interp(v1, v2, c),
-                        x: fx1,
-                    },
-                    // Edge 2 (bottom, row y+1): from BL towards BR.
-                    2 => ContourPoint {
-                        y: fy1,
-                        x: fx + interp(v3, v2, c),
-                    },
-                    // Edge 3 (left, column x): from TL down towards BL.
-                    _ => ContourPoint {
-                        y: fy + interp(v0, v3, c),
-                        x: fx,
-                    },
-                }
-            };
-
-            for &[ea, eb] in CASE_TABLE[case_idx as usize] {
-                segments.push([edge_pt(ea), edge_pt(eb)]);
-            }
-        }
-    }
-    segments
-}
-
-// ── Case table ────────────────────────────────────────────────────────────────
-
-/// Marching-squares 16-case edge-pair table.
-///
-/// Each entry is a slice of `[edge_a, edge_b]` pairs. Each pair defines one
-/// line segment whose endpoints are the crossing positions on `edge_a` and
-/// `edge_b`. Cases 0 and 15 (no crossing) are handled before the table lookup.
-///
-/// Edge numbering: 0 = top, 1 = right, 2 = bottom, 3 = left.
-/// Case bit encoding: bit0 = TL, bit1 = TR, bit2 = BR, bit3 = BL.
-///
-/// Ambiguous cases 5 (TL+BR) and 10 (TR+BL) are resolved by splitting into two
-/// independent segments (asymptotic-decider / two-isolated-sub-regions resolution).
-static CASE_TABLE: &[&[[u8; 2]]] = &[
-    &[],               // 0:  no crossing (handled before table)
-    &[[0, 3]],         // 1:  TL         → top ∩ left
-    &[[0, 1]],         // 2:  TR         → top ∩ right
-    &[[1, 3]],         // 3:  TL + TR    → right ∩ left
-    &[[1, 2]],         // 4:  BR         → right ∩ bottom
-    &[[3, 0], [1, 2]], // 5:  TL + BR    → (left ∩ top) + (right ∩ bottom)
-    &[[0, 2]],         // 6:  TR + BR    → top ∩ bottom
-    &[[2, 3]],         // 7:  TL+TR+BR   → bottom ∩ left
-    &[[2, 3]],         // 8:  BL         → bottom ∩ left
-    &[[0, 2]],         // 9:  TL + BL    → top ∩ bottom
-    &[[0, 1], [2, 3]], // 10: TR + BL    → (top ∩ right) + (bottom ∩ left)
-    &[[1, 2]],         // 11: TL+TR+BL   → right ∩ bottom
-    &[[1, 3]],         // 12: BR + BL    → right ∩ left
-    &[[0, 1]],         // 13: TL+BR+BL   → top ∩ right
-    &[[0, 3]],         // 14: TR+BR+BL   → top ∩ left
-    &[],               // 15: all inside (handled before table)
-];
-
-// ── Linear interpolation helper ───────────────────────────────────────────────
-
-/// Fractional crossing position along an edge from value `a` to value `b`.
-///
-/// Returns `t ∈ [0, 1]` such that `a + t·(b − a) = c`. Clamped to [0, 1] to
-/// guard against values numerically equal to the contour level.
-#[inline]
-fn interp(a: f32, b: f32, c: f32) -> f32 {
-    let denom = b - a;
-    if denom.abs() < f32::EPSILON {
-        return 0.5;
-    }
-    ((c - a) / denom).clamp(0.0, 1.0)
-}
-
-// ── Polyline assembly ─────────────────────────────────────────────────────────
-
-/// Chain raw segments into polylines by greedily matching shared endpoints.
-///
-/// A `HashMap<(u32, u32), Vec<usize>>` maps bit-exact f32 endpoint keys to
-/// segment indices so that floating-point equality holds without rounding
-/// (crossing points on a shared cell edge are computed identically from both sides).
-///
-/// For each unvisited seed segment the algorithm extends the chain forward from
-/// its tail and then backward from its head, marking each consumed segment as
-/// used. Produces one entry per connected component.
-fn assemble_polylines(segments: Vec<[ContourPoint; 2]>) -> Vec<Contour> {
-    if segments.is_empty() {
+fn pixel_contours(values: &[f32], ny: usize, nx: usize, level: f32) -> Vec<Contour> {
+    // Preserve empty images and the legacy non-finite threshold policy.
+    if nx < 2 || ny < 2 || !level.is_finite() {
         return Vec::new();
     }
-
-    type Key = (u32, u32);
-    let to_key = |p: ContourPoint| -> Key { (p.y.to_bits(), p.x.to_bits()) };
-
-    let n = segments.len();
-    let mut used = vec![false; n];
-
-    // Build adjacency: endpoint key → list of segment indices sharing that endpoint.
-    let mut adj: HashMap<Key, Vec<usize>> = HashMap::with_capacity(2 * n);
-    for (i, seg) in segments.iter().enumerate() {
-        adj.entry(to_key(seg[0])).or_default().push(i);
-        adj.entry(to_key(seg[1])).or_default().push(i);
-    }
-
-    let mut polylines: Vec<Contour> = Vec::new();
-
-    for seed in 0..n {
-        if used[seed] {
-            continue;
-        }
-        used[seed] = true;
-        let mut pts: Vec<ContourPoint> = vec![segments[seed][0], segments[seed][1]];
-
-        // Extend forward from pts.last().
-        loop {
-            let tip = *pts.last().expect("infallible: validated precondition");
-            let tip_key = to_key(tip);
-            let next = adj
-                .get(&tip_key)
-                .and_then(|nbrs| nbrs.iter().find(|&&si| !used[si]).copied());
-            match next {
-                None => break,
-                Some(si) => {
-                    used[si] = true;
-                    let [p0, p1] = segments[si];
-                    // Append the far end of the matched segment.
-                    pts.push(if to_key(p0) == tip_key { p1 } else { p0 });
-                }
-            }
-        }
-
-        // Extend backward from pts[0].
-        loop {
-            let head = pts[0];
-            let head_key = to_key(head);
-            let prev = adj
-                .get(&head_key)
-                .and_then(|nbrs| nbrs.iter().find(|&&si| !used[si]).copied());
-            match prev {
-                None => break,
-                Some(si) => {
-                    used[si] = true;
-                    let [p0, p1] = segments[si];
-                    // Prepend the far end of the matched segment.
-                    pts.insert(0, if to_key(p1) == head_key { p0 } else { p1 });
-                }
-            }
-        }
-
-        polylines.push(pts);
-    }
-
-    polylines
+    let options = IsoContourOptions::new(f64::from(level));
+    marching_squares_index::<_, f32>(values, [nx, ny], [1, nx], &options)
+        .expect("extracted image fills the first plane and the threshold is finite")
+        .into_iter()
+        .map(|line| {
+            line.into_iter()
+                .map(|[x, y]| ContourPoint {
+                    y: y.into_base(),
+                    x: x.into_base(),
+                })
+                .collect()
+        })
+        .collect()
 }
 
 // ── Tests ─────────────────────────────────────────────────────────────────────
@@ -354,6 +131,19 @@ mod tests {
     use std::collections::HashSet;
 
     type B = coeus_core::SequentialBackend;
+
+    #[test]
+    fn asymmetric_pixel_axes_and_thresholds() {
+        let data = [0., 0., 4., 0., 0., 4.];
+        let paths = pixel_contours(&data, 2, 3, 1.);
+        assert_eq!(paths.len(), 1);
+        assert_eq!(paths[0].len(), 2);
+        for y in [0., 1.] {
+            assert!(paths[0].contains(&ContourPoint { y, x: 1.25 }));
+        }
+        assert!(pixel_contours(&data, 2, 3, f32::NAN).is_empty());
+        assert!(pixel_contours(&[], 0, 0, 1.).is_empty());
+    }
 
     /// A 5×5 step image: columns 0–1 = 0.0, columns 2–4 = 2.0.
     ///
