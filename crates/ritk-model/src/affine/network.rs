@@ -44,10 +44,7 @@ type AffineInitDomain = UserDomain<{ u64::from_le_bytes(*b"rtkaffn1") }>;
 /// constant.
 #[inline]
 fn identity_affine<T: Float>() -> [T; AFFINE_PARAMS] {
-    let (o, z) = (
-        <T as eunomia::NumericElement>::ONE,
-        <T as eunomia::NumericElement>::ZERO,
-    );
+    let (o, z) = (T::ONE, T::ZERO);
     [o, z, z, z, z, o, z, z, z, z, o, z]
 }
 

@@ -1,6 +1,6 @@
 [package]
 name = "ritk-dicom"
-version = "0.10.1"
+version = "0.11.0"
 description = "DICOM image I/O and DIMSE networking for RITK"
 keywords.workspace = true
 categories.workspace = true

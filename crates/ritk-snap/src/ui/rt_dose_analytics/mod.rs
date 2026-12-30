@@ -5,6 +5,7 @@
 
 use crate::ui::rtdose_overlay::project_dose;
 use aequitas::systems::si::quantities::{AbsorbedDose, Dimensionless, Length};
+use aequitas_helios::systems::si::quantities::AbsorbedDose as HeliosAbsorbedDose;
 use helios_analysis::Dvh;
 use ritk_io::{RtDoseGrid, RtStructureSet};
 
@@ -73,7 +74,7 @@ pub fn compute_roi_dose_analytics(
             }
             let dose = dose_map[idx];
             if valid_physical_dose(dose) {
-                dose_samples.push(dose);
+                dose_samples.push(HeliosAbsorbedDose::from_base(*dose.as_base()));
             } else {
                 missing_voxels += 1;
             }
@@ -87,10 +88,10 @@ pub fn compute_roi_dose_analytics(
         roi_name: roi.roi_name.clone(),
         voxel_count: dvh.count(),
         missing_voxels,
-        min_dose: dvh.min(),
-        mean_dose: dvh.mean(),
-        max_dose: dvh.max(),
-        d95: dvh.d95(),
+        min_dose: AbsorbedDose::from_base(*dvh.min().as_base()),
+        mean_dose: AbsorbedDose::from_base(*dvh.mean().as_base()),
+        max_dose: AbsorbedDose::from_base(*dvh.max().as_base()),
+        d95: AbsorbedDose::from_base(*dvh.d95().as_base()),
         curve,
     })
 }
@@ -107,8 +108,10 @@ fn exact_dvh_curve(dvh: &Dvh<f64>, bins: usize) -> Vec<DvhPoint> {
         .map(|i| {
             let dose = dvh.max() * (i as f64 / bins as f64);
             DvhPoint {
-                dose,
-                volume_fraction_ge: dvh.volume_fraction_at_dose(dose),
+                dose: AbsorbedDose::from_base(*dose.as_base()),
+                volume_fraction_ge: Dimensionless::from_base(
+                    *dvh.volume_fraction_at_dose(dose).as_base(),
+                ),
             }
         })
         .collect()
