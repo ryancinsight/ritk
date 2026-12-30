@@ -95,6 +95,8 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Test scalar pixel import and windowing
         run: cargo test --locked --release -p ritk-snap --lib scalar_precision
+      - name: Verify large native file, reload and streaming limits with overlapping callers
+        run: cargo test --locked --release -p ritk-snap --lib large_native_multiframe_open_and_reload -- --ignored --test-threads=1
       - name: Test native MR stack selection and reload
         run: cargo test --locked --release -p ritk-snap --lib selected_mr_instance_reloads_only_its_echo_from_the_native_catalog
       - name: Verify streaming import, early selection and histogram publication
