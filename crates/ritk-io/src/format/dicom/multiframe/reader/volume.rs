@@ -253,11 +253,13 @@ pub(super) fn decode_spatial_frames(
         sources[frame.source].append_frame(
             frame.local,
             frame_pixels,
+            decoded_elements,
             &mut floats,
             &mut padding,
             suv.as_mut(),
         )?;
     }
+    let mut suv = suv.filter(|values| !values.is_empty());
     let fill =
         super::rectify::fill_padding(policy, info.modality.as_deref(), &padding, &mut floats)?;
 
@@ -387,7 +389,7 @@ pub(super) fn decode_spatial_frames(
             let samples = new_n
                 .checked_mul(frame_pixels)
                 .context("DICOM multiframe resampled count overflows usize")?;
-            let payload = output_bytes(samples, suv.is_some())?;
+            let payload = output_bytes(samples, quantitative)?;
             let resampled_bytes = new_n
                 .checked_mul(size_of::<SliceProvenance>())
                 .and_then(|records| records.checked_add(payload))

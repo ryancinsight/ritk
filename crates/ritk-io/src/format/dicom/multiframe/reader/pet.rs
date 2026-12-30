@@ -357,11 +357,17 @@ fn decode_pet(
                 .and_then(|pixels| pixels.checked_mul(2 * size_of::<f32>()))
                 .and_then(|bytes| original_bytes.checked_add(bytes))
                 .context("Enhanced PET decoded size overflows usize")?;
-            budget.checked_decoded_bytes(original_bytes)?;
+            // For a single object, report malformed membership before the
+            // combined display + quantitative reservation. Multi-member
+            // inputs still fail at the first excessive partial sum.
+            if objects.len() > 1 {
+                budget.checked_decoded_bytes(original_bytes)?;
+            }
             Ok(instance)
         })
         .collect::<Result<Vec<_>>>()?;
     let members = order_members(&sources)?;
+    budget.checked_decoded_bytes(original_bytes)?;
     let groups = frame_groups(&sources, &members)?;
     let mut volumes = Vec::new();
     let mut remaining = budget.max_decoded_bytes();
