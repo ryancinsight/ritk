@@ -99,8 +99,7 @@ jobs:
           cargo build --locked -p ritk-snap --example qualify_pmod
           archive="$RUNNER_TEMP/study.zip"
           binary="$RUNNER_TEMP/aster/bin/asterslice"
-          curl --fail --location --retry 2 --max-time 240 -o "$archive" \
-            https://zenodo.org/api/records/3968290/files/BF4FDGrat0121.zip/content
+          bash scripts/qualify_pet/pmod/download.sh "$archive"
           python scripts/qualify_pet/pmod/verify.py "$binary" target/debug/examples/qualify_pmod "$archive"
           python scripts/qualify_pet/pmod/pressure.py "$binary" "$archive" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Exercise the installed Windows client and both chooser cancellations
