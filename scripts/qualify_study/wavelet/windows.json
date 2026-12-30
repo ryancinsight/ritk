@@ -1,0 +1,84 @@
+{
+  "MR-j2k-detail": {
+    "input": "22576003e0da07bd606a5f5ea3582b1cf97dfbb381190c0e4a7de900a074decb",
+    "ritk": "ca1563de391910c764b34fdab6d5e950172d3debe2f80cac0fbea6881e5719ac",
+    "separate": "5e773fed8612e385336e3e2b62a6ccb2a824cf85cf4a6f7e991b583bdfad870c",
+    "images": 94,
+    "different": 2148,
+    "reference": {
+      "ritk_closer": 1044,
+      "openjpeg_closer": 1104,
+      "disputed_ties": 0,
+      "all_ties": 0,
+      "agree_off_target": 50738,
+      "ritk_off_target": 51842,
+      "openjpeg_off_target": 51782,
+      "sha256": "4820259abd2121ab63f6b4cc5aad182bde53b5f73239a5517b726d1655c0d5c8"
+    }
+  },
+  "MR-j2k-lossy": {
+    "input": "7c66bb346664b380de25b749b23fd8d2eacdc0bd2159c8a625d36eaba85ed924",
+    "ritk": "a1b0aad0975080603ba93e0a68fd9e0fd3b671c63b611adc69430b66a8c81c44",
+    "separate": "0afb90ebb851032a456c5df6579151ce8ae4c0235652b20732725c2168815d53",
+    "images": 94,
+    "different": 356,
+    "reference": {
+      "ritk_closer": 139,
+      "openjpeg_closer": 164,
+      "disputed_ties": 53,
+      "all_ties": 55,
+      "agree_off_target": 530,
+      "ritk_off_target": 694,
+      "openjpeg_off_target": 722,
+      "sha256": "66a9327b8d1f570b2ced867779ed1105c86f39be9a07c48eb01b9e5acb00db71"
+    }
+  },
+  "MR-j2k-lossless": {
+    "input": "f1a45e8e20695efde8e79631c0ddea47f7aba8d677117813d905f51f7f61e6e1",
+    "ritk": "6a4c1df5cabee081282804866911494bf388fee695daf573a08ebfa8e8c592b2",
+    "separate": "6a4c1df5cabee081282804866911494bf388fee695daf573a08ebfa8e8c592b2",
+    "images": 94,
+    "different": 0
+  },
+  "CT-j2k-detail": {
+    "input": "e13732fecdb1ac09312cc1adbe77fd0ffe54fcd2ca311bb653fe02f7075d5999",
+    "ritk": "b3a27c0195a0928f17b1770fa29cd19ddb55e09a88ed545cf056ee44a45779ec",
+    "separate": "81ba31226dd022cc5bdfbb38132079b1226cd823497e3ac89eecab5c41fe688b",
+    "images": 409,
+    "different": 32080,
+    "reference": {
+      "ritk_closer": 16294,
+      "openjpeg_closer": 15786,
+      "disputed_ties": 0,
+      "all_ties": 0,
+      "agree_off_target": 540708,
+      "ritk_off_target": 556494,
+      "openjpeg_off_target": 557002,
+      "sha256": "33d2f9b059bea0bf0e6cae62d74946451a0e09c877c1669a1b287bee5bb9ab78"
+    }
+  },
+  "CT-j2k-lossy": {
+    "input": "732a129a4ea758cb39c5a5b4b37a9cc793ff849aa77f7b2ebce406fdf0836287",
+    "ritk": "8de0ac07459832b20084fa1b46bdf7dec1d83d583be9dae25249e8d85dd03ade",
+    "separate": "a40957cafcaf8c065d377e302651d46bfcdf1c5a1f8b487b652a608f82d38c27",
+    "images": 409,
+    "different": 8048,
+    "reference": {
+      "ritk_closer": 4288,
+      "openjpeg_closer": 3760,
+      "disputed_ties": 0,
+      "all_ties": 0,
+      "agree_off_target": 7335,
+      "ritk_off_target": 11095,
+      "openjpeg_off_target": 11623,
+      "sha256": "a798be8349e100853d49419fa5d6078b06de92c306885d73cc18f9616c987044"
+    }
+  },
+  "CT-j2k-lossless": {
+    "input": "01d39303b1dd893e734851553cc5d810e8e8de5198fecf9daadb87e16c207d08",
+    "ritk": "a3a32ca1f54378e9e1bef059140f4ea97cc5b874d2067145c1f561036894246c",
+    "separate": "a3a32ca1f54378e9e1bef059140f4ea97cc5b874d2067145c1f561036894246c",
+    "images": 409,
+    "different": 0
+  }
+}
