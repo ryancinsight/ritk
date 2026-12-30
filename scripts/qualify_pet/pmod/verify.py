@@ -124,26 +124,34 @@ def display_digest(path):
     return digest.hexdigest()
 
 
+def command(binary, folder, first, second):
+    return [
+        binary,
+        folder,
+        "--metis-native",
+        "--capture",
+        folder.parent / "capture.png",
+        "--series-instance-uid",
+        first.SeriesInstanceUID,
+        "--compare-series-instance-uid",
+        second.SeriesInstanceUID,
+        "--fusion",
+    ]
+
+
 def refuse(binary, folder, first, second, depth):
-    output = folder.parent / "capture.png"
     result = subprocess.run(
-        [
-            binary,
-            folder,
-            "--metis-native",
-            "--capture",
-            output,
-            "--series-instance-uid",
-            first.SeriesInstanceUID,
-            "--compare-series-instance-uid",
-            second.SeriesInstanceUID,
-            "--fusion",
-        ],
+        command(binary, folder, first, second),
         capture_output=True,
         text=True,
         timeout=240,
         check=False,
     )
+    check_refusal(result, folder, first, depth)
+
+
+def check_refusal(result, folder, first, depth):
+    output = folder.parent / "capture.png"
     expected = (
         "Fusion requires source-qualified DICOM patient geometry"
         if depth == 1078

@@ -38,3 +38,12 @@ object has an invalid concatenation total even before its two output
 buffers would exceed 1 GiB. Neither case qualifies scanner export.
 Dispatch AsterSlice Windows registration with `pmod=true` to publish
 the two aggregate results. [Scanner qualification remains open](https://github.com/ryancinsight/ritk/issues/1929).
+
+On Linux, repeat the two CT-first attempts in separate concurrent native
+processes. Run `python scripts/qualify_pet/pmod/pressure.py "$BIN/asterslice" "$DATA/study.zip"`.
+This check reuses the exact diagnostics and hashes. It samples both resident
+sets every 50 ms, requires overlap above 64 MiB per process and reports a
+combined peak and elapsed wall times. Its 3 GiB regression threshold applies
+only to these two pinned inputs. Sampling can miss brief spikes and counts
+shared pages in both processes. The test creates separate temporary folders
+and leaves the original archive unchanged.
