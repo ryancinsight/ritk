@@ -70,7 +70,8 @@ mod writer;
 
 pub use bytes::{
     load_dicom_multiframe_flat_from_bytes, load_dicom_multiframe_flat_from_bytes_with_budget,
-    read_multiframe_info_from_bytes, read_multiframe_info_from_bytes_with_budget,
+    load_dicom_multiframe_flat_from_owned_with_budget, read_multiframe_info_from_bytes,
+    read_multiframe_info_from_bytes_with_budget,
 };
 pub use reader::{
     load_dicom_multiframe, load_dicom_multiframe_flat, load_dicom_multiframe_flat_with_policy,

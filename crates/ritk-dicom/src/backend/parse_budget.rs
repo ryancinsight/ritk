@@ -107,6 +107,12 @@ pub struct FileReadCancel {
 }
 
 impl FileReadCancel {
+    /// Whether the current worker has cancelled its active read or decode.
+    #[must_use]
+    pub fn is_cancelled() -> bool {
+        file_read_cancelled()
+    }
+
     /// Install `flag` for subsequent budgeted file reads on this thread.
     #[must_use]
     pub fn install(flag: Arc<AtomicBool>) -> Self {

@@ -250,6 +250,10 @@ pub(super) fn decode_spatial_frames(
     let mut suv = quantitative.then(Vec::new);
     let selected_frames = || (0..actual_n).map(address);
     for frame in selected_frames() {
+        anyhow::ensure!(
+            !ritk_dicom::FileReadCancel::is_cancelled(),
+            "DICOM decode cancelled"
+        );
         sources[frame.source].append_frame(
             frame.local,
             frame_pixels,
