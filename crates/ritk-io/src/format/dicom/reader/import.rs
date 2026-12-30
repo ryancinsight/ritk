@@ -18,7 +18,7 @@ use crate::format::dicom::DicomSourceFraming;
 /// second re-encoded image. The caller records its origin in slice metadata.
 pub(super) struct ImportedInstance {
     pub(super) object: DicomFile,
-    pub(super) bytes: Vec<u8>,
+    pub(super) bytes: bytes::Bytes,
     pub(super) framing: DicomSourceFraming,
 }
 
@@ -55,10 +55,13 @@ pub(super) fn import_instance(
     budget: &ParseBudget,
 ) -> Result<ImportedInstance> {
     if has_part10_prefix_bytes(&bytes) {
-        let mut object = crate::format::dicom::classic::parse_source(&bytes, budget)?;
+        let mut bytes = bytes::Bytes::from(bytes);
+        let mut object = crate::format::dicom::classic::parse_shared(&bytes, budget)?;
         crate::format::dicom::classic::omit_empty_overlays(&mut object);
         let framing = if object.restore_part10_preamble() {
-            prepend_header(&mut bytes, &[0; 128], budget)?;
+            let mut restored = Vec::from(bytes);
+            prepend_header(&mut restored, &[0; 128], budget)?;
+            bytes = restored.into();
             DicomSourceFraming::RestoredPreamble
         } else {
             DicomSourceFraming::OriginalPart10
@@ -82,7 +85,7 @@ pub(super) fn import_instance(
     prepend_header(&mut bytes, &header, budget)?;
     Ok(ImportedInstance {
         object,
-        bytes,
+        bytes: bytes.into(),
         framing: DicomSourceFraming::ReconstructedPart10,
     })
 }

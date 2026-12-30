@@ -99,6 +99,37 @@ impl<'a> FrameSource<'a> {
         })
     }
 
+    /// A single uncompressed scalar carrier can justify a full reservation.
+    /// Never size it solely from header dimensions or an encapsulated length.
+    fn has_native_words(&self, samples: usize) -> bool {
+        use ritk_dicom::dataset::{DicomTag, PrimitiveValue};
+        if self.info.bits_allocated != 16 || self.syntax.is_encapsulated() {
+            return false;
+        }
+        let field = self.obj.get(DicomTag::new(0x7fe0, 0x0010));
+        matches!(
+            field.and_then(|element| element.value().primitive()),
+            Some(PrimitiveValue::Bytes(bytes)) if samples.checked_mul(2) == Some(bytes.len())
+        )
+    }
+
+    /// Avoid relocating a half-gigabyte display buffer for the last few frames.
+    /// The caller already enforced the decoded budget for all output carriers.
+    pub(super) fn display_buffer(sources: &[Self], samples: usize) -> Result<Vec<f32>> {
+        anyhow::ensure!(
+            !ritk_dicom::FileReadCancel::is_cancelled(),
+            "DICOM decode cancelled"
+        );
+        let capacity = match sources {
+            [source] if source.has_native_words(samples) => samples,
+            _ => ritk_core::io_bounds::bounded_capacity(samples, size_of::<f32>()),
+        };
+        let mut data = Vec::new();
+        data.try_reserve_exact(capacity)
+            .context("reserve DICOM display buffer")?;
+        Ok(data)
+    }
+
     /// Append one calibrated frame and OR its stored-value padding into `mask`.
     ///
     /// Padding is classified by the shared decoder on the extracted stored

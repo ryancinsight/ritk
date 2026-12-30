@@ -160,12 +160,15 @@ def check_refusal(result, folder, first, depth):
     # A secondary series failure carries the native comparison context.
     if depth == 1180 and first.Modality == "CT":
         expected = f"open the comparison DICOM series Caused by: {expected}"
+    matches = " ".join(result.stderr.split()) == f"Error: {expected}"
     require(
         result.returncode == 1
         and not output.exists()
         and not result.stdout
-        and " ".join(result.stderr.split()) == f"Error: {expected}",
-        f"unexpected {first.Modality}-first refusal at {depth} frames",
+        and matches,
+        f"unexpected {first.Modality}-first refusal at {depth} frames "
+        f"(exit={result.returncode}, capture={output.exists()}, "
+        f"stdout={bool(result.stdout)}, diagnostic_match={matches})",
     )
 
 

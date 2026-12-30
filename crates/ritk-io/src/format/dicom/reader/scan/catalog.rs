@@ -102,7 +102,7 @@ fn scan_catalog<'a, N: AsRef<str>>(
                 .context("failed to parse DICOM byte payload")?;
             (
                 object,
-                bytes.into_owned(),
+                bytes.into_owned().into(),
                 DicomSourceFraming::OriginalPart10,
             )
         };
@@ -114,7 +114,7 @@ fn scan_catalog<'a, N: AsRef<str>>(
             series
                 .entry((uid, group))
                 .or_default()
-                .push(&object, name, encoded, None, budget, framing)?;
+                .push(object, name, encoded, None, budget, framing)?;
         }
     }
     if series.is_empty() {

@@ -103,19 +103,17 @@ pub fn read_dicom_display_metadata_with_budget(
     budget.checked_instances(1)?;
     let parser = budget.parser();
     let bytes = read_file_with_budget(path, &budget.remaining_parser(0)?)?;
-    let (object, framing) = if bytes.get(128..132) == Some(b"DICM") {
-        // Transfer the vector to the parser. No later decode uses this snapshot.
-        let mut object = crate::format::dicom::classic::parse_owned(bytes, &parser)?;
-        crate::format::dicom::classic::omit_empty_overlays(&mut object);
-        (object, DicomSourceFraming::OriginalPart10)
-    } else {
-        // Reconstruction can expand the source. Charge the final representation.
-        let imported = import_instance(bytes, &parser)?;
-        budget.checked_retained_bytes(imported.bytes.len())?;
-        (imported.object, imported.framing)
-    };
+    let imported = import_instance(bytes, &parser)?;
+    budget.checked_retained_bytes(imported.bytes.len())?;
     let mut scan = SeriesScan::default();
-    scan.push(&object, path.to_owned(), None, None, budget, framing)?;
+    scan.push(
+        imported.object,
+        path.to_owned(),
+        None,
+        None,
+        budget,
+        imported.framing,
+    )?;
     anyhow::ensure!(
         scan.uid.as_deref() == Some(expected_uid),
         "DICOM display series changed since discovery"
@@ -315,7 +313,7 @@ fn scan_files(
             }
         }
         accumulator.push(
-            object,
+            imported.object,
             path.clone(),
             imported.bytes,
             selected_uid.as_ref().map(ArrayString::as_str),
@@ -370,9 +368,9 @@ pub fn scan_dicom_instances_with_budget(
         let object = parse_bytes_with_budget::<NativeBackend>(&bytes, &parser_budget)
             .context("failed to parse SCP DICOM instance")?;
         accumulator.push(
-            &object,
+            object,
             PathBuf::from(format!("scp://{}", instance.sop_instance_uid)),
-            bytes,
+            bytes::Bytes::from(bytes),
             None,
             budget,
             // C-STORE carries the dataset. make_part10_bytes synthesized file meta.
@@ -395,14 +393,14 @@ struct SeriesScan {
 impl SeriesScan {
     fn push(
         &mut self,
-        object: &DicomFile,
+        object: DicomFile,
         path: PathBuf,
-        bytes: impl Into<Option<Vec<u8>>>,
+        bytes: impl Into<Option<bytes::Bytes>>,
         selected_uid: Option<&str>,
         budget: &DicomReadBudget,
         framing: DicomSourceFraming,
     ) -> Result<()> {
-        let Some(uid) = image_series_uid(object)? else {
+        let Some(uid) = image_series_uid(&object)? else {
             let sop = if let Some(element) = object.get(ritk_dicom::tags::SOP_CLASS_UID) {
                 element.to_str()?.into_owned()
             } else {
@@ -418,7 +416,10 @@ impl SeriesScan {
             bail!("ambiguous DICOM input: multiple SeriesInstanceUID values require explicit selection");
         }
         self.uid = Some(uid);
-        let (mut slice, dimensions) = extract_dicom_metadata(object, path, &mut self.first)?;
+        let (mut slice, dimensions) = extract_dicom_metadata(&object, path, &mut self.first)?;
+        // Release the parser's references before reclaiming the original allocation.
+        // Bytes copies only if extracted metadata still shares the input.
+        drop(object);
         if self
             .dimensions
             .is_some_and(|previous| previous != dimensions)
@@ -429,11 +430,11 @@ impl SeriesScan {
         let bytes = bytes.into();
         let retained_bytes = self
             .retained_bytes
-            .checked_add(bytes.as_ref().map_or(0, Vec::len))
+            .checked_add(bytes.as_ref().map_or(0, bytes::Bytes::len))
             .context("DICOM retained study byte total overflow")?;
         budget.checked_retained_bytes(retained_bytes)?;
         self.retained_bytes = retained_bytes;
-        slice.part10_bytes = bytes;
+        slice.part10_bytes = bytes.map(Vec::from);
         slice.preservation.source_framing = framing;
         self.slices.push(slice);
         Ok(())

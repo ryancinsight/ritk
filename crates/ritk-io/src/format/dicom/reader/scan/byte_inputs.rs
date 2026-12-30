@@ -1,8 +1,7 @@
 //! Strict and compatible named in-memory series admission.
 
 use super::{
-    import_instance, is_dicomdir, parse_bytes_with_budget, DicomReadBudget, DicomSeriesInfo,
-    DicomSourceFraming, NativeBackend, SeriesScan,
+    import_instance, is_dicomdir, DicomReadBudget, DicomSeriesInfo, DicomSourceFraming, SeriesScan,
 };
 use anyhow::{bail, Context, Result};
 use std::borrow::Cow;
@@ -103,16 +102,13 @@ fn scan_named<'a, N: AsRef<str>>(
                 .context("failed to admit DICOM byte payload")?;
             (imported.object, imported.bytes, imported.framing)
         } else {
-            let object = parse_bytes_with_budget::<NativeBackend>(&bytes, &parser_budget)
+            let retained = bytes::Bytes::from(bytes.into_owned());
+            let object = ritk_dicom::dataset::DicomFile::parse(retained.clone(), &parser_budget)
                 .context("failed to parse DICOM byte payload")?;
-            (
-                object,
-                bytes.into_owned(),
-                DicomSourceFraming::OriginalPart10,
-            )
+            (object, retained, DicomSourceFraming::OriginalPart10)
         };
         accumulator.push(
-            &object,
+            object,
             PathBuf::from(format!("dropped://{name}")),
             retained,
             None,

@@ -73,9 +73,12 @@ pub(super) fn parse_source(data: &[u8], budget: &ParseBudget) -> Result<DicomFil
 }
 
 pub(super) fn parse_owned(data: Vec<u8>, budget: &ParseBudget) -> Result<DicomFile> {
-    let bytes = bytes::Bytes::from(data);
+    parse_shared(&data.into(), budget)
+}
+
+pub(super) fn parse_shared(bytes: &bytes::Bytes, budget: &ParseBudget) -> Result<DicomFile> {
     DicomFile::parse(bytes.clone(), budget)
-        .or_else(|error| omit_invalid_age(&bytes, budget).ok_or(error))
+        .or_else(|error| omit_invalid_age(bytes, budget).ok_or(error))
 }
 
 /// PS3.5 Table 6.2-1 gives AS exactly four ASCII bytes. The bounded scanner

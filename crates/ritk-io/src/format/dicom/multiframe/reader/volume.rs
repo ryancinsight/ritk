@@ -238,15 +238,7 @@ pub(super) fn decode_spatial_frames(
         .checked_decoded_bytes(output_bytes(decoded_elements, quantitative)?)
         .context("DICOM multiframe decoded volume exceeds budget")?;
     let mut padding = StoredPaddingMask::new(decoded_elements);
-    // Cap the speculative reservation: `n_frames` and `frame_pixels` are
-    // header-derived, so a hostile file could otherwise abort on a huge
-    // `Vec::with_capacity`. The buffer still grows to its true size as frames
-    // decode, and each frame is bounds-validated below.
-    let mut floats = Vec::with_capacity(ritk_core::io_bounds::bounded_capacity(
-        actual_n.saturating_mul(frame_pixels),
-        std::mem::size_of::<f32>(),
-    ));
-
+    let mut floats = FrameSource::display_buffer(sources, decoded_elements)?;
     let mut suv = quantitative.then(Vec::new);
     let selected_frames = || (0..actual_n).map(address);
     for frame in selected_frames() {
