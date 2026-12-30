@@ -45,7 +45,7 @@ It converts the dose from [Bq](https://dicom.nema.org/medical/dicom/current/outp
 to [MBq](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.8.22.4.html).
 This checks a frame-reading contract. Full IOD conformance, clinical
 validation and [scanner-exported Enhanced PET](https://github.com/ryancinsight/ritk/issues/1929)
-remain outside this evidence.
+remain outside this evidence. See the [instance search](discovery/README.md) for source coverage.
 
 The [sample check](samples.py) uses the original classic files to predict
 all 5,568,768 decoded activities. Only the FDG-PET-CT-Lesions case has
