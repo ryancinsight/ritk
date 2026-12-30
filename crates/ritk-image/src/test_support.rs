@@ -196,7 +196,7 @@ where
     B: ComputeBackend + Default,
 {
     make_image_with(
-        vec![<T as eunomia::NumericElement>::ZERO],
+        vec![T::ZERO],
         [1; D],
         Some(origin),
         Some(spacing),

@@ -229,9 +229,7 @@ fn fwd_diff<T: eunomia::FloatElement + Scalar + eunomia::FloatElement>(
 ///
 /// Border voxels (`i∈{0,h-1}` or `j∈{0,w-1}`) contribute a zero Laplacian, so
 /// the loop visits only the interior; the mean divides by the full voxel count.
-fn laplacian_squared_mean_planar<
-    T: eunomia::FloatElement + coeus_core::FloatElement + Scalar + eunomia::FloatElement,
->(
+fn laplacian_squared_mean_planar<T: eunomia::FloatElement + Scalar>(
     data: &[T],
     bc: usize,
     h: usize,
@@ -289,7 +287,7 @@ fn gradient_magnitude_mean_planar<T: eunomia::FloatElement + Scalar + eunomia::F
                 let o = base + i * w + j;
                 let gh = fwd_diff(data, o, i, h, w);
                 let gw = fwd_diff(data, o, j, w, 1);
-                acc.add((gh * gh + gw * gw).sqrt());
+                acc.add(eunomia::NumericElement::sqrt(gh * gh + gw * gw));
             }
         }
     }
@@ -338,9 +336,7 @@ fn elastic_planar<T: eunomia::FloatElement + Scalar + eunomia::FloatElement>(
 
 // ── Native finite-difference kernels (volumetric, `[BC, D, H, W]`) ────────────
 
-fn laplacian_squared_mean_volumetric<
-    T: eunomia::FloatElement + coeus_core::FloatElement + Scalar + eunomia::FloatElement,
->(
+fn laplacian_squared_mean_volumetric<T: eunomia::FloatElement + Scalar>(
     data: &[T],
     bc: usize,
     d: usize,
@@ -418,7 +414,7 @@ fn gradient_magnitude_mean_volumetric<T: eunomia::FloatElement + Scalar + eunomi
                     let gd = fwd_diff(data, o, k, d, hw);
                     let gh = fwd_diff(data, o, i, h, w);
                     let gw = fwd_diff(data, o, j, w, 1);
-                    acc.add((gd * gd + gh * gh + gw * gw).sqrt());
+                    acc.add(eunomia::NumericElement::sqrt(gd * gd + gh * gh + gw * gw));
                 }
             }
         }

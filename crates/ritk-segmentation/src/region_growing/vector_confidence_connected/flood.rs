@@ -41,7 +41,7 @@ impl FloodWorkspace {
         inverse: &[f64],
         threshold_squared: f64,
     ) {
-        self.mask.fill(false);
+        self.mask.as_mut_slice().fill(false);
         self.queue.clear();
         self.visit_order.clear();
         for &seed in seeds {
