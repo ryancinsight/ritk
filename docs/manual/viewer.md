@@ -1,6 +1,6 @@
 # AsterSlice viewer guide
 
-[Download the 0.19.1 desktop manual (PDF)](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.19.1/AsterSlice-0.19.1-Anonymization-Manual.pdf) · [Apple silicon and Windows x64 downloads](https://github.com/ryancinsight/ritk/releases)
+[Download the 0.19.1 desktop manual (PDF)](https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.19.1/AsterSlice-0.19.1-Anonymization-Manual.pdf) · [Apple silicon and Windows x64 downloads](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.20.1)
 
 Page 3 shows how to link two series. Pages 5–10 demonstrate **Anonymize** on
 the public phantom. Follow the [coded CT or MRI exercise](dicom-workflow.md),
