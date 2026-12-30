@@ -302,6 +302,15 @@ dependencies = [
 [[package]]
 name = "apollo-dctdst-core"
 version = "0.19.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "24636a8d34261b60066c0023eef4099716ef02c843b309d3fac7b05f5d94b708"
+dependencies = [
+ "eunomia 0.14.1",
+]
+
+[[package]]
+name = "apollo-dctdst-core"
+version = "0.19.0"
 source = "git+https://github.com/ryancinsight/apollo.git#6eb73421b59c1d52adb0d57b9d422a8bd789790c"
 dependencies = [
  "eunomia 0.14.1",
@@ -1285,8 +1294,20 @@ version = "0.8.0"
 source = "git+https://github.com/ryancinsight/consus.git#993503c461d38a3eef115ab55253cabcfcf401c7"
 dependencies = [
  "aequitas 0.14.4",
- "apollo-dctdst-core 0.19.0",
+ "apollo-dctdst-core 0.19.0 (git+https://github.com/ryancinsight/apollo.git)",
  "consus-compression 0.6.2 (git+https://github.com/ryancinsight/consus.git)",
+ "jpeg-encoder",
+]
+
+[[package]]
+name = "consus-raster"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d109fe769dbaf0146884f5d7380fd625cc543ca41c9c19db7c5280a4f7caba85"
+dependencies = [
+ "aequitas 0.14.4",
+ "apollo-dctdst-core 0.19.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "consus-compression 0.6.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "jpeg-encoder",
 ]
 
@@ -6786,7 +6807,7 @@ dependencies = [
 name = "ritk-photogrammetry"
 version = "0.3.0"
 dependencies = [
- "consus-raster 0.6.3",
+ "consus-raster 0.8.1",
  "leto 0.55.2",
  "moirai-parallel 0.14.0",
  "ritk-spatial",

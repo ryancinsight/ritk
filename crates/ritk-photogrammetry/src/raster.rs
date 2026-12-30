@@ -23,6 +23,11 @@ pub struct GrayImage {
 }
 
 impl RgbImage {
+    /// Transfer the packed RGB8 storage to an application image buffer.
+    pub fn into_raw(self) -> Vec<u8> {
+        self.data
+    }
+
     /// Allocate a zero-initialized RGB image of dimensions `(width, height)`.
     pub fn new(width: u32, height: u32) -> Self {
         let len = (width as usize)
