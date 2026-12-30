@@ -3,12 +3,13 @@
 ### ritk-dicom 0.12.0 and ritk-io 0.24.0
 
 - [x] [minor] Reproduce the [missing public APIs](https://github.com/ryancinsight/ritk/issues/1974) against ritk-dicom 0.11.0 and ritk-io 0.23.0. The [open consumer](../crates/ritk-snap/examples/qualify_pmod.rs) requires cancellation, ownership transfer and the measured results. With `--release-type minor`, cargo-semver-checks 0.51.0 passes 202 checks per package against the registry and skips 58 per package.
-- [ ] [minor] Verify both CI archives in dependency order and run the same consumer with only registry dependencies.
+- [x] [minor] [CI](https://github.com/ryancinsight/ritk/actions/runs/52725840260/job/163187991372) published [ritk-dicom 0.12.0](https://crates.io/crates/ritk-dicom/0.12.0) then [ritk-io 0.24.0](https://crates.io/crates/ritk-io/0.24.0). [Both tags, archive digests, manifests and 447 source files](https://github.com/ryancinsight/ritk/issues/1974#issuecomment-8217466653) match `92804eb9b`. A fresh client with 481 registry packages reproduced the results, including the exact workspace boundary and all 126,087,192 transformed samples.
 
 ### AsterSlice 0.20.1 native DICOM admission
 
 - [x] [patch] The [large-file change](https://github.com/ryancinsight/ritk/pull/1970) at `42c62f1ba` and the candidate reader produce identical results on macOS. Both orders now reject the 1,078-frame pair for unqualified geometry and the 1,180-frame pair for an invalid concatenation total. The [originals](../scripts/qualify_pet/pmod/README.md) remain unchanged.
-- [ ] [patch] Verify the [portable Windows executable and Mac app](https://github.com/ryancinsight/ritk/issues/1975) on the integrated revision. Check fresh downloads after CI publication.
+- [x] [patch] At `92804eb9b` the [Windows suite](https://github.com/ryancinsight/ritk/actions/runs/52725913386) passed 2,406 viewer and I/O tests with 43 skipped plus two legacy CT tests. The [three-platform frame comparison](https://github.com/ryancinsight/ritk/actions/runs/52725917964) passed. The [app extracted from the Mac ZIP](https://github.com/ryancinsight/ritk/actions/runs/52725909090/job/163183046664) and [icon-linked Windows executable](https://github.com/ryancinsight/ritk/actions/runs/52731598949/job/163202255604) reproduced the four expected PMOD refusals without creating captures.
+- [x] [patch] All four [CI-published files](https://github.com/ryancinsight/ritk/actions/runs/52735590654) match the staged files byte for byte on [fresh download](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.20.1). The [Windows receipt](https://github.com/ryancinsight/ritk/issues/1975#issuecomment-8218701832) covers the downloaded EXE digest. The freshly extracted Mac app repeated both PMOD cases. On the [five TCIA controls](../scripts/qualify_pet/README.md), four derived pairs matched all 361,248 evaluated pixels per order. The gated pair with noncoincident planes refused both orders. [Scanner-export qualification](https://github.com/ryancinsight/ritk/issues/1929) remains open.
 
 ### ritk-io 0.22.1
 
