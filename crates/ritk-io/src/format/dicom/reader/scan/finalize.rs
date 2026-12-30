@@ -9,11 +9,11 @@ use std::path::PathBuf;
 
 use super::super::types::{DicomSeriesInfo, DicomSliceMetadata, SeriesFirstSeen, SeriesGeometry};
 
-use super::build_series_object;
 use super::geometry::{
     assemble_direction, assemble_origin, check_pixel_spacing_consistency, compute_slice_normal,
     compute_spacing_z, has_common_orientation, sort_slices_spatially,
 };
+use super::metadata::build_series_object;
 
 /// Shared post-processing logic for both directory and instance scans.
 ///

@@ -71,7 +71,8 @@ pub(crate) fn unmeasured() -> Result<Permit<'static>> {
 pub(crate) fn selected(paths: &[PathBuf]) -> Result<Option<Permit<'static>>> {
     // Avoid a redundant full pass of filesystem queries for long stacks.
     if paths.len() < 128 {
-        let mut remaining = ritk_io::DicomReadBudget::DEFAULT.parser().max_alloc_bytes as u64;
+        let mut remaining =
+            u64::try_from(ritk_io::DicomReadBudget::DEFAULT.parser().max_alloc_bytes)?;
         for path in paths {
             let Some(rest) = std::fs::symlink_metadata(path)
                 .ok()
@@ -99,7 +100,7 @@ mod tests {
     fn small_files_bypass_the_permit_until_their_sum_exceeds_the_default() -> Result<()> {
         let input = tempfile::NamedTempFile::new()?;
         let path = input.path().to_owned();
-        let half = ritk_io::DicomReadBudget::DEFAULT.parser().max_alloc_bytes as u64 / 2;
+        let half = u64::try_from(ritk_io::DicomReadBudget::DEFAULT.parser().max_alloc_bytes)? / 2;
         input.as_file().set_len(half)?;
         assert!(selected(&[path.clone(), path.clone()])?.is_none());
         input.as_file().set_len(half + 1)?;

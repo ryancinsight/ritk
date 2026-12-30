@@ -340,7 +340,7 @@ mod tests {
         use std::io::Write;
         for length in [super::READ_CHUNK + 1, 2 * super::READ_CHUNK] {
             let file = tempfile::NamedTempFile::new()?;
-            file.as_file().set_len(length as u64)?;
+            file.as_file().set_len(u64::try_from(length)?)?;
             let mut append = std::fs::OpenOptions::new().append(true).open(file.path())?;
             let reader = file.reopen()?;
             let result = super::read_exact_until(reader, length, |offset| {
