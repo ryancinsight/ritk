@@ -1,7 +1,7 @@
 //! Read original camera information directly from JPEGs using Atlas `consus-raster`.
 use crate::raster::RgbImage;
-use consus_raster::exif::Orientation;
-use consus_raster::{jpeg, DecodeLimits, PixelFormat};
+use consus_raster_camera::exif::Orientation;
+use consus_raster_camera::{jpeg, DecodeLimits, PixelFormat};
 use std::io::Read;
 use std::path::Path;
 use theia_camera::{FocalPrior, Length, Millimeter};

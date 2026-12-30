@@ -52,9 +52,9 @@ fn grayscale_and_resizers_preserve_constant_values() {
 fn encode_png_roundtrips_through_consus_raster() {
     let rgb = RgbImage::from_fn(8, 6, |x, y| [(x * 30) as u8, (y * 40) as u8, 128]);
     let png = rgb.encode_png();
-    let decoded = consus_raster::png::decode_rgba(
+    let decoded = consus_raster_camera::png::decode_rgba(
         &png,
-        consus_raster::DecodeLimits {
+        consus_raster_camera::DecodeLimits {
             max_encoded_bytes: 1 << 20,
             max_dimension: 1024,
             max_pixels: 1 << 20,

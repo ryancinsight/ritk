@@ -4,7 +4,7 @@
 //! (RFC 1950 zlib deflate + IEEE CRC-32) with zero dependency on the external `image` crate.
 #![forbid(unsafe_code)]
 
-use consus_raster::exif::{Coord, Extent, Orientation};
+use consus_raster_camera::exif::{Coord, Extent, Orientation};
 
 /// Packed 8-bit RGB raster (`width * height * 3` bytes, row-major).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -249,7 +249,7 @@ impl RgbImage {
 
     /// Encode this RGB8 raster as an RFC 2083 PNG stream using `consus-raster`.
     pub fn encode_png(&self) -> Vec<u8> {
-        consus_raster::png::encode_rgb(&self.data, self.width, self.height)
+        consus_raster_camera::png::encode_rgb(&self.data, self.width, self.height)
             .expect("consus-raster PNG encoding of valid RgbImage")
     }
 }

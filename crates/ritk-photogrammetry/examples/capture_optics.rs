@@ -1,6 +1,6 @@
 //! Compare this identical driver on the base and candidate revisions.
 //! Keep input creation and verification outside the timed loop.
-use consus_raster::jpeg;
+use consus_raster_camera::jpeg;
 use ritk_photogrammetry::capture::Photo;
 use std::{fs, hint::black_box, time::Instant};
 
