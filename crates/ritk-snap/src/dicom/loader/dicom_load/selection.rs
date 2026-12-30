@@ -1,6 +1,6 @@
 //! Revalidate disk catalog selections before decoding.
 use super::super::enhanced_mr;
-use super::{load_standalone, load_volume_from_scanned_series, LoadedVolume, Result, StandaloneCt};
+use super::{disk_budget, load_disk_series, load_standalone, LoadedVolume, Result, StandaloneCt};
 use anyhow::Context;
 
 /// Load one acquisition from a previously discovered series descriptor.
@@ -19,12 +19,11 @@ pub(crate) fn load_volume_from_series_info(
         let [path] = info.file_paths.as_slice() else {
             anyhow::bail!("standalone CT requires one file")
         };
-        let mut volume =
-            load_standalone(StandaloneCt::open(path, ritk_io::DicomReadBudget::DEFAULT)?)?;
+        let mut volume = load_standalone(StandaloneCt::open(path, *disk_budget())?)?;
         volume.source = Some(path.clone());
         return Ok(volume);
     }
-    let mut scanned = ritk_io::scan_dicom_files(&info.file_paths)
+    let mut scanned = ritk_io::scan_dicom_files_with_budget(&info.file_paths, disk_budget())
         .with_context(|| "failed to re-scan selected DICOM series members")?;
     if scanned.metadata.series_instance_uid.as_deref() != Some(info.series_instance_uid()) {
         anyhow::bail!("selected DICOM SeriesInstanceUID changed since discovery");
@@ -42,12 +41,12 @@ pub(crate) fn load_volume_from_series_info(
         anyhow::bail!("selected DICOM acquisition membership changed since discovery");
     }
     let mut volume = if let Some(stack) = info.mr_stack() {
-        enhanced_mr::load(&scanned, stack)?
+        enhanced_mr::load(&scanned, stack, disk_budget())?
     } else {
         if info.modality() == "MR" {
             scanned.metadata.classic_mr_group = info.stack_qualifier().map(str::to_owned);
         }
-        load_volume_from_scanned_series(scanned)?
+        load_disk_series(scanned)?
     };
     volume.source = info.file_paths.first().cloned();
     Ok(volume)
@@ -68,7 +67,7 @@ pub(super) fn load_selected_file(path: &std::path::Path) -> Result<LoadedVolume>
     let root = selected
         .parent()
         .context("missing DICOM parent directory")?;
-    let entries = ritk_io::DicomStudyCatalog::display_entries(root)?;
+    let entries = ritk_io::DicomStudyCatalog::display_entries_with_budget(root, disk_budget())?;
     let mut matches = entries
         .iter()
         .filter(|entry| entry.file_paths.contains(&selected));
@@ -82,7 +81,7 @@ pub(super) fn load_selected_file(path: &std::path::Path) -> Result<LoadedVolume>
             entry.mr_stack().is_some(),
             "selected instance identifies multiple acquisitions"
         );
-        return load_volume_from_scanned_series(ritk_io::scan_dicom_path(path)?);
+        return load_disk_series(ritk_io::scan_dicom_path_with_budget(path, disk_budget())?);
     }
     load_volume_from_series_info(entry)
 }

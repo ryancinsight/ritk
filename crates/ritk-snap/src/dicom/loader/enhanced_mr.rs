@@ -4,7 +4,8 @@ use crate::{AcquiredPlanes, LoadedVolume};
 use aequitas::systems::si::{quantities::Length, units::Millimeter};
 use anyhow::{ensure, Context, Result};
 use ritk_io::format::dicom::{
-    load_initial_mr_stack, load_selected_mr_stack, mr_stacks, MrStack, MultiFrameVolume,
+    load_initial_mr_stack_with_budget, load_selected_mr_stack_with_budget, mr_stacks_with_budget,
+    MrStack, MultiFrameVolume,
 };
 use ritk_io::{DicomReadMetadata, DicomSeriesInfo, ScannedDicomSeries};
 use std::sync::Arc;
@@ -29,9 +30,10 @@ pub(crate) fn append(
     entries: &mut Vec<DiscoveredSeries>,
     info: DicomSeriesInfo,
     meta: &DicomReadMetadata,
+    budget: &ritk_io::DicomReadBudget,
 ) -> Result<()> {
     if enhanced(meta) {
-        let stacks = mr_stacks(source(meta)?)?;
+        let stacks = mr_stacks_with_budget(source(meta)?, budget)?;
         if !stacks.is_empty() {
             for stack in stacks {
                 entries.push(DiscoveredSeries::new(
@@ -46,15 +48,22 @@ pub(crate) fn append(
     Ok(())
 }
 
-pub(super) fn initial(scan: &ScannedDicomSeries) -> Result<Option<LoadedVolume>> {
+pub(super) fn initial(
+    scan: &ScannedDicomSeries,
+    budget: &ritk_io::DicomReadBudget,
+) -> Result<Option<LoadedVolume>> {
     let bytes = source(&scan.metadata)?;
-    load_initial_mr_stack(bytes)?
+    load_initial_mr_stack_with_budget(bytes, budget)?
         .map(|(stack, flat)| present(scan, stack, flat))
         .transpose()
 }
 
-pub(crate) fn load(scan: &ScannedDicomSeries, stack: &MrStack) -> Result<LoadedVolume> {
-    let flat = load_selected_mr_stack(source(&scan.metadata)?, stack)?;
+pub(crate) fn load(
+    scan: &ScannedDicomSeries,
+    stack: &MrStack,
+    budget: &ritk_io::DicomReadBudget,
+) -> Result<LoadedVolume> {
+    let flat = load_selected_mr_stack_with_budget(source(&scan.metadata)?, stack, budget)?;
     present(scan, stack.clone(), flat)
 }
 

@@ -79,6 +79,28 @@ impl FileRevision {
             "workspace asset exceeds byte budget: {}",
             self.path.display()
         );
+        self.verify_bytes(data)
+    }
+
+    pub(super) fn read_dicom(
+        &self,
+        session_path: &Path,
+        budget: &ritk_io::DicomReadBudget,
+        remaining: usize,
+    ) -> Result<Vec<u8>> {
+        self.validate()?;
+        let path = self.resolved_path(session_path);
+        ensure!(
+            path.is_file(),
+            "workspace DICOM source is not a regular file"
+        );
+        let mut parser = budget.parser();
+        parser.max_alloc_bytes = parser.max_alloc_bytes.min(remaining);
+        let bytes = ritk_io::format::read_file_with_budget(path, &parser)?;
+        self.verify_bytes(bytes)
+    }
+
+    fn verify_bytes(&self, data: Vec<u8>) -> Result<Vec<u8>> {
         ensure!(
             format!("{:x}", Sha256::digest(&data)) == self.sha256,
             "changed workspace asset {}",

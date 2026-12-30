@@ -233,27 +233,22 @@ fn open_dicom(
     allow_classic_pet: bool,
 ) -> Result<LoadedVolume> {
     crate::dicom::loader::validate_series_uid(series_uid)?;
-    let mut bytes = Vec::new();
-    let mut remaining = MAX_ENCODED_BYTES;
-    for file in &reference.revisions {
-        let data = file.read_verified(path, remaining)?;
-        remaining -= data.len() as u64;
-        bytes.push(data);
+    let budget = crate::dicom::loader::disk_budget();
+    let count = budget.checked_instances(reference.revisions.len())?;
+    let mut remaining = usize::try_from(MAX_ENCODED_BYTES)?.min(budget.max_retained_bytes());
+    let mut inputs = Vec::new();
+    for (index, file) in reference.revisions.iter().enumerate() {
+        let data = file.read_dicom(path, budget, remaining)?;
+        remaining -= data.len();
+        inputs.push((format!("{index}.dcm"), data));
     }
-    let names: Vec<_> = (0..bytes.len()).map(|i| format!("{i}.dcm")).collect();
-    let input: Vec<_> = names
-        .iter()
-        .zip(&bytes)
-        .map(|(name, data)| (name.as_str(), data.as_slice()))
-        .collect();
-    let scanned = ritk_io::scan_dicom_part10_bytes(&input)?;
+    let scanned = ritk_io::scan_dicom_part10_owned_with_budget(inputs, budget)?;
     ensure!(
         scanned.metadata.series_instance_uid.as_deref() == Some(series_uid),
         "DICOM series UID changed"
     );
-    let expected: BTreeSet<_> = names
-        .iter()
-        .map(|name| PathBuf::from(format!("dropped://{name}")))
+    let expected: BTreeSet<_> = (0..count)
+        .map(|index| PathBuf::from(format!("dropped://{index}.dcm")))
         .collect();
     let actual: BTreeSet<_> = scanned
         .metadata
@@ -287,7 +282,7 @@ fn open_dicom(
             "registered DICOM requires classic scalar CT/MR or secondary PET single-frame instances"
         );
     }
-    let volume = crate::dicom::loader::load_volume_from_scanned_series(scanned)?;
+    let volume = crate::dicom::loader::load_disk_series(scanned)?;
     // Use existing qualified metric-grid admission rather than treating
     // reader fallback spacing as a measured coordinate system.
     crate::registration::scalar_input(&volume)?;

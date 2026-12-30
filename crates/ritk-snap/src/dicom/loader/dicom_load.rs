@@ -4,6 +4,7 @@ use std::borrow::Cow;
 use std::path::Path;
 use std::sync::Arc;
 
+use super::disk_budget;
 use anyhow::{Context, Result};
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use preview::load_volume_from_dicom_instance;
@@ -11,16 +12,15 @@ pub(crate) use preview::load_volume_from_dicom_instance;
 pub(crate) use preview::load_volume_from_preview_bytes;
 use ritk_io::format::dicom::StandaloneCt;
 use ritk_io::{
-    decode_dicom_series, load_color_multiframe_flat, load_color_multiframe_flat_from_bytes,
-    load_dicom_multiframe_flat, load_dicom_multiframe_flat_from_bytes, read_multiframe_info,
-    read_multiframe_info_from_bytes, EnhancedPetSelection,
+    decode_dicom_series, load_color_multiframe_flat_from_bytes_with_budget,
+    load_dicom_multiframe_flat_from_bytes_with_budget, DicomReadBudget, EnhancedPetSelection,
 };
 use tracing::info;
 
 use crate::{AcquiredPlanes, LoadedVolume};
 
 mod admission;
-use admission::{is_enhanced_pet, multiframe_count_for_series};
+use admission::{is_enhanced_pet, multiframe_info_for_series};
 
 pub(super) mod preview;
 mod selection;
@@ -39,7 +39,19 @@ pub(crate) use selection::load_volume_from_series_info;
 pub fn load_volume_from_scanned_series(
     series: ritk_io::ScannedDicomSeries,
 ) -> Result<LoadedVolume> {
-    load_scanned_series(Cow::Owned(series))
+    load_scanned_series(Cow::Owned(series), &DicomReadBudget::DEFAULT)
+}
+
+pub(crate) fn load_disk_series(series: ritk_io::ScannedDicomSeries) -> Result<LoadedVolume> {
+    let mut volume = load_scanned_series(Cow::Owned(series), disk_budget())?;
+    // Match scalar reconstruction. Disk reload revalidates the acquisition.
+    // Do not pin or clone hundreds of MiB of encoded pixels in every pane.
+    if let Some(metadata) = volume.metadata.as_mut() {
+        for slice in &mut metadata.slices {
+            slice.part10_bytes = None;
+        }
+    }
+    Ok(volume)
 }
 
 /// Decode a catalog entry while leaving its validated bytes available for reload and export.
@@ -47,20 +59,23 @@ pub fn load_volume_from_scanned_series(
 pub(crate) fn load_volume_from_borrowed_series(
     series: &ritk_io::ScannedDicomSeries,
 ) -> Result<LoadedVolume> {
-    load_scanned_series(Cow::Borrowed(series))
+    load_scanned_series(Cow::Borrowed(series), &DicomReadBudget::DEFAULT)
 }
 
-fn load_scanned_series(series: Cow<'_, ritk_io::ScannedDicomSeries>) -> Result<LoadedVolume> {
+fn load_scanned_series(
+    series: Cow<'_, ritk_io::ScannedDicomSeries>,
+    budget: &DicomReadBudget,
+) -> Result<LoadedVolume> {
     if super::enhanced_mr::enhanced(&series.metadata)
-        && let Some(volume) = super::enhanced_mr::initial(&series)?
+        && let Some(volume) = super::enhanced_mr::initial(&series, budget)?
     {
         return Ok(volume);
     }
     if is_enhanced_pet(&series) {
-        return load_enhanced_pet_from_scanned_series(series);
+        return load_enhanced_pet_from_scanned_series(series, budget);
     }
-    if multiframe_count_for_series(&series)?.is_some() {
-        return load_dicom_multiframe_volume_from_scanned_series(series);
+    if let Some(info) = multiframe_info_for_series(&series, budget)? {
+        return load_dicom_multiframe_volume_from_scanned_series(series, info, budget);
     }
 
     let is_rgb = series
@@ -79,7 +94,7 @@ fn load_scanned_series(series: Cow<'_, ritk_io::ScannedDicomSeries>) -> Result<L
             .decodes_to_rgb(pi)
         });
     if is_rgb {
-        let (flat, dims) = ritk_io::decode_color_series(&series.metadata)
+        let (flat, dims) = ritk_io::decode_color_series_with_budget(&series.metadata, budget)
             .with_context(|| "failed to load DICOM RGB series from scanned instances")?;
         return Ok(loaded_volume_from_color_flat(
             flat,
@@ -88,7 +103,6 @@ fn load_scanned_series(series: Cow<'_, ritk_io::ScannedDicomSeries>) -> Result<L
             None,
         ));
     }
-    let budget = &ritk_io::DicomReadBudget::DEFAULT;
     let mosaic = super::mosaic::inspect(&series);
     let decoded = match series {
         Cow::Owned(series) => decode_dicom_series(series, budget),
@@ -195,11 +209,9 @@ fn volume_metadata(series: Cow<'_, ritk_io::ScannedDicomSeries>) -> ritk_io::Dic
 
 fn load_enhanced_pet_from_scanned_series(
     series: Cow<'_, ritk_io::ScannedDicomSeries>,
+    budget: &DicomReadBudget,
 ) -> Result<LoadedVolume> {
-    let selection = EnhancedPetSelection::from_instances(
-        &series.metadata.slices,
-        &ritk_io::DicomReadBudget::DEFAULT,
-    )?;
+    let selection = EnhancedPetSelection::from_instances(&series.metadata.slices, budget)?;
     let mut meta = volume_metadata(series);
     let first = &selection.volumes()[0];
     let data = Arc::clone(&first.data);
@@ -231,28 +243,23 @@ fn load_enhanced_pet_from_scanned_series(
 /// decisions into the viewer's format-erased volume carrier.
 fn load_dicom_multiframe_volume_from_scanned_series(
     series: Cow<'_, ritk_io::ScannedDicomSeries>,
+    admission::MultiFrame {
+        info: info_samples,
+        fallback,
+    }: admission::MultiFrame,
+    budget: &DicomReadBudget,
 ) -> Result<LoadedVolume> {
-    if series.metadata.slices.len() != 1 {
-        anyhow::bail!(
-            "DICOM multi-frame loading requires exactly one object, got {} members",
-            series.metadata.slices.len()
-        );
-    }
-    let slice = series
-        .metadata
-        .slices
-        .first()
-        .context("DICOM multi-frame series has no member")?;
-    let info_samples = match slice.part10_bytes.as_deref() {
-        Some(bytes) => read_multiframe_info_from_bytes(&slice.path, bytes)?,
-        None => read_multiframe_info(&slice.path)?,
+    let [slice] = series.metadata.slices.as_slice() else {
+        anyhow::bail!("DICOM multi-frame loading requires exactly one object");
     };
+    let bytes = slice
+        .part10_bytes
+        .as_deref()
+        .or(fallback.as_deref())
+        .context("missing validated multi-frame source")?;
     if info_samples.samples_per_pixel == 3 {
-        let color = match slice.part10_bytes.as_deref() {
-            Some(bytes) => load_color_multiframe_flat_from_bytes(&slice.path, bytes),
-            None => load_color_multiframe_flat(&slice.path),
-        }
-        .context("failed to load DICOM RGB multi-frame object")?;
+        let color = load_color_multiframe_flat_from_bytes_with_budget(&slice.path, bytes, budget)
+            .context("failed to load DICOM RGB multi-frame object")?;
         let mut metadata = volume_metadata(series);
         metadata.dimensions = [color.shape[1], color.shape[2], color.shape[0]];
         metadata.spacing = color.spacing.to_array().map(
@@ -277,11 +284,8 @@ fn load_dicom_multiframe_volume_from_scanned_series(
         anyhow::bail!("DICOM multi-frame viewer requires scalar or RGB SamplesPerPixel");
     }
 
-    let flat = match slice.part10_bytes.as_deref() {
-        Some(bytes) => load_dicom_multiframe_flat_from_bytes(&slice.path, bytes),
-        None => load_dicom_multiframe_flat(&slice.path),
-    }
-    .context("failed to load DICOM multi-frame object")?;
+    let flat = load_dicom_multiframe_flat_from_bytes_with_budget(&slice.path, bytes, budget)
+        .context("failed to load DICOM multi-frame object")?;
 
     let mut metadata = volume_metadata(series);
     // Resampled frames have no one-to-one source frame; acquired frames
@@ -415,8 +419,8 @@ pub fn load_dicom_volume<P: AsRef<Path>>(path: P) -> Result<LoadedVolume> {
     let mut volume = if path.is_file() && !super::scan::is_index(path) {
         selection::load_selected_file(path)?
     } else {
-        match ritk_io::scan_dicom_path(path) {
-            Ok(series) => load_volume_from_scanned_series(series)?,
+        match ritk_io::scan_dicom_path_with_budget(path, disk_budget()) {
+            Ok(series) => load_disk_series(series)?,
             Err(error) => standalone_selection(path)
                 .ok_or(error)
                 .context("failed to scan DICOM input")??,
@@ -432,7 +436,8 @@ fn standalone_selection(path: &Path) -> Option<Result<LoadedVolume>> {
     if !path.is_dir() {
         return None;
     }
-    let entries = ritk_io::DicomStudyCatalog::display_entries(path).ok()?;
+    let entries =
+        ritk_io::DicomStudyCatalog::display_entries_with_budget(path, disk_budget()).ok()?;
     let [entry] = entries.as_slice() else {
         return None;
     };
