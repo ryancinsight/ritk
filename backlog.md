@@ -1,8 +1,8 @@
 # RITK execution backlog
 
-[minor] [ritk-io 0.21.0 and 23 companion libraries](CHANGELOG.md#ritk-libraries-for-ritk-io-0210) are published. Both [registry consumers](docs/ritk-stable-qualification.md#ritk-io-0210-and-coordinated-libraries) pass. For the [next provider upgrade](https://github.com/ryancinsight/ritk/issues/1922), compare against these versions and preserve the single Mesh type across Helios and VTK.
+[patch] ritk-io 0.22.1 — [Distinguish invalid totals from missing Enhanced PET members](https://github.com/ryancinsight/ritk/issues/1966). Verify the registry consumer after the [0.22.0 cohort](https://github.com/ryancinsight/ritk/pull/1953). Preserve [the prior consumers](docs/ritk-stable-qualification.md#ritk-io-0210-and-coordinated-libraries) and the single Mesh type across Helios and VTK.
 
-[minor] AsterSlice 0.20.0 — [Frame-qualified Enhanced PET comparison](backlog/RITK-SNAP-NATIVE-FUSION-001.md) uses the locked ritk-io 0.21.0 reader. [Open acquisitions](scripts/qualify_pet/README.md) and [desktop downloads](docs/ritk-stable-qualification.md#asterslice-0200-enhanced-pet-comparison) pass. Seek a [scanner-exported pair](https://github.com/ryancinsight/ritk/issues/1929).
+[minor] AsterSlice 0.20.0 — [Frame-qualified Enhanced PET comparison](backlog/RITK-SNAP-NATIVE-FUSION-001.md) uses the locked ritk-io 0.21.0 reader. [Open acquisitions](scripts/qualify_pet/README.md) and [desktop downloads](docs/ritk-stable-qualification.md#asterslice-0200-enhanced-pet-comparison) pass. The [IDC v26 instance search](scripts/qualify_pet/discovery/README.md) found no Enhanced PET. Seek a [scanner-exported pair](https://github.com/ryancinsight/ritk/issues/1929).
 
 [patch] AsterSlice 0.19.1 — [Desktop downloads and illustrated manual](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.19.1) include [streaming import](docs/ritk-stable-qualification.md#asterslice-0191-folder-progress), [direct file selection](gap_audit.md#direct-dicom-member-selection) and [PET edits](gap_audit.md#pet-region-edits). Check Windows 10 and compare directly with RadiAnt. Qualify ritk-io 0.21.0 separately under [#1899](https://github.com/ryancinsight/ritk/issues/1899).
 
@@ -162,7 +162,7 @@ Begin at the AsterSlice 0.4.0 candidate. Each active minor has ten separately ch
 <a id="RITK-SNAP-NATIVE-DYNAMIC-001"></a>- [RITK-SNAP-NATIVE-DYNAMIC-001](backlog/RITK-SNAP-NATIVE-DYNAMIC-001.md) — Add time-intensity curves and DSA — todo
 <a id="RITK-SNAP-NATIVE-EXPORT-001"></a>- [RITK-SNAP-NATIVE-EXPORT-001](backlog/RITK-SNAP-NATIVE-EXPORT-001.md) — Export and copy displayed images — todo
 <a id="RITK-SNAP-NATIVE-FILTERS-001"></a>- [RITK-SNAP-NATIVE-FILTERS-001](backlog/RITK-SNAP-NATIVE-FILTERS-001.md) — Apply image filters natively — todo
-<a id="RITK-SNAP-NATIVE-FUSION-001"></a>- [RITK-SNAP-NATIVE-FUSION-001](backlog/RITK-SNAP-NATIVE-FUSION-001.md) — Fuse series and read SUV natively — preview published, follow-ups open [minor]
+<a id="RITK-SNAP-NATIVE-FUSION-001"></a>- [RITK-SNAP-NATIVE-FUSION-001](backlog/RITK-SNAP-NATIVE-FUSION-001.md) — Fuse series and read SUV natively [minor]. Resolve the [large multiframe limit](https://github.com/ryancinsight/ritk/issues/1965) before testing registration with larger open studies.
 <a id="RITK-SNAP-NATIVE-LOAD-001"></a>- [RITK-SNAP-NATIVE-LOAD-001](backlog/RITK-SNAP-NATIVE-LOAD-001.md) — [minor] 0.7.0 links ready series during indexed import. Windows folder selection passed. Verify the Mac folder dialogs next.
 <a id="RITK-SNAP-NATIVE-INPUT-PARITY-001"></a>- [RITK-SNAP-NATIVE-INPUT-PARITY-001](backlog/RITK-SNAP-NATIVE-INPUT-PARITY-001.md) — Finish native input parity — todo
 <a id="RITK-SNAP-NATIVE-OPEN-001"></a>- [RITK-SNAP-NATIVE-OPEN-001](backlog/RITK-SNAP-NATIVE-OPEN-001.md) — Open files, archives and drops natively — todo

@@ -1,0 +1,39 @@
+name: AsterSlice open PET discovery
+
+on:
+  pull_request:
+    paths: &discovery
+      - 'scripts/qualify_pet/discovery/**'
+      - '.github/workflows/asterslice-pet-discovery.yml'
+  push:
+    branches: [main]
+    paths: *discovery
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  instances:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - name: Read the pinned public IDC instance snapshot
+        working-directory: scripts/qualify_pet/discovery
+        run: |
+          echo 'pyarrow==27.0.0 --hash=sha256:21cd19d77ca7c8a448bca363470416e146044a275e979388f403b976fc74817d' |
+            python -m pip install --only-binary=:all: --require-hashes -r /dev/stdin
+          python test_idc.py -v
+          python audit_idc.py > "$RUNNER_TEMP/idc-pet.json"
+          cat "$RUNNER_TEMP/idc-pet.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: idc-pet-${{ github.sha }}
+          path: ${{ runner.temp }}/idc-pet.json
+          if-no-files-found: error

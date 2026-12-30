@@ -1,0 +1,35 @@
+# Measured Enhanced PET rejection and display values
+
+Balcerzyk M. [FDG and NaBF4 PET DICOM files of rat thyroid tumor study](https://doi.org/10.5281/zenodo.3968290)
+([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). Use Python 3.13,
+pydicom 3.0.2 and NumPy 2.6.0. Keep the original ZIP outside the checkout.
+The [oracle](verify.py) pins its SHA-256 and each unmodified DICOM member.
+
+```sh
+curl -fL https://zenodo.org/api/records/3968290/files/BF4FDGrat0121.zip/content -o "$DATA/study.zip"
+cargo build --locked -p ritk-snap --bin asterslice --example qualify_pmod
+BIN="${CARGO_TARGET_DIR:-target}/debug"
+python scripts/qualify_pet/pmod/verify.py "$BIN/asterslice" "$BIN/examples/qualify_pmod" "$DATA/study.zip"
+```
+
+PMOD 3.302 wrote both PET objects as DERIVED. Frame k has dimension
+indices [k, 1] for stack and time. Reference time is 916 seconds into
+a 1,832-second acquisition. Elapsed times since injection are 2,318 and
+8,458 seconds. The nominal CT planes run in reverse. Matching counts
+and positions cannot establish registration across distinct studies
+with empty CT frame references.
+
+The [reader check](../../../crates/ritk-snap/examples/qualify_pmod.rs)
+bounds the input to one object and the output to two display-width
+carriers plus a packed mask. At 1,078 frames, all 126,087,192 display
+values match the independent per-plane transform by SHA-256. The exact
+workspace fits and one byte less fails. UCUM `{SUV}` leaves normalization
+unspecified. No SUVbw volume is available. At 1,180 frames the declared
+[concatenation total](https://dicom.nema.org/medical/dicom/current/output/chtml/part03/sect_C.7.6.16.html)
+of one triggers rejection.
+
+At the desktop's default 64 MiB per member, both orders stop during
+discovery. The test requires the precise refusal, empty standard output,
+no capture and unchanged files. No registration or ROI is reached.
+Dispatch AsterSlice Windows registration with `pmod=true` to publish
+the two aggregate results. [Scanner qualification remains open](https://github.com/ryancinsight/ritk/issues/1929).

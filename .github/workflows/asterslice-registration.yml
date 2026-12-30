@@ -42,6 +42,11 @@ on:
     branches: [main]
     paths: *asterslice-registration-paths
   workflow_dispatch:
+    inputs:
+      pmod:
+        description: Check both open PMOD studies against the native reader and desktop
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -233,3 +238,24 @@ jobs:
           path: target/release/asterslice.exe
           if-no-files-found: error
           retention-days: 14
+
+      - if: github.event_name == 'workflow_dispatch' && inputs.pmod
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - name: Check original Zenodo 3968290 objects
+        if: github.event_name == 'workflow_dispatch' && inputs.pmod
+        shell: bash
+        run: |
+          python -m pip install --only-binary=:all: numpy==2.6.0 pydicom==3.0.2
+          cargo build --locked --release -p ritk-snap --example qualify_pmod
+          curl --fail --location --retry 2 --max-time 240 -o "$RUNNER_TEMP/study.zip" \
+            https://zenodo.org/api/records/3968290/files/BF4FDGrat0121.zip/content
+          python scripts/qualify_pet/pmod/verify.py target/release/asterslice.exe \
+            target/release/examples/qualify_pmod.exe "$RUNNER_TEMP/study.zip" | tee pmod.json
+      - if: github.event_name == 'workflow_dispatch' && inputs.pmod
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pmod-${{ github.sha }}
+          path: pmod.json
+          if-no-files-found: error

@@ -1,5 +1,11 @@
 # RITK stable-release qualification record
 
+### ritk-io 0.22.1
+
+- [x] [patch] Reproduce [#1966](https://github.com/ryancinsight/ritk/issues/1966) with the 1,180-frame [PMOD export](https://doi.org/10.5281/zenodo.3968290). Check each member independently with [absent, invalid, matching and mismatched totals](../crates/ritk-io/src/format/dicom/multiframe/tests/pet_reference/concatenation.rs). Retain the measured values on accepted prefixes and pairs.
+- [x] [patch] Compare 0.22.0 at `97592ff6b` against the patch with cargo-semver-checks 0.51.0. All 229 executed checks pass, 31 skip. The local reader suite passes 913 tests with one skipped, six doctests pass and three are ignored.
+- [ ] [patch] Verify the published 0.22.1 archive and repeat both open-object checks with a registry-only client.
+
 ### ritk-io 0.21.0 and coordinated libraries
 
 - [x] [patch] Preserve all 28 prior consumer versions separately from the [release map](../.github/workflows/rust-release.yml). Check the [new public types](../scripts/packaged_surface.rs) in a separate process.
@@ -14,6 +20,11 @@
 - [x] [patch] Fresh Cargo projects without patches passed the previous 28-library and current 32-library checks. With [unpinned providers](https://github.com/ryancinsight/ritk/issues/1920#issuecomment-8207066728), Helios Math, Filter, I/O and VTK resolve one Mesh 0.14.2. The [two surfaces](../scripts/packaged_surface.rs) matched −7 and −5 mm. The original `redistance_sample` import returned −0.5 and +0.5 mm with Filter 0.11.0.
 - [x] [patch] The [public I/O consumer](https://github.com/ryancinsight/ritk/issues/1899#issuecomment-8207066013) preserved phase masks and 4 and 7 mm origins on synthetic Part 10 data. Lossless RLE and JPEG-LS rejected 39 bytes and accepted the required 40.
 
+### AsterSlice open PET discovery
+
+- [x] [patch] Reconcile the [instance audit](../scripts/qualify_pet/discovery/README.md) with 58,908,561 IDC v26 objects. Two independent reads agree on all 40 class totals. No .130 objects occur in this snapshot.
+- [ ] [minor] Qualify [an open scanner-exported pair](https://github.com/ryancinsight/ritk/issues/1929) with matched anatomy, a verified spatial reference, both fusion orders and independent uptake values.
+
 ### AsterSlice 0.20.0 Enhanced PET comparison
 
 - [x] [minor] The 97 focused tests exercise decoded plane evidence, malformed and mixed grids, both fusion orders, pane labels and retained measurements with [reader](../crates/ritk-io/src/format/dicom/multiframe/tests/pet_reference.rs) and [desktop](../crates/ritk-snap/src/presentation/native_session/fusion/tests/enhanced.rs) tests. All passed after review, including signed half-pixel ties, loss of calibration and window edits on padding-only planes. The functional group pointer regression rejects the 32 previously admitted combinations of axis, ownership defect and selected phase.
@@ -23,6 +34,8 @@
 - [x] [minor] In [the Apple silicon package](https://github.com/ryancinsight/ritk/actions/runs/52610356786) at 1280 × 800, a 16 × 16 screen-pixel drag in the FDG blend touched 650 CT pixels or 420 PET pixels. The respective SUVbw means and maxima matched the original files at 1.358 and 2.023, 1.471 and 2.868. The RIDER source changed 76,473 image pixels between gates 1 and 2 and restored them on return. In both orders the edited pane stayed on gate 1 through maximization and resizing to 900 pixels wide. After restoring the original width, every pixel in the edited pane matched its original value.
 - [x] [minor] [Windows verification](https://github.com/ryancinsight/ritk/actions/runs/52618200159) binds the tested EXE to build 52610356786 and commit `6085c30c2`. Check both phantom series, fusion controls and independent readback of Basic and Strict exports.
 - [x] [minor] Match all four [CI-published files](https://github.com/ryancinsight/ritk/actions/runs/52626302818) byte for byte on [fresh download](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.20.0). Repeat both orders on the five open studies in the downloaded Mac app. The Windows executable matches the portable test receipt. [Library publication](https://github.com/ryancinsight/ritk/issues/1899) has its own release process.
+
+- [x] [patch] In the [open PMOD study](../scripts/qualify_pet/pmod/README.md), the Mac preview rejects both fusion orders for each pair at discovery. A fresh ritk-io 0.21.0 consumer matches all 126,087,192 display samples from the first object and rejects the second object's single-member total. Neither PET object establishes scanner export.
 
 ### AsterSlice 0.19.1 folder progress
 
