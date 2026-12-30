@@ -4,7 +4,7 @@
 
 - [x] [patch] Reproduce [#1966](https://github.com/ryancinsight/ritk/issues/1966) with the 1,180-frame [PMOD export](https://doi.org/10.5281/zenodo.3968290). Check each member independently with [absent, invalid, matching and mismatched totals](../crates/ritk-io/src/format/dicom/multiframe/tests/pet_reference/concatenation.rs). Retain the measured values on accepted prefixes and pairs.
 - [x] [patch] Compare 0.22.0 at `97592ff6b` against the patch with cargo-semver-checks 0.51.0. All 229 executed checks pass, 31 skip. The local reader suite passes 913 tests with one skipped, six doctests pass and three are ignored.
-- [ ] [patch] Verify the published 0.22.1 archive and repeat both open-object checks with a registry-only client.
+- [x] [patch] Match [CI publication](https://github.com/ryancinsight/ritk/actions/runs/52689783636/job/163106795251), tag `ritk-io-v0.22.1` and [registry archive](https://crates.io/crates/ritk-io/0.22.1) to `3299cba06`. SHA-256 `7c05b6a375b9baca37bd8bef2045ac6b34f00e2361125feba09ff764ebe67181` matches the index. A [fresh client](https://github.com/ryancinsight/ritk/issues/1966#issuecomment-8213738353) resolved 481 registry packages, matched all 126,087,192 transformed samples and reported the invalid total of one on the 1,180-frame object.
 
 ### ritk-io 0.21.0 and coordinated libraries
 
@@ -36,7 +36,7 @@
 - [x] [minor] Match all four [CI-published files](https://github.com/ryancinsight/ritk/actions/runs/52626302818) byte for byte on [fresh download](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.20.0). Repeat both orders on the five open studies in the downloaded Mac app. The Windows executable matches the portable test receipt. [Library publication](https://github.com/ryancinsight/ritk/issues/1899) has its own release process.
 
 - [x] [patch] In the [open PMOD study](../scripts/qualify_pet/pmod/README.md), the Mac preview rejects both fusion orders for each pair at discovery. A fresh ritk-io 0.21.0 consumer matches all 126,087,192 display samples from the first object and rejects the second object's single-member total. Neither PET object establishes scanner export.
-- [ ] [patch] Verify [resumed transfer](https://github.com/ryancinsight/ritk/issues/1971) against the original SHA-256 and both PMOD cases with Windows registration dispatched using `pmod=true`.
+- [x] [patch] The [Windows source build](https://github.com/ryancinsight/ritk/actions/runs/52696010333/job/163083867549) at `4cf2913c5` used workspace ritk-io 0.22.1. With `pmod=true` the job recovered 173,878,276 remaining bytes after a timeout and HTTP 504. All 461,018,269 archive bytes passed the pinned SHA-256 check. The [aggregate results](https://github.com/ryancinsight/ritk/actions/runs/52696010333/artifacts/18220027384) matched macOS. Both orders stopped at the 64 MiB discovery limit for both pairs. Neither reached registration or ROI measurement.
 
 ### AsterSlice 0.19.1 folder progress
 
