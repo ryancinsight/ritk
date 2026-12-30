@@ -1,9 +1,14 @@
 //! Bounded reader check for the two unmodified PET objects in Zenodo 3968290.
 //! See scripts/qualify_pet/pmod for the independent Python oracle.
 use anyhow::{ensure, Context, Result};
-use ritk_io::{load_enhanced_pet_volumes_from_bytes, DicomReadBudget, EnhancedPetCoordinate};
+use ritk_dicom::FileReadCancel;
+use ritk_io::{
+    load_enhanced_pet_volumes_from_bytes, scan_dicom_part10_owned_with_budget, DicomReadBudget,
+    EnhancedPetCoordinate,
+};
 use sha2::{Digest, Sha256};
 use std::io::{self, Read, Write};
+use std::sync::{atomic::AtomicBool, Arc};
 use tracing::info_span;
 
 fn main() -> Result<()> {
@@ -28,18 +33,49 @@ fn main() -> Result<()> {
     // Two display-width carriers and one packed padding bit per voxel,
     // rounded up to a whole mask word. Keep depth and element ceilings.
     let workspace = 2 * samples * size_of::<f32>() + samples.div_ceil(64) * size_of::<u64>();
-    let decode = |limit| {
-        let mut parser = DicomReadBudget::DEFAULT.parser();
-        parser.max_alloc_bytes = bytes.len();
-        let budget = DicomReadBudget::try_new_with_max_instances(parser, bytes.len(), limit, 1)?;
-        load_enhanced_pet_volumes_from_bytes("PT.dcm", &bytes, &budget)
+    let mut parser = DicomReadBudget::DEFAULT.parser();
+    let length = bytes.len();
+    parser.max_alloc_bytes = length;
+    let budget = |limit| DicomReadBudget::try_new_with_max_instances(parser, length, limit, 1);
+
+    // Admission consumes the original Part 10 allocation. Decode only the
+    // retained object, so a second read cannot conceal lost or replaced data.
+    let original = bytes.as_ptr();
+    let mut series = info_span!("act", depth, operation = "scan").in_scope(|| {
+        scan_dicom_part10_owned_with_budget(vec![("PT.dcm".into(), bytes)], &budget(workspace)?)
+    })?;
+    let [slice] = series.metadata.slices.as_mut_slice() else {
+        anyhow::bail!("expected a single retained instance");
     };
+    let bytes = slice
+        .part10_bytes
+        .take()
+        .context("missing retained payload")?;
+    ensure!(bytes.as_ptr() == original && bytes.len() == length);
+    ensure!(slice.sop_class_uid.as_deref() == Some("1.2.840.10008.5.1.4.1.1.130"));
+    let decode = |limit| load_enhanced_pet_volumes_from_bytes("PT.dcm", &bytes, &budget(limit)?);
+    if depth == 1078 {
+        let cancelled = info_span!("act", depth, operation = "cancel").in_scope(|| {
+            let _guard = FileReadCancel::install(Arc::new(AtomicBool::new(true)));
+            ensure!(FileReadCancel::is_cancelled());
+            decode(workspace)
+        });
+        let error = cancelled.err().context("ignored cancellation")?;
+        ensure!(
+            error
+                .chain()
+                .any(|cause| cause.to_string() == "DICOM decode cancelled"),
+            "{error:#}"
+        );
+        ensure!(!FileReadCancel::is_cancelled());
+    }
     let result = info_span!("act", depth, workspace).in_scope(|| decode(workspace));
     let _assert = info_span!("assert").entered();
     if depth == 1180 {
         let error = result.err().context("admitted invalid concatenation")?;
         ensure!(
-            error.to_string().contains("In-concatenation Total Number"),
+            error.to_string()
+                == "Enhanced PET In-concatenation Total Number must exceed one, got 1",
             "{error:#}"
         );
         writeln!(io::stdout().lock(), "invalid-concatenation")?;

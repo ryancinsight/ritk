@@ -20,7 +20,10 @@ and positions cannot establish registration across distinct studies
 with empty CT frame references.
 
 The [reader check](../../../crates/ritk-snap/examples/qualify_pmod.rs)
-bounds the input to one object and the output to two display-width
+passes the original Part 10 allocation to the strict scanner, checks
+the retained allocation and decodes its contents. On the readable object
+it requires cancellation to stop decoding, then repeats the decode after
+the guard drops. It bounds input to one object and output to two display-width
 carriers plus a packed mask. At 1,078 frames, all 126,087,192 display
 values match the independent per-plane transform by SHA-256. The exact
 workspace fits and one byte less fails. UCUM `{SUV}` leaves normalization
@@ -38,6 +41,12 @@ object has an invalid concatenation total even before its two output
 buffers would exceed 1 GiB. Neither case qualifies scanner export.
 Dispatch AsterSlice Windows registration with `pmod=true` to publish
 the two aggregate results. [Scanner qualification remains open](https://github.com/ryancinsight/ritk/issues/1929).
+
+The [package check](portable.sh) runs against the app extracted from
+the Apple silicon ZIP and the inventory-verified Windows executable.
+It overlaps the download with the native fixture suite. Either failure
+blocks publication. Both jobs retain the aggregate results in their logs.
+The source images stay outside the package and evidence directories.
 
 On Linux, repeat the two CT-first attempts in separate concurrent native
 processes. Run `python scripts/qualify_pet/pmod/pressure.py "$BIN/asterslice" "$DATA/study.zip"`.

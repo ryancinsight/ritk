@@ -2182,7 +2182,7 @@ no DICOM parser, decoded study,
 or clinical resource. Métis supplies the packaging tool and Windows Installer
 authoring; the viewer binary remains the RITK-owned DICOM implementation.
 
-For the [desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.10.1),
+For the historical [0.10.1 desktop preview](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.10.1),
 use RITK at the tagged revision and Métis at the revision in Cargo.lock
 (`9dfc483fb274394124ac8aea510f90e96ba9e7c3`). The packaged app uses
 the Métis icon. On Windows the CLI links the icon group into the portable

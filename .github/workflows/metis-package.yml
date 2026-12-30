@@ -101,6 +101,8 @@ jobs:
         with:
           toolchain: 1.97.0
       - run: python3 -m pip install -r ritk/scripts/requirements-test.txt
+      - run: >-
+          python3 -m pip install --only-binary=:all: numpy==2.6.0 pydicom==3.0.2
       - run: bash ritk/scripts/preview_macos.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -235,7 +237,7 @@ jobs:
           toolchain: 1.97.0
       - name: Install the fixture writer and native client readers
         run: >-
-          python -m pip install --only-binary=:all: pywin32==312 Pillow==12.1.1 pydicom==3.0.2
+          python -m pip install --only-binary=:all: pywin32==312 Pillow==12.1.1 pydicom==3.0.2 numpy==2.6.0
       - name: Check the hash, shell icon and signature of the standalone download
         run: |
           $inventory = Get-Content package/inventory.json -Raw | ConvertFrom-Json
@@ -273,8 +275,9 @@ jobs:
             & $env:APP_EXE --metis-native --capture $frame --capture-application "test_data/$study/DICOM" | Out-Null
             if ($LASTEXITCODE -ne 0 -or !(Test-Path $frame)) { throw "Unable to open $study" }
           }
-      - name: Validate source panes and fusion in the portable EXE
-        run: python scripts/metis_synthetic.py --native "$env:APP_EXE"
+      - name: Validate source panes, fusion and original PMOD refusals in the portable EXE
+        shell: bash
+        run: bash scripts/qualify_pet/pmod/portable.sh "$APP_EXE"
       - name: Bind the successful tests to the verified executable and package run
         run: |
           @{

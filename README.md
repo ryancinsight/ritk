@@ -97,7 +97,8 @@ a single DICOM file, a `DICOMDIR` file, or a NIfTI, MetaImage, NRRD, or FreeSurf
 I/O in `ritk-io` and presentation logic in `ritk-snap`, with a vertical module
 split for input path normalization, hanging-protocol selection, series
 discovery, metadata row construction, session snapshot persistence, rendering,
-and tools. AsterSlice 0.20.0 uses Métis for Windows, macOS and Linux.
+and tools. AsterSlice 0.20.1 uses Métis for Windows, macOS and Linux.
+The [native reader](crates/ritk-snap/src/dicom/study_open.md#large-native-dicom-files) applies a 320 MiB limit per DICOM file.
 [Compare PET, CT and MR series](docs/manual/viewer.md#fuse-two-series-and-read-pet-uptake)
 with independent display settings, [frame-qualified Enhanced PET](scripts/qualify_pet/README.md) and calibrated SUVbw region measurements.
 Linux supports X11 and Wayland. Install Zenity for file and folder dialogs.
