@@ -984,7 +984,7 @@ source-qualified measurements, and frame codecs. PET dimension and
 concatenation validation now read the native dataset. Stored pixel
 calibration stays independent of display rescale. The decay path
 validates full civil timestamps and computes offsets before converting
-elapsed time into Aequitas time. [PMOD inputs](scripts/qualify_pet/pmod/README.md) expose [admission limits](https://github.com/ryancinsight/ritk/issues/1965) and [an inaccurate diagnostic](https://github.com/ryancinsight/ritk/issues/1966).
+elapsed time into Aequitas time. [Windows](https://github.com/ryancinsight/ritk/actions/runs/52688950768) lost up to 385,577,353 bytes per retry. Resume the verified [PMOD download](scripts/qualify_pet/pmod/README.md) within three bounded attempts. The original files expose [admission limits](https://github.com/ryancinsight/ritk/issues/1965) and [an inaccurate diagnostic](https://github.com/ryancinsight/ritk/issues/1966).
 
 The 0.5 lock uses public compatibility commits for Apollo, Coeus, and
 Hephaestus. Locked all-feature metadata resolves one registry Aequitas
