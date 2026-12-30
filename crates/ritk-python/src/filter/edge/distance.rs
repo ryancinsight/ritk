@@ -4,6 +4,7 @@ use crate::errors::{RitkPyError, RitkResult};
 use crate::image::{into_py_image, PyImage};
 use coeus_core::MoiraiBackend;
 use pyo3::prelude::*;
+use ritk_filter::reinitialize_level_set::LevelSetBoundary;
 use ritk_filter::{
     ApproximateSignedDistanceMapFilter, IsoContourDistanceFilter, ReinitializeLevelSetFilter,
     ZeroCrossingBasedEdgeDetectionFilter,
@@ -121,7 +122,8 @@ pub fn approximate_signed_distance_map(
 /// `SimpleITK.ReinitializeLevelSet` (full-band).
 ///
 /// Locates the zero level set and fast-marches unit speed outward/inward, giving
-/// `+distance` outside and `-distance` inside.
+/// `+distance` outside and `-distance` inside. Exact-level samples seed
+/// only the inside. An unseeded side retains ITK's signed full-band limit.
 ///
 /// Args:
 ///     image:           Input level-set PyImage.
@@ -140,7 +142,7 @@ pub fn reinitialize_level_set(
     let backend = MoiraiBackend;
     py.detach(|| {
         ReinitializeLevelSetFilter::new(level_set_value)
-            .apply_native(native.as_ref(), &backend)
+            .apply_native_with_boundary(native.as_ref(), &backend, LevelSetBoundary::Itk)
             .map_err(|e| RitkPyError::runtime(e.to_string()))
     })
     .map(into_py_image)

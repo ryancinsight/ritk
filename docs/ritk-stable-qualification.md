@@ -1,5 +1,17 @@
 # RITK stable-release qualification record
 
+### ritk-io 0.21.0 and coordinated libraries
+
+- [x] [patch] Preserve all 28 prior consumer versions separately from the [release map](../.github/workflows/rust-release.yml). Check the [new public types](../scripts/packaged_surface.rs) in a separate process.
+- [x] [patch] Reproduce the missing positive front on `66fd6c363`. At 2 mm pitch the [public test](../crates/ritk-filter/tests/front_contract.rs) returns 0 instead of 2 mm beside the interface.
+- [x] [patch] Verify that Helios Math and VTK share the same Mesh 0.14.2 registry package. A second package identity [fails qualification](https://github.com/ryancinsight/ritk/actions/runs/52593572249/job/162741030073).
+- [x] [patch] On both host and native APIs, recover the exact signed distances at and between sample centres. Preserve an impassable zero-speed barrier.
+- [x] [minor] Before [#1936](https://github.com/ryancinsight/ritk/pull/1936), all 24 [archive comparisons](https://github.com/ryancinsight/ritk/actions/runs/52596334976/job/162768305729) and both [physical isosurfaces](https://github.com/ryancinsight/ritk/actions/runs/52596334976/job/162750680628) passed. A separate consumer recovered the phase masks in order 0, 3, 1, 2, 0 and rejected a 39-byte budget where 40 bytes are required for compressed PET.
+- [x] [minor] At `efc144c9d`, the SimpleITK sphere and six analytical line tests failed on a local Python 3.11 wheel. With separate boundary conventions all seven passed against SimpleITK 2.5.8 and all three Rust front tests passed. The maximum sphere difference fell from 1.8939818 to 0.000000477 with the original 0.0001 limit.
+- [x] [minor] At `a290c9ad8`, the [24 archives](https://github.com/ryancinsight/ritk/actions/runs/52620423840/job/162833251255) and [version boundaries](https://github.com/ryancinsight/ritk/actions/runs/52620423840/job/162893073112) pass. The patch audit reported the external re-export of `redistance_sample` missing. Filter advances to 0.11 and a direct consumer on both minor lines recovered ±0.5 mm at the original import path. Confirm the same call on publication.
+- [x] [minor] The combined reader passed [8,407 Ubuntu tests](https://github.com/ryancinsight/ritk/actions/runs/52620423346/job/162908341060) with 77 skipped. The [wheel suite](https://github.com/ryancinsight/ritk/actions/runs/52620423346/job/162900900263) passed 1,406 with 37 skipped and one unexpected pass. The Mac archive consumer checked the phase masks, compressed budget and 4 and 7 mm acquired plane locations. The [Windows NVIDIA host](https://github.com/ryancinsight/atlas/actions/runs/52620476283) passed the transform checks.
+- [ ] [patch] Verify archive checksums, Git tags and the same consumer with only registry sources after publication.
+
 ### AsterSlice 0.20.0 Enhanced PET comparison
 
 - [x] [minor] The 97 focused tests exercise decoded plane evidence, malformed and mixed grids, both fusion orders, pane labels and retained measurements with [reader](../crates/ritk-io/src/format/dicom/multiframe/tests/pet_reference.rs) and [desktop](../crates/ritk-snap/src/presentation/native_session/fusion/tests/enhanced.rs) tests. All passed after review, including signed half-pixel ties, loss of calibration and window edits on padding-only planes. The functional group pointer regression rejects the 32 previously admitted combinations of axis, ownership defect and selected phase.
@@ -149,7 +161,7 @@ Forcing a minor comparison with default features found one change in ritk-io,
 
 - [x] [patch] Compare [registration and camera fits](../scripts/bench/rigid.py) against `062399e85`. At `deabf87f5` all 27 extracted tests and ten paired timing cases passed on Apple silicon. Successful means, landmark fits and refits requested no heap storage. The full trimmed fit still allocates.
 - [x] [patch] The [Linux comparison](https://github.com/ryancinsight/ritk/actions/runs/52519072101/job/162483889377) passed before merging #1908.
-- [ ] [patch] Qualify the registration 0.61.1 and spatial 0.10.1 registry consumer before publishing dependents.
+- [ ] [patch] Qualify the registration 0.62.0 and spatial 0.10.1 registry consumer before publishing dependents.
 
 ### Scalar color mapping
 

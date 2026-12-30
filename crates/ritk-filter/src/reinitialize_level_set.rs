@@ -15,7 +15,8 @@
 //! Then [`FastMarchingFilter`] propagates unit speed
 //! from the *outside* seeds (`centerVal > 0`) and the *inside* seeds
 //! (`centerVal <= 0`); the output is `+T_out` on outside voxels and `-T_in` on
-//! inside voxels: a signed distance to the level set. Float-exact to SimpleITK.
+//! inside voxels. [LevelSetBoundary] controls which fronts own an exact
+//! sample. Strict edge cuts and the propagation equation are identical.
 
 use anyhow::{ensure, Result};
 use ritk_image::tensor::Backend;
@@ -43,6 +44,18 @@ fn validate_finite_input(values: &[f32], level: f64) -> Result<()> {
     Ok(())
 }
 
+/// Ownership of samples equal to the chosen iso-value.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LevelSetBoundary {
+    /// Both fronts start at an exact crossing. This gives the physical
+    /// distance on either side of a grid-aligned plane.
+    #[default]
+    Shared,
+    /// Match SimpleITK full-band reinitialization. An exact zero is inside.
+    /// Only strict sign changes seed the outside front.
+    Itk,
+}
+
 /// Reinitialize a level-set image to a signed distance function.
 #[derive(Debug, Clone, Default)]
 pub struct ReinitializeLevelSetFilter {
@@ -64,107 +77,21 @@ impl ReinitializeLevelSetFilter {
     /// non-finite, because sign classification and crossing interpolation are
     /// undefined for NaN and infinity.
     pub fn apply<B: Backend>(&self, image: &Image<f32, B, 3>) -> Result<Image<f32, B, 3>> {
+        self.apply_with_boundary(image, LevelSetBoundary::Shared)
+    }
+
+    /// Reinitialize with explicit ownership of exact level samples.
+    ///
+    /// # Errors
+    ///
+    /// Rejects a non-finite level or sample as in [Self::apply].
+    pub fn apply_with_boundary<B: Backend>(
+        &self,
+        image: &Image<f32, B, 3>,
+        boundary: LevelSetBoundary,
+    ) -> Result<Image<f32, B, 3>> {
         let (vals, dims) = extract_vec_infallible(image);
-        validate_finite_input(&vals, self.level_set_value)?;
-        let [nz, ny, nx] = dims;
-        let n = nz * ny * nx;
-        let sp = image.spacing(); // [sz, sy, sx]
-        let level = self.level_set_value;
-        let idx = |z: usize, y: usize, x: usize| (z * ny + y) * nx + x;
-        let cval = |i: usize| vals[i] as f64 - level;
-
-        let (mut out_pts, mut out_vals) = (Vec::new(), Vec::new());
-        let (mut in_pts, mut in_vals) = (Vec::new(), Vec::new());
-
-        // Per-axis (dz, dy, dx) and its spacing index.
-        let axes: [([i64; 3], usize); 3] = [([1, 0, 0], 0), ([0, 1, 0], 1), ([0, 0, 1], 2)];
-
-        for z in 0..nz {
-            for y in 0..ny {
-                for x in 0..nx {
-                    let i = idx(z, y, x);
-                    let cv = cval(i);
-                    if cv == 0.0 {
-                        in_pts.push([z, y, x]);
-                        in_vals.push(0.0);
-                        continue;
-                    }
-                    let inside = cv <= 0.0;
-                    let mut node = [f64::MAX; 3];
-                    for (j, (d, spj)) in axes.iter().enumerate() {
-                        let mut best = f64::MAX;
-                        for s in [-1i64, 1] {
-                            let (zz, yy, xx) = (
-                                z as i64 + s * d[0],
-                                y as i64 + s * d[1],
-                                x as i64 + s * d[2],
-                            );
-                            if zz < 0
-                                || yy < 0
-                                || xx < 0
-                                || zz >= nz as i64
-                                || yy >= ny as i64
-                                || xx >= nx as i64
-                            {
-                                continue;
-                            }
-                            let nv = cval(idx(zz as usize, yy as usize, xx as usize));
-                            if (nv > 0.0 && inside) || (nv < 0.0 && !inside) {
-                                let dist = cv / (cv - nv) * sp[*spj];
-                                if best > dist {
-                                    best = dist;
-                                }
-                            }
-                        }
-                        node[j] = best;
-                    }
-                    let Some(trial) = seed_distance(node) else {
-                        continue;
-                    };
-                    if inside {
-                        in_pts.push([z, y, x]);
-                        in_vals.push(trial);
-                    } else {
-                        out_pts.push([z, y, x]);
-                        out_vals.push(trial);
-                    }
-                }
-            }
-        }
-
-        // Unit-speed fast marching from each seed set.
-        let speed = rebuild(vec![1.0f32; n], dims, image);
-        let mut out = vec![0.0f32; n];
-        if !out_pts.is_empty() {
-            let t = FastMarchingFilter {
-                trial_points: out_pts,
-                initial_trial_values: out_vals,
-                normalization_factor: 1.0,
-                stopping_value: f64::MAX / 2.0,
-            }
-            .apply(&speed);
-            let (tv, _) = extract_vec_infallible(&t);
-            for i in 0..n {
-                if cval(i) > 0.0 {
-                    out[i] = tv[i];
-                }
-            }
-        }
-        if !in_pts.is_empty() {
-            let t = FastMarchingFilter {
-                trial_points: in_pts,
-                initial_trial_values: in_vals,
-                normalization_factor: 1.0,
-                stopping_value: f64::MAX / 2.0,
-            }
-            .apply(&speed);
-            let (tv, _) = extract_vec_infallible(&t);
-            for i in 0..n {
-                if cval(i) <= 0.0 {
-                    out[i] = -tv[i];
-                }
-            }
-        }
+        let out = self.reinitialize(&vals, dims, image.spacing().to_array(), boundary)?;
         Ok(rebuild(out, dims, image))
     }
 
@@ -183,58 +110,71 @@ impl ReinitializeLevelSetFilter {
         B: coeus_core::ComputeBackend,
         B::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32>,
     {
+        self.apply_native_with_boundary(image, backend, LevelSetBoundary::Shared)
+    }
+
+    /// Reinitialize on the supplied backend with explicit boundary ownership.
+    ///
+    /// # Errors
+    ///
+    /// Rejects the same extraction and non-finite inputs as [Self::apply_native].
+    pub fn apply_native_with_boundary<B>(
+        &self,
+        image: &Image<f32, B, 3>,
+        backend: &B,
+        boundary: LevelSetBoundary,
+    ) -> Result<Image<f32, B, 3>>
+    where
+        B: coeus_core::ComputeBackend,
+        B::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32>,
+    {
         let (vals, dims) = ritk_tensor_ops::native::extract_image_vec(image)?;
-        validate_finite_input(&vals, self.level_set_value)?;
+        let out = self.reinitialize(&vals, dims, image.spacing().to_array(), boundary)?;
+        crate::native_support::rebuild_image(out, dims, image, backend)
+    }
+
+    fn reinitialize(
+        &self,
+        vals: &[f32],
+        dims: [usize; 3],
+        sp: [f64; 3],
+        boundary: LevelSetBoundary,
+    ) -> Result<Vec<f32>> {
+        validate_finite_input(vals, self.level_set_value)?;
         let [nz, ny, nx] = dims;
         let n = nz * ny * nx;
-        let sp = image.spacing();
         let level = self.level_set_value;
         let idx = |z: usize, y: usize, x: usize| (z * ny + y) * nx + x;
-        let cval = |i: usize| vals[i] as f64 - level;
+        let cval = |i: usize| f64::from(vals[i]) - level;
 
         let (mut out_pts, mut out_vals) = (Vec::new(), Vec::new());
         let (mut in_pts, mut in_vals) = (Vec::new(), Vec::new());
-        let axes: [([i64; 3], usize); 3] = [([1, 0, 0], 0), ([0, 1, 0], 1), ([0, 0, 1], 2)];
 
         for z in 0..nz {
             for y in 0..ny {
                 for x in 0..nx {
-                    let i = idx(z, y, x);
-                    let cv = cval(i);
+                    let p = [z, y, x];
+                    let cv = cval(idx(z, y, x));
                     if cv == 0.0 {
-                        in_pts.push([z, y, x]);
+                        in_pts.push(p);
                         in_vals.push(0.0);
+                        if boundary == LevelSetBoundary::Shared {
+                            out_pts.push(p);
+                            out_vals.push(0.0);
+                        }
                         continue;
                     }
-                    let inside = cv <= 0.0;
-                    let mut node = [f64::MAX; 3];
-                    for (j, (d, spj)) in axes.iter().enumerate() {
-                        let mut best = f64::MAX;
-                        for s in [-1i64, 1] {
-                            let (zz, yy, xx) = (
-                                z as i64 + s * d[0],
-                                y as i64 + s * d[1],
-                                x as i64 + s * d[2],
-                            );
-                            if zz < 0
-                                || yy < 0
-                                || xx < 0
-                                || zz >= nz as i64
-                                || yy >= ny as i64
-                                || xx >= nx as i64
-                            {
-                                continue;
-                            }
-                            let nv = cval(idx(zz as usize, yy as usize, xx as usize));
-                            if (nv > 0.0 && inside) || (nv < 0.0 && !inside) {
-                                let dist = cv / (cv - nv) * sp[*spj];
-                                if best > dist {
-                                    best = dist;
-                                }
-                            }
-                        }
-                        node[j] = best;
-                    }
+                    let inside = cv < 0.0;
+                    let adjacent = crate::fast_marching::neighbours(p, dims);
+                    let node = std::array::from_fn(|axis| {
+                        adjacent[axis]
+                            .into_iter()
+                            .flatten()
+                            .map(cval)
+                            .filter(|&nv| if inside { nv > 0.0 } else { nv < 0.0 })
+                            .map(|nv| cv / (cv - nv) * sp[axis])
+                            .reduce(f64::min)
+                    });
                     let Some(trial) = seed_distance(node) else {
                         continue;
                     };
@@ -249,39 +189,30 @@ impl ReinitializeLevelSetFilter {
             }
         }
 
-        let speed = crate::native_support::rebuild_image(vec![1.0f32; n], dims, image, backend)?;
-        let mut out = vec![0.0f32; n];
-        if !out_pts.is_empty() {
-            let t = FastMarchingFilter {
-                trial_points: out_pts,
-                initial_trial_values: out_vals,
-                normalization_factor: 1.0,
-                stopping_value: f64::MAX / 2.0,
-            }
-            .apply_native(&speed, backend)?;
-            let (tv, _) = ritk_tensor_ops::native::extract_image_vec(&t)?;
-            for i in 0..n {
-                if cval(i) > 0.0 {
-                    out[i] = tv[i];
+        let speed = vec![1.0; n];
+        let mut out = vec![0.0; n];
+        for (inside, trial_points, initial_trial_values) in
+            [(false, out_pts, out_vals), (true, in_pts, in_vals)]
+        {
+            let times = (!trial_points.is_empty()).then(|| {
+                FastMarchingFilter {
+                    trial_points,
+                    initial_trial_values,
+                    ..Default::default()
+                }
+                .propagate(&speed, dims, sp)
+            });
+            // Without a trial point, no finite arrival exists on this side.
+            // ITK represents an unreached full-band time by half the largest
+            // finite output value. Zero would create a spurious interface.
+            for (i, value) in out.iter_mut().enumerate() {
+                if (cval(i) <= 0.0) == inside {
+                    let time = times.as_ref().map_or(f32::MAX / 2.0, |t| t[i]);
+                    *value = if inside { -time } else { time };
                 }
             }
         }
-        if !in_pts.is_empty() {
-            let t = FastMarchingFilter {
-                trial_points: in_pts,
-                initial_trial_values: in_vals,
-                normalization_factor: 1.0,
-                stopping_value: f64::MAX / 2.0,
-            }
-            .apply_native(&speed, backend)?;
-            let (tv, _) = ritk_tensor_ops::native::extract_image_vec(&t)?;
-            for i in 0..n {
-                if cval(i) <= 0.0 {
-                    out[i] = -tv[i];
-                }
-            }
-        }
-        crate::native_support::rebuild_image(out, dims, image, backend)
+        Ok(out)
     }
 }
 

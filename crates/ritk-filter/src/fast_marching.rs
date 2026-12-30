@@ -4,7 +4,7 @@
 //!
 //! Ports `itk::FastMarchingImageFilter`. Given a non-negative speed image `F`
 //! and a set of trial (seed) points with initial arrival times, it solves the
-//! Eikonal equation `—–∇T—–·F = 1` by ordered upwind propagation: a min-heap pops
+//! Eikonal equation `‖∇T‖·F = 1` by ordered upwind propagation: a min-heap pops
 //! the smallest tentative arrival time (which is then final), marks it *alive*,
 //! and re-solves each non-alive neighbour.
 //!
@@ -17,8 +17,8 @@
 //! ```
 //!
 //! Because the popped value is final, heap tie-ordering cannot change the
-//! result, so the arrival-time field is deterministic and bit-exact to
-//! `sitk.FastMarching`. Internal arithmetic is `f64` (ITK's solver precision).
+//! result, so the arrival-time field is deterministic.
+//! Internal arithmetic is `f64` (ITK's solver precision).
 //! Voxels never reached keep the large sentinel value.
 
 use ritk_image::tensor::Backend;
@@ -69,106 +69,13 @@ impl FastMarchingFilter {
     /// Solve the arrival-time field for the given speed image.
     pub fn apply<B: Backend>(&self, speed: &Image<f32, B, 3>) -> Image<f32, B, 3> {
         let (spd, dims) = extract_vec_infallible(speed);
-        let [nz, ny, nx] = dims;
-        let n = nz * ny * nx;
-        let sp = [speed.spacing()[0], speed.spacing()[1], speed.spacing()[2]];
-        let nf = self.normalization_factor;
-
-        let idx = |z: usize, y: usize, x: usize| (z * ny + y) * nx + x;
-        let coords = |i: usize| {
-            let z = i / (ny * nx);
-            let r = i % (ny * nx);
-            (z, r / nx, r % nx)
-        };
-
-        // 0 = far, 1 = trial, 2 = alive.
-        let mut label = vec![0u8; n];
-        let mut t = vec![LARGE_VALUE; n];
-        // Min-heap on (arrival-time bits, index); arrival times are ≥ 0 so the
-        // f64 bit pattern is monotonic, giving a correct min-heap via Reverse.
-        let mut heap: BinaryHeap<Reverse<(u64, usize)>> = BinaryHeap::new();
-
-        for (k, &[z, y, x]) in self.trial_points.iter().enumerate() {
-            if z >= nz || y >= ny || x >= nx {
-                continue;
-            }
-            let v = self.initial_trial_values.get(k).copied().unwrap_or(0.0);
-            let i = idx(z, y, x);
-            t[i] = v;
-            label[i] = 1;
-            heap.push(Reverse((v.to_bits(), i)));
-        }
-
-        // Per-axis ±1 neighbour offsets in (z, y, x).
-        let axis_neighbors = |z: usize, y: usize, x: usize, axis: usize| -> [Option<usize>; 2] {
-            let (zi, yi, xi) = (z as isize, y as isize, x as isize);
-            let step = |s: isize| -> Option<usize> {
-                let (mut nz_, mut ny_, mut nx_) = (zi, yi, xi);
-                match axis {
-                    0 => nz_ += s,
-                    1 => ny_ += s,
-                    _ => nx_ += s,
-                }
-                if nz_ < 0
-                    || ny_ < 0
-                    || nx_ < 0
-                    || nz_ >= nz as isize
-                    || ny_ >= ny as isize
-                    || nx_ >= nx as isize
-                {
-                    None
-                } else {
-                    Some(idx(nz_ as usize, ny_ as usize, nx_ as usize))
-                }
-            };
-            [step(-1), step(1)]
-        };
-
-        // Upwind quadratic solve for the arrival time at (z, y, x).
-        let solve = |z: usize, y: usize, x: usize, t: &[f64], label: &[u8]| -> f64 {
-            // Smallest alive neighbour per axis (LARGE_VALUE if none).
-            let mut nodes = [LARGE_VALUE; 3];
-            for (axis, node) in nodes.iter_mut().enumerate() {
-                let mut best = LARGE_VALUE;
-                for ni in axis_neighbors(z, y, x, axis).into_iter().flatten() {
-                    if label[ni] == 2 && t[ni] < best {
-                        best = t[ni];
-                    }
-                }
-                *node = best;
-            }
-            arrival(nodes, sp, spd[idx(z, y, x)] as f64 / nf)
-        };
-
-        while let Some(Reverse((bits, i))) = heap.pop() {
-            if label[i] == 2 {
-                continue; // outdated heap entry
-            }
-            let val = f64::from_bits(bits);
-            if val > self.stopping_value {
-                break;
-            }
-            label[i] = 2; // alive — `t[i]` is now final
-            let (z, y, x) = coords(i);
-            for axis in 0..3 {
-                for ni in axis_neighbors(z, y, x, axis).into_iter().flatten() {
-                    if label[ni] == 2 {
-                        continue;
-                    }
-                    let (nz_, nny, nnx) = coords(ni);
-                    let nv = solve(nz_, nny, nnx, &t, &label);
-                    if nv < t[ni] {
-                        t[ni] = nv;
-                        label[ni] = 1;
-                        heap.push(Reverse((nv.to_bits(), ni)));
-                    }
-                }
-            }
-        }
-
-        let out: Vec<f32> = t.iter().map(|&v| v as f32).collect();
-        rebuild(out, dims, speed)
+        rebuild(
+            self.propagate(&spd, dims, speed.spacing().to_array()),
+            dims,
+            speed,
+        )
     }
+
     /// Coeus-native counterpart to the legacy application method.
     pub fn apply_native<B>(
         &self,
@@ -180,16 +87,20 @@ impl FastMarchingFilter {
         B::DeviceBuffer<f32>: coeus_core::CpuAddressableStorage<f32>,
     {
         let (spd, dims) = ritk_tensor_ops::native::extract_image_vec(speed)?;
+        let out = self.propagate(&spd, dims, speed.spacing().to_array());
+        crate::native_support::rebuild_image(out, dims, speed, backend)
+    }
+
+    pub(super) fn propagate(&self, spd: &[f32], dims: [usize; 3], sp: [f64; 3]) -> Vec<f32> {
         let [nz, ny, nx] = dims;
         let n = nz * ny * nx;
-        let sp = [speed.spacing()[0], speed.spacing()[1], speed.spacing()[2]];
         let nf = self.normalization_factor;
 
         let idx = |z: usize, y: usize, x: usize| (z * ny + y) * nx + x;
         let coords = |i: usize| {
             let z = i / (ny * nx);
             let r = i % (ny * nx);
-            (z, r / nx, r % nx)
+            [z, r / nx, r % nx]
         };
 
         // 0 = far, 1 = trial, 2 = alive.
@@ -210,45 +121,21 @@ impl FastMarchingFilter {
             heap.push(Reverse((v.to_bits(), i)));
         }
 
-        // Per-axis ±1 neighbour offsets in (z, y, x).
-        let axis_neighbors = |z: usize, y: usize, x: usize, axis: usize| -> [Option<usize>; 2] {
-            let (zi, yi, xi) = (z as isize, y as isize, x as isize);
-            let step = |s: isize| -> Option<usize> {
-                let (mut nz_, mut ny_, mut nx_) = (zi, yi, xi);
-                match axis {
-                    0 => nz_ += s,
-                    1 => ny_ += s,
-                    _ => nx_ += s,
-                }
-                if nz_ < 0
-                    || ny_ < 0
-                    || nx_ < 0
-                    || nz_ >= nz as isize
-                    || ny_ >= ny as isize
-                    || nx_ >= nx as isize
-                {
-                    None
-                } else {
-                    Some(idx(nz_ as usize, ny_ as usize, nx_ as usize))
-                }
-            };
-            [step(-1), step(1)]
-        };
-
-        // Upwind quadratic solve for the arrival time at (z, y, x).
-        let solve = |z: usize, y: usize, x: usize, t: &[f64], label: &[u8]| -> f64 {
-            // Smallest alive neighbour per axis (LARGE_VALUE if none).
-            let mut nodes = [LARGE_VALUE; 3];
-            for (axis, node) in nodes.iter_mut().enumerate() {
-                let mut best = LARGE_VALUE;
-                for ni in axis_neighbors(z, y, x, axis).into_iter().flatten() {
-                    if label[ni] == 2 && t[ni] < best {
-                        best = t[ni];
-                    }
-                }
-                *node = best;
+        // Only accepted samples participate in the local upwind equation.
+        // An absent axis contributes no term, even at a singleton boundary.
+        let solve = |i: usize, t: &[f64], label: &[u8]| {
+            let speed = f64::from(spd[i]) / nf;
+            if speed == 0.0 {
+                return None;
             }
-            arrival(nodes, sp, spd[idx(z, y, x)] as f64 / nf)
+            let nodes = neighbours(coords(i), dims).map(|pair| {
+                pair.into_iter()
+                    .flatten()
+                    .filter(|&j| label[j] == 2)
+                    .map(|j| t[j])
+                    .reduce(f64::min)
+            });
+            arrival(nodes, sp, speed)
         };
 
         while let Some(Reverse((bits, i))) = heap.pop() {
@@ -260,26 +147,34 @@ impl FastMarchingFilter {
                 break;
             }
             label[i] = 2; // alive — `t[i]` is now final
-            let (z, y, x) = coords(i);
-            for axis in 0..3 {
-                for ni in axis_neighbors(z, y, x, axis).into_iter().flatten() {
-                    if label[ni] == 2 {
-                        continue;
-                    }
-                    let (nz_, nny, nnx) = coords(ni);
-                    let nv = solve(nz_, nny, nnx, &t, &label);
-                    if nv < t[ni] {
-                        t[ni] = nv;
-                        label[ni] = 1;
-                        heap.push(Reverse((nv.to_bits(), ni)));
-                    }
+            for ni in neighbours(coords(i), dims).into_iter().flatten().flatten() {
+                if label[ni] == 2 {
+                    continue;
+                }
+                if let Some(nv) = solve(ni, &t, &label).filter(|&nv| nv < t[ni]) {
+                    t[ni] = nv;
+                    label[ni] = 1;
+                    heap.push(Reverse((nv.to_bits(), ni)));
                 }
             }
         }
-
-        let out: Vec<f32> = t.iter().map(|&v| v as f32).collect();
-        crate::native_support::rebuild_image(out, dims, speed, backend)
+        // ITK solves in double precision and stores times in the input
+        // sample format. Round once when constructing the output image.
+        t.into_iter().map(|v| v as f32).collect()
     }
+}
+
+/// Return both neighbours on each axis in storage order. Map to a flat
+/// index only after checking the corresponding coordinate.
+#[inline]
+pub(super) fn neighbours(p: [usize; 3], dims: [usize; 3]) -> [[Option<usize>; 2]; 3] {
+    std::array::from_fn(|axis| {
+        [-1, 1].map(|offset| {
+            let mut q = p;
+            q[axis] = q[axis].checked_add_signed(offset)?;
+            (q[axis] < dims[axis]).then(|| (q[0] * dims[1] + q[1]) * dims[2] + q[2])
+        })
+    })
 }
 
 #[cfg(test)]

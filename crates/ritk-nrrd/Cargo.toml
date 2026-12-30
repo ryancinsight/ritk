@@ -14,7 +14,7 @@ readme = "README.md"
 
 [dependencies]
 aequitas = { workspace = true }
-ritk-image = { path = "../ritk-image", version = "0.10.1" }
+ritk-image = { path = "../ritk-image", version = "0.10.2" }
 ritk-spatial = { workspace = true }
 ritk-codecs = { workspace = true }
 ritk-image-io = { workspace = true }

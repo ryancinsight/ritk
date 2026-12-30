@@ -34,24 +34,48 @@ PUBLISHED = {
     "ritk-diffusion-scheme": "0.8.0",
 }
 
-# Preserve the last reviewed releases in the external consumer after the
-# workspace manifests advance. These versions are never publication inputs.
-REGISTRY_ONLY = {
+# Exercise every previously reviewed pair on its own, with no archive patches.
+PREVIOUS = {
+    "ritk-analyze": "0.10.0",
+    "ritk-annotation": "0.9.1",
     "ritk-codecs": "0.10.1",
+    "ritk-core": "0.16.0",
     "ritk-dicom": "0.10.0",
+    "ritk-diffusion-scheme": "0.10.0",
     "ritk-filter": "0.10.0",
     "ritk-image": "0.10.1",
+    "ritk-image-io": "0.7.0",
     "ritk-interpolation": "0.10.0",
     "ritk-io": "0.20.0",
+    "ritk-jpeg": "0.8.0",
     "ritk-metaimage": "0.7.0",
+    "ritk-mgh": "0.10.0",
     "ritk-mif": "0.8.0",
+    "ritk-minc": "0.8.1",
     "ritk-model": "0.7.1",
+    "ritk-nifti": "0.10.0",
     "ritk-nrrd": "0.8.0",
+    "ritk-parcellation": "0.7.0",
+    "ritk-png": "0.7.0",
     "ritk-registration": "0.61.0",
+    "ritk-segmentation": "0.10.0",
     "ritk-spatial": "0.10.0",
     "ritk-statistics": "0.11.1",
     "ritk-tensor-ops": "0.8.0",
     "ritk-tiff": "0.7.0",
+    "ritk-vtk": "0.8.0",
+}
+
+# These packages remain on the same release in the new consumer.
+UNCHANGED = {
+    "ritk-analyze": "0.10.0",
+    "ritk-annotation": "0.9.1",
+    "ritk-diffusion-scheme": "0.10.0",
+    "ritk-image-io": "0.7.0",
+    "ritk-jpeg": "0.8.0",
+    "ritk-mgh": "0.10.0",
+    "ritk-png": "0.7.0",
+    "ritk-wgpu-compat": "0.2.1",
 }
 
 TYPED_CLIENT = """
@@ -90,8 +114,16 @@ def main():
     # must already resolve at its reviewed version from the public index.
     if not pending <= cohort.keys():
         raise ValueError("Planner selected a package outside the reviewed release")
-    # A newly reviewed cohort supersedes the corresponding registry versions.
-    check_client(REGISTRY_ONLY | cohort, target, pending, CLIENT + TYPED_CLIENT + EXPORT_CLIENT)
+    interface = CLIENT + TYPED_CLIENT + EXPORT_CLIENT
+    check_client(PREVIOUS, target, set(), interface)
+    if UNCHANGED.keys() & cohort.keys():
+        raise ValueError("Unchanged packages cannot also be release inputs")
+    candidate = UNCHANGED | cohort
+    actual = {p["name"]: p["version"] for p in metadata["packages"]
+              if p["name"] in candidate}
+    if actual != candidate or not PREVIOUS.keys() <= candidate.keys():
+        raise ValueError("Consumer and workspace disagree on the reviewed packages")
+    check_client(candidate, target, pending, interface, run_surface=True)
     # Package the complete geometry graph together as an independent check.
     # A published direction vector must have the same spatial type as the client.
     packages = [arg for name in PUBLISHED for arg in ("-p", name)]
@@ -99,10 +131,12 @@ def main():
     check_client(versions, target, set(PUBLISHED), CLIENT + TYPED_CLIENT)
 
 
-def check_client(versions, target, archives, code):
+def check_client(versions, target, archives, code, *, run_surface=False):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         deps = ['aequitas = "0.12"', 'eunomia = "0.13.5"']
+        if run_surface:
+            deps.extend(['tracing = "0.1"', 'tracing-subscriber = "0.3"'])
         patches = []
         for name, version in versions.items():
             deps.append(f'{name} = "={version}"')
@@ -119,6 +153,10 @@ def check_client(versions, target, archives, code):
         (root / "src").mkdir()
         (root / "src/lib.rs").write_text(code, encoding="utf8")
         subprocess.run(["cargo", "check", "--lib"], cwd=root, check=True)
+        if run_surface:
+            source = Path(__file__).with_name("packaged_surface.rs")
+            (root / "src/main.rs").write_bytes(source.read_bytes())
+            subprocess.run(["cargo", "run", "--locked"], cwd=root, check=True)
         graph = json.loads(subprocess.check_output(
             ["cargo", "metadata", "--locked", "--format-version", "1"], cwd=root
         ))

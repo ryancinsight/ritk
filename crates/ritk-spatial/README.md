@@ -25,7 +25,7 @@ serialization live on the newtype rather than the provider type.
 
 ```toml
 [dependencies]
-ritk-spatial = "0.10.0"
+ritk-spatial = "0.10.1"
 ```
 
 ## Migration from 0.6.0
