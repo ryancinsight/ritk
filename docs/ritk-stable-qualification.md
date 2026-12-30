@@ -91,6 +91,8 @@
 
 ### AsterSlice 0.16.0 desktop preview
 
+- [x] [patch] Keep the shipping decoder unchanged. The [Windows export check](https://github.com/ryancinsight/ritk/actions/runs/52465375396) preserves all 527,433,728 unmasked CT and T2 MRI samples. The [test-only mathematical reference](../scripts/qualify_study/wavelet/README.md) reproduces the independent high-precision digest on all 263,716,864 irreversible JPEG 2000 samples, with exact fallback for 55 half-integers.
+
 - [x] [minor] Build [AsterSlice 0.16.0](https://github.com/ryancinsight/ritk/commit/cd5f977cb40d4b8d7835754e4e11a3b9bbb34826) against the integrated workspace, including the [review path](https://github.com/ryancinsight/ritk/pull/1816) and [descriptor removal](https://github.com/ryancinsight/ritk/pull/1828). Standalone registry builds of ritk-io 0.19.0 and ritk-codecs 0.10.0 predate these changes.
 - [x] [minor] Export all 409 CT and 94 MRI images from independently encoded lossy and lossless JPEG 2000. Require [exact decoded values](manual/development.md#lossless-conversion-of-full-studies), fresh UIDs, retained geometry and separate clock and compression warnings. Verify that malformed compression history on the last image blocks the Chrome ZIP for both studies.
 - [x] [patch] Reopen both studies and both encodings before and after conversion with the extracted, ad hoc signed Apple silicon app. All four rendered comparisons agree below the header. Run the same studies in Chrome with masking off and repeat lossy conversion with local OCR. These unmarked studies have no redactions.

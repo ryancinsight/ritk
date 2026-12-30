@@ -10,7 +10,7 @@
 
 [minor] AsterSlice 0.17.0 uses [shared desktop ownership](https://github.com/ryancinsight/ritk/issues/1813), [native picker cancellation](https://github.com/ryancinsight/ritk/issues/1814) and [a third fusion pane](https://github.com/ryancinsight/ritk/issues/1815). The [installed executable matrix](docs/ritk-stable-qualification.md#asterslice-0170-desktop-consumer) passes with platform 0.7.1. See [remaining viewer features](https://github.com/ryancinsight/ritk/issues/1383).
 
-[minor] AsterSlice 0.16.0 — The study command creates [decoded review copies](crates/ritk-io/src/format/dicom/anonymize/coded_study/design.md#local-review-after-compression) automatically. All [503 images](docs/ritk-stable-qualification.md#asterslice-0160-desktop-preview) match the independently decoded JPEG 2000 sources in both modes. Verify Windows 10 and 11 and test approved lossless copies on the receiving workstation.
+[minor] AsterSlice 0.16.0 — The study command creates [decoded review copies](crates/ritk-io/src/format/dicom/anonymize/coded_study/design.md#local-review-after-compression) automatically. All [503 images](docs/ritk-stable-qualification.md#asterslice-0160-desktop-preview) match the independently decoded JPEG 2000 sources in both modes. The [Windows verification](scripts/qualify_study/wavelet/README.md) checks exact exports and compares both irreversible decoder paths with the mathematical reference. Verify Windows 10 and 11 and test approved lossless copies on the receiving workstation.
 
 [minor] ritk-subject 0.2.0 and ritk-transform 0.8.0 — [Sealed upgrades](crates/ritk-subject/README.md#sealed-draft-migration) and [ITK file exchange](scripts/qualify_itk/verify.py) passed [joint qualification](https://github.com/ryancinsight/ritk/pull/1909).
 
