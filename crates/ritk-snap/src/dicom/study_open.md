@@ -125,3 +125,21 @@ catalog incomplete. If membership cannot be certified, retain the entire set
 until the scan ends. Ordinary directories still require all headers. Snapshot
 consumers retain the global deterministic order. The indexed test exercises
 interleaving, duplicate references, an unlisted neighbor and a missing member.
+
+## Large native DICOM files
+
+Open a file or study normally. The desktop applies a 320 MiB per-member
+parser ceiling across discovery, selection, reload and comparison. It
+does not retry failed imports with successively larger budgets. The
+reader retains the default 1 GiB encoded limit per file set and 1 GiB
+decoded workspace per load. These are separate limits. Concurrent panes,
+the current study, temporary parser storage and graphics resources can
+require additional memory. The browser, thumbnail previews and generic
+reader defaults keep their previous limits.
+
+The display catalog owns no raw CT or PET buffers. Selection revalidates
+membership and identity, then decodes the admitted bytes. A decoded disk
+volume releases the encoded payload while retaining its calibration,
+geometry, source identities and padding. Reopening a registered workspace
+also checks the original digest and classic SOP restrictions. Successful
+file admission never proves registration or quantitative validity.

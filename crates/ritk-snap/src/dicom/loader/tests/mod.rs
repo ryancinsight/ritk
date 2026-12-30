@@ -10,6 +10,8 @@ mod mr_compatibility;
 mod native_import;
 mod public_series;
 
+#[cfg(not(target_arch = "wasm32"))]
+mod large_member;
 mod multiframe;
 mod owned_admission;
 #[cfg(test)]
