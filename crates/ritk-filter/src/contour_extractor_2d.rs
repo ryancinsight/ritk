@@ -22,10 +22,10 @@
 //! - Maple, C. (2003). "Geometric design and space planning using the marching
 //!   squares and marching cube algorithms." *Proc. ICCGM 2003*.
 
-use gaia::domain::geometry::isosurface::{IsoContourOptions, marching_squares_index};
+use gaia::domain::geometry::isosurface::{marching_squares_index, IsoContourOptions};
 
-use ritk_image::Image;
 use ritk_image::tensor::Backend;
+use ritk_image::Image;
 use ritk_tensor_ops::extract_vec_infallible;
 
 // ── Public types ──────────────────────────────────────────────────────────────
