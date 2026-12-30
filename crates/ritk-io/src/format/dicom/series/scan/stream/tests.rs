@@ -38,10 +38,16 @@ fn streaming_admits_exact_budget_and_rejects_the_first_excess_before_ready() -> 
     ] {
         let budget =
             DicomReadBudget::try_new_with_max_instances(ParseBudget::DEFAULT, limit, bytes, count)?;
+        let sync = crate::DicomStudyCatalog::display_entries_with_budget(&dir, &budget);
+        let progress = crate::DicomStudyCatalog::display_entries_with_progress_and_budget(
+            &dir,
+            &budget,
+            |_, _, _| Ok(()),
+        );
         let mut headers = 0;
         let mut ready = vec![];
         let outcome = info_span!("act", count, limit).in_scope(|| {
-            visit(&dir, &budget, |event| {
+            crate::DicomStudyCatalog::visit_display_entries_with_budget(&dir, &budget, |event| {
                 match event {
                     DicomDisplayEvent::Image { .. } => headers += 1,
                     DicomDisplayEvent::Ready(rows) => ready.extend(rows),
@@ -51,11 +57,14 @@ fn streaming_admits_exact_budget_and_rejects_the_first_excess_before_ready() -> 
         });
         let _check = info_span!("assert", count, limit).entered();
         if let Some(message) = expected {
+            assert!(sync.is_err() && progress.is_err());
             let error = outcome.expect_err("first excess must stop import");
             assert!(format!("{error:#}").contains(message), "{error:#}");
             assert_eq!((headers, ready.len()), (1, 0));
         } else {
             outcome?;
+            assert_eq!(sync?, ready);
+            assert_eq!(progress?, ready);
             assert_eq!((headers, ready.len()), (2, 1));
             assert_eq!(ready[0].file_paths.len(), 2);
         }

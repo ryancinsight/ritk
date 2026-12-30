@@ -57,10 +57,12 @@ pub use scan::catalog::{
     scan_dicom_import_catalog_owned, scan_dicom_part10_catalog, scan_dicom_part10_catalog_owned,
 };
 pub use scan::{
-    scan_dicom_directory_with_budget, scan_dicom_files, scan_dicom_files_with_budget,
-    scan_dicom_import_bytes, scan_dicom_import_bytes_with_budget, scan_dicom_instances,
-    scan_dicom_instances_with_budget, scan_dicom_part10_bytes, scan_dicom_part10_bytes_with_budget,
-    scan_dicom_path, scan_dicom_path_with_budget, scan_dicom_stack_from_files,
+    read_dicom_display_metadata_with_budget, scan_dicom_directory_with_budget, scan_dicom_files,
+    scan_dicom_files_with_budget, scan_dicom_import_bytes, scan_dicom_import_bytes_with_budget,
+    scan_dicom_instances, scan_dicom_instances_with_budget, scan_dicom_part10_bytes,
+    scan_dicom_part10_bytes_with_budget, scan_dicom_part10_owned_with_budget, scan_dicom_path,
+    scan_dicom_path_with_budget, scan_dicom_stack_from_files,
+    scan_dicom_stack_from_files_with_budget,
 };
 pub use stored::{
     load_dicom_series_stored, read_dicom_series_stored, DicomStoredImportError, DicomStoredSeries,

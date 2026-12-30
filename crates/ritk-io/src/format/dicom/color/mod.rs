@@ -10,8 +10,8 @@ use anyhow::{bail, Context, Result};
 use ritk_dicom::dataset::DicomFile;
 use ritk_dicom::dataset::DicomTag;
 use ritk_dicom::{
-    decode_frame_with, parse_bytes_with, parse_file_with, DecodeFrameRequest, NativeBackend,
-    PixelLayout, PixelSignedness, TransferSyntaxKind,
+    decode_frame_with, parse_bytes_with_budget, parse_file_with, parse_file_with_budget,
+    DecodeFrameRequest, NativeBackend, PixelLayout, PixelSignedness, TransferSyntaxKind,
 };
 
 use super::color_common::{
@@ -119,6 +119,17 @@ pub fn load_color_volume_flat(
 /// including an integer slice with absent, repeated or inconsistent `BitsStored`.
 /// The series shares one display range, so mixed depths are refused.
 pub fn decode_color_series(metadata: &DicomReadMetadata) -> Result<(Vec<f32>, [usize; 4])> {
+    decode_color_series_with_budget(metadata, &super::DicomReadBudget::DEFAULT)
+}
+
+/// Decode a scanned RGB series within the caller's member and output limits.
+/// # Errors
+/// Returns validation, workspace or decode failures.
+pub fn decode_color_series_with_budget(
+    metadata: &DicomReadMetadata,
+    budget: &super::DicomReadBudget,
+) -> Result<(Vec<f32>, [usize; 4])> {
+    budget.checked_instances(metadata.slices.len())?;
     if metadata.slices.is_empty() {
         bail!("DICOM color series is empty");
     }
@@ -148,6 +159,11 @@ pub fn decode_color_series(metadata: &DicomReadMetadata) -> Result<(Vec<f32>, [u
         .checked_mul(depth)
         .context("DICOM color volume sample count overflow")?;
 
+    budget.checked_decoded_bytes(
+        total_samples
+            .checked_mul(size_of::<f32>())
+            .context("DICOM color output size overflow")?,
+    )?;
     let bounded_volume_capacity =
         consus_io::bounded_capacity(total_samples, std::mem::size_of::<f32>());
     let mut volume = Vec::new();
@@ -164,9 +180,9 @@ pub fn decode_color_series(metadata: &DicomReadMetadata) -> Result<(Vec<f32>, [u
 
     for slice in &metadata.slices {
         let frame = if let Some(ref bytes) = slice.part10_bytes {
-            read_rgb_slice_samples_from_bytes(bytes, slice, series, &mut scratch)
+            read_rgb_slice_samples_from_bytes(bytes, slice, series, &mut scratch, budget)
         } else {
-            read_rgb_slice_samples(slice, series, &mut scratch)
+            read_rgb_slice_samples(slice, series, &mut scratch, budget)
         }
         .with_context(|| format!("failed to decode DICOM RGB slice {:?}", slice.path))?;
 
@@ -211,8 +227,9 @@ fn read_rgb_slice_samples(
     slice: &DicomSliceMetadata,
     series: SeriesLayout,
     scratch: &mut Vec<f32>,
+    budget: &super::DicomReadBudget,
 ) -> Result<Vec<f32>> {
-    let obj = parse_file_with::<NativeBackend, _>(&slice.path)
+    let obj = parse_file_with_budget::<NativeBackend, _>(&slice.path, &budget.parser())
         .with_context(|| format!("failed to open DICOM slice {:?}", slice.path))?;
 
     let transfer_syntax = obj.meta().transfer_syntax();
@@ -228,8 +245,9 @@ fn read_rgb_slice_samples_from_bytes(
     slice: &DicomSliceMetadata,
     series: SeriesLayout,
     scratch: &mut Vec<f32>,
+    budget: &super::DicomReadBudget,
 ) -> Result<Vec<f32>> {
-    let obj = parse_bytes_with::<NativeBackend>(part10_bytes)
+    let obj = parse_bytes_with_budget::<NativeBackend>(part10_bytes, &budget.parser())
         .with_context(|| format!("failed to parse DICOM bytes for {:?}", slice.path))?;
 
     let transfer_syntax = obj.meta().transfer_syntax();

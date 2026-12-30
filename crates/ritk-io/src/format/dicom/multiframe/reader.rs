@@ -9,8 +9,8 @@ pub(super) mod frame_source;
 mod header;
 mod mr;
 pub use mr::{
-    load_initial_mr_stack, load_selected_mr_stack, load_selected_mr_stack_with_budget, mr_stacks,
-    MrStack,
+    load_initial_mr_stack, load_initial_mr_stack_with_budget, load_selected_mr_stack,
+    load_selected_mr_stack_with_budget, mr_stacks, mr_stacks_with_budget, MrStack,
 };
 mod pet;
 mod rectify;

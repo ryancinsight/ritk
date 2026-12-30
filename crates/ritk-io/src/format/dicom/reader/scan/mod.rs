@@ -26,7 +26,7 @@ pub(super) mod catalog;
 
 pub use byte_inputs::{
     scan_dicom_import_bytes, scan_dicom_import_bytes_with_budget, scan_dicom_part10_bytes,
-    scan_dicom_part10_bytes_with_budget,
+    scan_dicom_part10_bytes_with_budget, scan_dicom_part10_owned_with_budget,
 };
 mod finalize;
 mod geometry;
@@ -91,6 +91,38 @@ pub fn scan_dicom_files_with_budget(
     scan_files(paths, None, budget, None)
 }
 
+/// Inspect one non-MR display row without retaining a second copy of its pixels.
+/// Use the full scan when selecting a volume or partitioning Enhanced MR.
+/// # Errors
+/// Rejects malformed objects, changed series identity and excessive input.
+pub fn read_dicom_display_metadata_with_budget(
+    path: &Path,
+    expected_uid: &str,
+    budget: &DicomReadBudget,
+) -> Result<super::DicomReadMetadata> {
+    budget.checked_instances(1)?;
+    let parser = budget.parser();
+    let bytes = read_file_with_budget(path, &budget.remaining_parser(0)?)?;
+    let (object, framing) = if bytes.get(128..132) == Some(b"DICM") {
+        // Transfer the vector to the parser. No later decode uses this snapshot.
+        let mut object = crate::format::dicom::classic::parse_owned(bytes, &parser)?;
+        crate::format::dicom::classic::omit_empty_overlays(&mut object);
+        (object, DicomSourceFraming::OriginalPart10)
+    } else {
+        // Reconstruction can expand the source. Charge the final representation.
+        let imported = import_instance(bytes, &parser)?;
+        budget.checked_retained_bytes(imported.bytes.len())?;
+        (imported.object, imported.framing)
+    };
+    let mut scan = SeriesScan::default();
+    scan.push(&object, path.to_owned(), None, None, budget, framing)?;
+    anyhow::ensure!(
+        scan.uid.as_deref() == Some(expected_uid),
+        "DICOM display series changed since discovery"
+    );
+    Ok(scan.finish(path.to_owned())?.metadata)
+}
+
 /// Scan a directory, a selected DICOM instance, or an explicit DICOMDIR.
 ///
 /// A selected instance determines the SeriesInstanceUID before collecting
@@ -139,7 +171,17 @@ pub fn scan_dicom_path_with_budget(
 /// # Errors
 /// Rejects missing or invalid members and ambiguous spatial geometry.
 pub fn scan_dicom_stack_from_files(paths: &[PathBuf], selected: &Path) -> Result<DicomSeriesInfo> {
-    let budget = &DicomReadBudget::DEFAULT;
+    scan_dicom_stack_from_files_with_budget(paths, selected, &DicomReadBudget::DEFAULT)
+}
+
+/// Select a member's stack under the same limits as its discovery.
+/// # Errors
+/// Rejects invalid membership, geometry or resource consumption.
+pub fn scan_dicom_stack_from_files_with_budget(
+    paths: &[PathBuf],
+    selected: &Path,
+    budget: &DicomReadBudget,
+) -> Result<DicomSeriesInfo> {
     let root = file_set_root(selected)?;
     scan_files(paths, Some((selected, &root)), budget, None)
 }
@@ -355,7 +397,7 @@ impl SeriesScan {
         &mut self,
         object: &DicomFile,
         path: PathBuf,
-        bytes: Vec<u8>,
+        bytes: impl Into<Option<Vec<u8>>>,
         selected_uid: Option<&str>,
         budget: &DicomReadBudget,
         framing: DicomSourceFraming,
@@ -384,13 +426,14 @@ impl SeriesScan {
             bail!("inconsistent image dimensions within selected DICOM series");
         }
         self.dimensions = Some(dimensions);
+        let bytes = bytes.into();
         let retained_bytes = self
             .retained_bytes
-            .checked_add(bytes.len())
+            .checked_add(bytes.as_ref().map_or(0, Vec::len))
             .context("DICOM retained study byte total overflow")?;
         budget.checked_retained_bytes(retained_bytes)?;
         self.retained_bytes = retained_bytes;
-        slice.part10_bytes = Some(bytes);
+        slice.part10_bytes = bytes;
         slice.preservation.source_framing = framing;
         self.slices.push(slice);
         Ok(())

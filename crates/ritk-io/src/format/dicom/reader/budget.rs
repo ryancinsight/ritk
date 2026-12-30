@@ -112,6 +112,15 @@ impl DicomReadBudget {
         self.max_instances
     }
 
+    /// Bound the handle length before allocating. Parse the admitted bytes
+    /// under the original structural and inflation limits.
+    pub(in crate::format::dicom) fn remaining_parser(&self, used: usize) -> Result<ParseBudget> {
+        let mut parser = self.parser;
+        let remaining = self.max_retained_bytes - self.checked_retained_bytes(used)?;
+        parser.max_alloc_bytes = parser.max_alloc_bytes.min(remaining);
+        Ok(parser)
+    }
+
     /// Check a cumulative retained-byte total before storing another member.
     ///
     /// # Errors

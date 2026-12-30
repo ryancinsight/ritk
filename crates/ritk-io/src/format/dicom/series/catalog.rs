@@ -42,7 +42,17 @@ impl DicomStudyCatalog {
     /// # Errors
     /// Returns discovery failures for unsupported or malformed inputs.
     pub fn display_entries(path: impl AsRef<Path>) -> Result<Vec<DicomSeriesInfo>> {
-        super::scan::scan_candidates(path.as_ref(), &DicomReadBudget::DEFAULT, true)
+        Self::display_entries_with_budget(path, &DicomReadBudget::DEFAULT)
+    }
+
+    /// Discover display stacks including standalone CT under explicit limits.
+    /// # Errors
+    /// Returns discovery, validation or resource limit failures.
+    pub fn display_entries_with_budget(
+        path: impl AsRef<Path>,
+        budget: &DicomReadBudget,
+    ) -> Result<Vec<DicomSeriesInfo>> {
+        super::scan::scan_candidates(path.as_ref(), budget, true)
     }
 
     /// Report each admitted image before reading the next candidate. The
@@ -56,10 +66,21 @@ impl DicomStudyCatalog {
     /// Stops on observer, discovery or budget failure without returning a partial catalog.
     pub fn display_entries_with_progress(
         path: impl AsRef<Path>,
+        observe: impl FnMut(&str, &str, Option<usize>) -> Result<()>,
+    ) -> Result<Vec<DicomSeriesInfo>> {
+        Self::display_entries_with_progress_and_budget(path, &DicomReadBudget::DEFAULT, observe)
+    }
+
+    /// Collect display entries with provisional progress under explicit limits.
+    /// # Errors
+    /// Stops on observer, discovery or budget failures.
+    pub fn display_entries_with_progress_and_budget(
+        path: impl AsRef<Path>,
+        budget: &DicomReadBudget,
         mut observe: impl FnMut(&str, &str, Option<usize>) -> Result<()>,
     ) -> Result<Vec<DicomSeriesInfo>> {
         let mut rows = Vec::new();
-        Self::visit_display_entries(path, |event| {
+        Self::visit_display_entries_with_budget(path, budget, |event| {
             match event {
                 DicomDisplayEvent::Image {
                     patient,
@@ -85,7 +106,18 @@ impl DicomStudyCatalog {
         path: impl AsRef<Path>,
         observe: impl FnMut(DicomDisplayEvent<'_>) -> Result<()>,
     ) -> Result<()> {
-        super::scan::visit(path.as_ref(), &DicomReadBudget::DEFAULT, observe)
+        Self::visit_display_entries_with_budget(path, &DicomReadBudget::DEFAULT, observe)
+    }
+
+    /// Stream provisional images and completed acquisitions under explicit limits.
+    /// # Errors
+    /// A failed visit never certifies a complete catalog, even after a ready event.
+    pub fn visit_display_entries_with_budget(
+        path: impl AsRef<Path>,
+        budget: &DicomReadBudget,
+        observe: impl FnMut(DicomDisplayEvent<'_>) -> Result<()>,
+    ) -> Result<()> {
+        super::scan::visit(path.as_ref(), budget, observe)
     }
 
     /// Scan a directory or DICOMDIR and group every image series by UID.

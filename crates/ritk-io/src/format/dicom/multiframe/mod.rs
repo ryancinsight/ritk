@@ -77,8 +77,8 @@ pub use reader::{
     load_dicom_multiframe_native, read_multiframe_info, MultiFrameVolume,
 };
 pub use reader::{
-    load_initial_mr_stack, load_selected_mr_stack, load_selected_mr_stack_with_budget, mr_stacks,
-    MrStack,
+    load_initial_mr_stack, load_initial_mr_stack_with_budget, load_selected_mr_stack,
+    load_selected_mr_stack_with_budget, mr_stacks, mr_stacks_with_budget, MrStack,
 };
 pub use types::{MultiFrameInfo, MultiFrameSpatialMetadata, MultiFrameWriterConfig};
 pub use writer::{

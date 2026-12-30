@@ -42,7 +42,14 @@ pub struct MrStack {
 /// # Errors
 /// Rejects invalid frame counts, dimensions, layouts or spatial geometry.
 pub fn mr_stacks(bytes: &[u8]) -> Result<Vec<MrStack>> {
-    inspect(bytes, &DicomReadBudget::DEFAULT, |_, stacks| Ok(stacks))
+    mr_stacks_with_budget(bytes, &DicomReadBudget::DEFAULT)
+}
+
+/// Inspect Enhanced MR groups within explicit limits.
+/// # Errors
+/// Rejects invalid objects, geometry or excessive encoded data.
+pub fn mr_stacks_with_budget(bytes: &[u8], budget: &DicomReadBudget) -> Result<Vec<MrStack>> {
+    inspect(bytes, budget, |_, stacks| Ok(stacks))
 }
 
 /// Open the first indexed MR stack without parsing the source twice.
@@ -51,11 +58,21 @@ pub fn mr_stacks(bytes: &[u8]) -> Result<Vec<MrStack>> {
 /// # Errors
 /// Rejects invalid objects and spatial geometry or failed frame decoding.
 pub fn load_initial_mr_stack(bytes: &[u8]) -> Result<Option<(MrStack, MultiFrameVolume)>> {
-    inspect(bytes, &DicomReadBudget::DEFAULT, |source, stacks| {
+    load_initial_mr_stack_with_budget(bytes, &DicomReadBudget::DEFAULT)
+}
+
+/// Open the first indexed MR stack under explicit limits.
+/// # Errors
+/// Rejects invalid frames, geometry, resource or decode failures.
+pub fn load_initial_mr_stack_with_budget(
+    bytes: &[u8],
+    budget: &DicomReadBudget,
+) -> Result<Option<(MrStack, MultiFrameVolume)>> {
+    inspect(bytes, budget, |source, stacks| {
         let Some(stack) = stacks.into_iter().next() else {
             return Ok(None);
         };
-        let volume = decode(source, &stack, &DicomReadBudget::DEFAULT)?;
+        let volume = decode(source, &stack, budget)?;
         Ok(Some((stack, volume)))
     })
 }
