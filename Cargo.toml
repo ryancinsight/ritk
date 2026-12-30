@@ -80,8 +80,8 @@ horae-time = "0.9.0"
 # crates.io reserves `iris`, so the crate is published as `iris-viz`; the
 # import path stays `iris` via its `[lib] name`, so no source changes.
 iris = { package = "iris-viz", version = "0.3.0" }
-ritk-filter = { path = "crates/ritk-filter", version = "0.12.0" }
-ritk-segmentation = { path = "crates/ritk-segmentation", version = "0.12.0" }
+ritk-filter = { path = "crates/ritk-filter", version = "0.13.0" }
+ritk-segmentation = { path = "crates/ritk-segmentation", version = "0.13.0" }
 ritk-core = { path = "crates/ritk-core", version = "0.17.0" }
 ritk-dicom = { path = "crates/ritk-dicom", version = "0.11.0" }
 ritk-codecs = { path = "crates/ritk-codecs", version = "0.11.0" }
@@ -95,10 +95,10 @@ ritk-png = { path = "crates/ritk-png", version = "0.8.0" }
 ritk-jpeg = { path = "crates/ritk-jpeg", version = "0.9.0" }
 ritk-tiff = { path = "crates/ritk-tiff", version = "0.8.0" }
 ritk-minc = { path = "crates/ritk-minc", version = "0.9.0" }
-ritk-vtk = { path = "crates/ritk-vtk", version = "0.10.0" }
-ritk-io = { path = "crates/ritk-io", version = "0.22.0" }
+ritk-vtk = { path = "crates/ritk-vtk", version = "0.11.0" }
+ritk-io = { path = "crates/ritk-io", version = "0.23.0" }
 ritk-model = { path = "crates/ritk-model", version = "0.8.0" }
-ritk-registration = { path = "crates/ritk-registration", version = "0.63.0" }
+ritk-registration = { path = "crates/ritk-registration", version = "0.64.0" }
 ritk-transform = { path = "crates/ritk-transform", version = "0.9.0" }
 ritk-interpolation = { path = "crates/ritk-interpolation", version = "0.11.0" }
 ritk-spatial = { path = "crates/ritk-spatial", version = "0.11.0" }
@@ -110,17 +110,17 @@ ritk-tensor-ops = { path = "crates/ritk-tensor-ops", version = "0.9.0" }
 ritk-statistics = { path = "crates/ritk-statistics", version = "0.12.0" }
 ritk-diffusion = { path = "crates/ritk-diffusion", version = "0.1.0" }
 ritk-diffusion-scheme = { path = "crates/ritk-diffusion-scheme", version = "0.11.0" }
-ritk-tractography = { path = "crates/ritk-tractography", version = "0.2.0" }
+ritk-tractography = { path = "crates/ritk-tractography", version = "0.2.1" }
 ritk-parcellation = { path = "crates/ritk-parcellation", version = "0.8.0" }
-ritk-connectome = { path = "crates/ritk-connectome", version = "0.2.0" }
-ritk-trk = { path = "crates/ritk-trk", version = "0.2.0" }
+ritk-connectome = { path = "crates/ritk-connectome", version = "0.2.1" }
+ritk-trk = { path = "crates/ritk-trk", version = "0.2.1" }
 ritk-mif = { path = "crates/ritk-mif", version = "0.9.0" }
-ritk-tck = { path = "crates/ritk-tck", version = "0.2.0" }
-ritk-trx = { path = "crates/ritk-trx", version = "0.2.0" }
+ritk-tck = { path = "crates/ritk-tck", version = "0.2.1" }
+ritk-trx = { path = "crates/ritk-trx", version = "0.2.1" }
 # The crates.io name `gaia` belongs to an unrelated third-party crate, so the
 # crate is published as `gaia-mesh`; the import path stays `gaia` via its
 # `[lib] name`, so no source changes.
-gaia = { package = "gaia-mesh", version = "0.16.2", default-features = false }
+gaia = { package = "gaia-mesh", version = "0.17.0", default-features = false }
 gaia-cartesian = "0.7.1"
 criterion = { version = "0.5", features = ["html_reports"] }
 coeus-nn = { version = "0.17.0" }
@@ -138,8 +138,8 @@ metis-ui-lang = "0.7.0"
 mnemosyne = { package = "mnemosyne-memory", version = "0.16.0", default-features = false, features = ["std_tls", "eunomia"] }
 eunomia = { version = "0.14.1", default-features = false }
 tyche-core = { version = "0.8.1", default-features = false }
-# AsterSlice exchanges Aequitas 0.12 dose quantities with Helios.
-helios-analysis = { version = "0.6.0" }
+# AsterSlice exchanges Aequitas 0.14 dose quantities with Helios.
+helios-analysis = { version = "0.7.0" }
 coeus-core = { version = "0.16.1" }
 coeus-spatial = "0.2.0"
 coeus-tensor = { version = "0.16.1" }
@@ -156,7 +156,7 @@ leto-ops-rigid = { package = "leto-ops", version = "0.63.0", default-features = 
 apollo-fft = { version = "0.35.0" }
 apollo-sht = { version = "0.13.0" }
 aequitas = { version = "0.12.0" }
-# Matches the Aequitas 0.14.4 quantities returned by helios-analysis 0.6.0.
+# Matches the Aequitas 0.14.4 quantities returned by helios-analysis 0.7.0.
 aequitas-helios = { package = "aequitas", version = "0.14.4", default-features = false }
 anyhow = "1.0"
 libc = "0.2"

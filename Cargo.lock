@@ -6303,7 +6303,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-cli"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -6361,7 +6361,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-connectome"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "aequitas 0.12.0",
  "eunomia 0.14.1",
@@ -6457,7 +6457,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-filter"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "apollo-fft 0.35.0",
@@ -6556,7 +6556,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-io"
-version = "0.22.0"
+version = "0.23.0"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -6810,7 +6810,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-python"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -6838,7 +6838,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-registration"
-version = "0.63.0"
+version = "0.64.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -6884,7 +6884,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-segmentation"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -6911,7 +6911,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-snap"
-version = "0.20.0"
+version = "0.20.1"
 dependencies = [
  "aequitas 0.12.0",
  "aequitas 0.14.4",
@@ -7028,7 +7028,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-tck"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "consus-core 0.5.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "gaia-mesh",
@@ -7066,7 +7066,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-tractography"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "aequitas 0.12.0",
  "apollo-sht",
@@ -7116,7 +7116,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-trk"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "gaia-mesh",
  "ritk-core",
@@ -7126,7 +7126,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-trx"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "gaia-mesh",
  "serde",
@@ -7136,7 +7136,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-vtk"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "base64",
