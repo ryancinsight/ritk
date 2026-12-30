@@ -1,0 +1,85 @@
+name: AsterSlice 0.16.0 Windows JPEG 2000 arithmetic parity
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths: &verification
+      - '.github/workflows/published-windows-pixels.yml'
+      - 'scripts/qualify_study/**'
+      - 'crates/ritk-codecs/src/jpeg_2000/**'
+      - 'crates/ritk-codecs/Cargo.toml'
+      - 'crates/ritk-dicom/src/**'
+      - 'crates/ritk-io/src/format/dicom/anonymize/**'
+  push:
+    branches: [main]
+    paths: *verification
+permissions:
+  contents: read
+jobs:
+  published:
+    name: Check public JPEG 2000 and JPEG-LS studies in AsterSlice
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - name: Download and verify the published executable
+        shell: pwsh
+        run: |
+          $url = "https://github.com/ryancinsight/ritk/releases/download/asterslice-v0.16.0"
+          $app = "AsterSlice-0.16.0-Windows-x64.exe"
+          $sha = "ace031172efa2bb15b5fe31507886307b3213bfc218b68d7e997e20ab455d8db"
+          New-Item -Type Directory portable | Out-Null
+          foreach ($file in @($app, "SHA256SUMS")) {
+            curl.exe -fsSL --retry 4 --max-time 160 "$url/$file" -o "portable/$file"
+            if ($LASTEXITCODE -ne 0) { throw "Download failed" }
+          }
+          if ((Get-Content portable/SHA256SUMS) -cnotcontains "$sha  $app") { throw "Checksum inventory mismatch" }
+          if ((Get-FileHash "portable/$app" -Algorithm SHA256).Hash -ne $sha) { throw "Binary mismatch" }
+          Get-FileHash "portable/$app" -Algorithm SHA256 | Format-List
+          Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version, OSArchitecture
+      - name: Install independent DICOM reader, decoders and Win32 test driver
+        run: >-
+          python -m pip install --only-binary=:all: pywin32==312 Pillow==12.1.1 pydicom==3.0.2 numpy==2.3.5 imagecodecs==2026.11.11 pylibjpeg-openjpeg==2.6.0 python-flint==0.9.0
+      - name: Check the mathematical reference at signed boundaries and exact ties
+        working-directory: scripts/qualify_study
+        run: python -m unittest -v wavelet.test_reference
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: 1.97.0
+      - name: Freeze the locked workspace reader before building arithmetic controls
+        shell: pwsh
+        run: |
+          $probe = "crates/ritk-dicom/examples/read_study_samples.rs"
+          if (Test-Path $probe) { throw "Unexpected installed probe" }
+          New-Item -Force -Type Directory crates/ritk-dicom/examples | Out-Null
+          Copy-Item scripts/qualify_study/wavelet/read_study_samples.rs $probe
+          cargo build --release --locked --target x86_64-pc-windows-msvc --package ritk-dicom --example read_study_samples
+          if ($LASTEXITCODE -ne 0) { throw "Release reader build failed" }
+          New-Item -Type Directory readers | Out-Null
+          Copy-Item target/x86_64-pc-windows-msvc/release/examples/read_study_samples.exe readers/ritk-reference.exe
+      - name: Build explicitly separate Rust lifting in a test dependency
+        run: python scripts/qualify_study/wavelet/split.py readers
+      - name: Verify the unchanged workspace lock and source
+        shell: pwsh
+        run: |
+          Remove-Item crates/ritk-dicom/examples/read_study_samples.rs
+          git diff --exit-code -- Cargo.lock Cargo.toml crates
+      - name: Build both OpenJPEG 2.5.4 test readers
+        run: python scripts/qualify_study/wavelet/openjpeg_build.py readers
+      - name: Open, anonymize, reopen and compare every signed stored sample
+        run: python -u scripts/qualify_study/published_pixels.py portable/AsterSlice-0.16.0-Windows-x64.exe evidence readers/ritk-reference.exe
+      - name: Preserve aggregate results only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: published-windows-pixels
+          path: |
+            evidence/platform.json
+            evidence/**/verified.json
+          if-no-files-found: error
+          retention-days: 14
