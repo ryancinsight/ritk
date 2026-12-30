@@ -30,4 +30,4 @@ check="extracted/$executable"
 [[ $(plutil -extract CFBundleShortVersionString raw "extracted/$bundle/Contents/Info.plist") == "$version" ]]
 [[ $("$check" --version) == "asterslice $version" ]]
 cmp "$executable" "$check"
-python3 scripts/metis_synthetic.py --native "$check"
+bash scripts/qualify_pet/pmod/portable.sh "$check"

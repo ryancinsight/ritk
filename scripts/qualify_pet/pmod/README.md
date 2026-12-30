@@ -42,6 +42,12 @@ buffers would exceed 1 GiB. Neither case qualifies scanner export.
 Dispatch AsterSlice Windows registration with `pmod=true` to publish
 the two aggregate results. [Scanner qualification remains open](https://github.com/ryancinsight/ritk/issues/1929).
 
+The [package check](portable.sh) runs against the app extracted from
+the Apple silicon ZIP and the inventory-verified Windows executable.
+It overlaps the download with the native fixture suite. Either failure
+blocks publication. Both jobs retain the aggregate results in their logs.
+The source images stay outside the package and evidence directories.
+
 On Linux, repeat the two CT-first attempts in separate concurrent native
 processes. Run `python scripts/qualify_pet/pmod/pressure.py "$BIN/asterslice" "$DATA/study.zip"`.
 This check reuses the exact diagnostics and hashes. It samples both resident
