@@ -1,6 +1,6 @@
 # RITK execution backlog
 
-[minor] Verify [ritk-io 0.21.0 and its companion libraries](CHANGELOG.md#ritk-libraries-for-ritk-io-0210) against the published graph. Recheck the [SimpleITK boundary convention](docs/adr/0076-coordinated-geometry-release.md), [PET selection](https://github.com/ryancinsight/ritk/issues/1899) and [fresh geometry resolution](https://github.com/ryancinsight/ritk/issues/1920).
+[minor] [ritk-io 0.21.0 and 23 companion libraries](CHANGELOG.md#ritk-libraries-for-ritk-io-0210) are published. Both [registry consumers](docs/ritk-stable-qualification.md#ritk-io-0210-and-coordinated-libraries) pass. For the [next provider upgrade](https://github.com/ryancinsight/ritk/issues/1922), compare against these versions and preserve the single Mesh type across Helios and VTK.
 
 [minor] AsterSlice 0.20.0 — [Frame-qualified Enhanced PET comparison](backlog/RITK-SNAP-NATIVE-FUSION-001.md) uses the locked ritk-io 0.21.0 reader. [Open acquisitions](scripts/qualify_pet/README.md) and [desktop downloads](docs/ritk-stable-qualification.md#asterslice-0200-enhanced-pet-comparison) pass. Seek a [scanner-exported pair](https://github.com/ryancinsight/ritk/issues/1929).
 

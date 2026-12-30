@@ -11,9 +11,9 @@
 ## RITK libraries for ritk-io 0.21.0
 
 Upgrade these packages together when using the [shared geometry APIs](docs/adr/0076-coordinated-geometry-release.md).
-The remaining eight libraries retain their existing versions.
+The [release workflow](https://github.com/ryancinsight/ritk/actions/runs/52656226611) published these 24 libraries. The remaining eight retain their existing versions.
 
-| Library | Previous | Target |
+| Library | Previous | Published |
 | --- | --- | --- |
 | `ritk-block-matching` | 0.3.0 | 0.4.0 |
 | `ritk-codecs` | 0.10.1 | 0.10.2 |
