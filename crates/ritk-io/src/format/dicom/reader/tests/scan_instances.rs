@@ -203,9 +203,22 @@ fn named_scans_preserve_the_parser_byte_boundary() {
         scan_dicom_import_bytes_with_budget,
     ]
     .map(|scan| (scan(&files, &exact), scan(&files, &short)));
+    let offered = bytes.clone();
+    let allocated = offered.as_ptr();
+    let owned = super::super::scan::scan_dicom_part10_owned_with_budget(
+        vec![("slice.dcm".into(), offered)],
+        &exact,
+    )
+    .expect("owned admission");
     drop(act);
 
     let _assert = tracing::info_span!("assert").entered();
+    let retained = owned.metadata.slices[0]
+        .part10_bytes
+        .as_ref()
+        .expect("original bytes");
+    assert_eq!(retained, &bytes);
+    assert_eq!(retained.as_ptr(), allocated);
     for (accepted, rejected) in results {
         let series = accepted.expect("the byte limit is inclusive");
         assert_eq!(series.num_slices, 1);

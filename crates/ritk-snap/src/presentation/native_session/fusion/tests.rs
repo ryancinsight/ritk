@@ -83,6 +83,21 @@ fn source_identity_and_pixels_survive_fusion_navigation_maximization_and_close()
     let act = tracing::info_span!("act").entered();
     session.open_fusion()?;
     session.refresh_frame()?;
+    let source = session.app.loaded.as_ref().expect("original");
+    let derived = session.compare_panels[1]
+        .app
+        .loaded
+        .as_ref()
+        .expect("derived");
+    assert!(Arc::ptr_eq(&source.data, &derived.data));
+    let original = &source.metadata.as_ref().expect("source evidence").slices;
+    let display = &derived.metadata.as_ref().expect("display evidence").slices;
+    assert!(!original.is_empty());
+    assert_eq!(original.len(), display.len());
+    for (a, b) in original.iter().zip(display) {
+        assert!(a.part10_bytes.is_none() && b.part10_bytes.is_none());
+        assert_eq!(a.sop_instance_uid, b.sop_instance_uid);
+    }
     let middle = [86, 106, 94, 100, 119, 139, 70, 76];
     check(session.compare_panels[1].view.frame(), middle);
     let (x, y) = session.viewports[2].center();

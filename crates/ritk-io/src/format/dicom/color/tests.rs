@@ -311,6 +311,19 @@ fn native_color_series_rejects_hostile_dimensions_before_volume_allocation() {
     );
 
     let error = load_color_volume_flat_from_path(dir.path())
+        .expect_err("hostile RGB output must fail the workspace preflight");
+    let decoded = declared_frame_bytes * size_of::<f32>();
+    let base = crate::DicomReadBudget::DEFAULT;
+    assert!(format!("{error:#}").contains(&format!(
+        "decoded workspace bytes {decoded} exceed budget {}",
+        base.max_decoded_bytes()
+    )));
+    // Independently reach the original short-frame guard by allowing exactly
+    // the declared output size. No volume allocation may precede this check.
+    let budget = crate::DicomReadBudget::try_new(base.parser(), base.max_retained_bytes(), decoded)
+        .expect("positive limits");
+    let scan = crate::scan_dicom_path_with_budget(dir.path(), &budget).expect("scan RGB header");
+    let error = decode_color_series_with_budget(&scan.metadata, &budget)
         .expect_err("short Pixel Data must reject hostile Rows and Columns");
     let message = format!("{error:#}");
     assert!(

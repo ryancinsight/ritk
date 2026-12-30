@@ -117,6 +117,46 @@ impl EnhancedPetSelection {
     ) -> Result<Self> {
         let mut evidence = SelectionEvidence::default();
         let volumes = decode_instances(instances, budget, Some(&mut evidence))?;
+        Self::with_evidence(volumes, evidence)
+    }
+
+    /// Transfer a disk scan's validated buffers to the parser. The returned
+    /// metadata preserves the original order and identities without raw pixels.
+    /// Never reopen paths during the transfer.
+    ///
+    /// # Errors
+    /// Rejects absent buffers and all failures of the ordinary selection checks.
+    pub fn from_owned_instances(
+        mut instances: Vec<DicomSliceMetadata>,
+        budget: &DicomReadBudget,
+    ) -> Result<(Self, Vec<DicomSliceMetadata>)> {
+        budget.checked_instances(instances.len())?;
+        ensure!(!instances.is_empty(), "empty Enhanced PET acquisition");
+        let mut retained = 0;
+        let mut parsed = Vec::new();
+        parsed.try_reserve_exact(instances.len())?;
+        for member in &mut instances {
+            let bytes = member
+                .part10_bytes
+                .take()
+                .context("missing scanned PET bytes")?;
+            charge_retained_bytes(&mut retained, bytes.len(), budget)?;
+            parsed.push(
+                DicomFile::parse(bytes.into(), &budget.parser())
+                    .context("failed to parse scanned Enhanced PET member")?,
+            );
+        }
+        let objects = instances
+            .iter()
+            .zip(parsed)
+            .map(|(member, object)| (member.path.as_path(), object))
+            .collect::<Vec<_>>();
+        let mut evidence = SelectionEvidence::default();
+        let volumes = decode_objects(&instances, &objects, budget, Some(&mut evidence))?;
+        Ok((Self::with_evidence(volumes, evidence)?, instances))
+    }
+
+    fn with_evidence(volumes: Vec<EnhancedPetVolume>, evidence: SelectionEvidence) -> Result<Self> {
         ensure!(!volumes.is_empty(), "Enhanced PET has no spatial volume");
         Ok(Self {
             volumes: volumes.into(),
@@ -217,8 +257,7 @@ pub fn load_enhanced_pet_volumes(path: impl AsRef<Path>) -> Result<Vec<EnhancedP
     let bytes = read_file_with_budget(path, &budget.parser())?;
     let mut retained = 0;
     charge_retained_bytes(&mut retained, bytes.len(), &budget)?;
-    let obj = parse_bytes_with_budget::<NativeBackend>(&bytes, &budget.parser())?;
-    drop(bytes);
+    let obj = DicomFile::parse(bytes.into(), &budget.parser())?;
     if optional_uid(&obj, CONCATENATION_UID)?.is_some() {
         drop(obj);
         let series = scan_dicom_path_with_budget(path, &budget)?;
@@ -285,8 +324,17 @@ fn decode_instances(
             .with_context(|| format!("Failed to parse Enhanced PET member {:?}", instance.path))?;
         objects.push((instance.path.as_path(), object));
     }
+    decode_objects(instances, &objects, budget, evidence)
+}
+
+fn decode_objects(
+    instances: &[DicomSliceMetadata],
+    objects: &[(&Path, DicomFile)],
+    budget: &DicomReadBudget,
+    evidence: Option<&mut SelectionEvidence>,
+) -> Result<Vec<EnhancedPetVolume>> {
     let phases = evidence.map(|selection| {
-        selection.reference = qualification::common_reference(instances, &objects);
+        selection.reference = qualification::common_reference(instances, objects);
         if selection.reference.is_some() {
             // common_reference validated the individual SOP identities above.
             selection.members = instances
@@ -296,7 +344,7 @@ fn decode_instances(
         }
         &mut selection.phases
     });
-    decode_pet(&objects, budget, phases)
+    decode_pet(objects, budget, phases)
 }
 
 fn charge_retained_bytes(total: &mut usize, bytes: usize, budget: &DicomReadBudget) -> Result<()> {
@@ -357,11 +405,17 @@ fn decode_pet(
                 .and_then(|pixels| pixels.checked_mul(2 * size_of::<f32>()))
                 .and_then(|bytes| original_bytes.checked_add(bytes))
                 .context("Enhanced PET decoded size overflows usize")?;
-            budget.checked_decoded_bytes(original_bytes)?;
+            // For a single object, report malformed membership before the
+            // combined display + quantitative reservation. Multi-member
+            // inputs still fail at the first excessive partial sum.
+            if objects.len() > 1 {
+                budget.checked_decoded_bytes(original_bytes)?;
+            }
             Ok(instance)
         })
         .collect::<Result<Vec<_>>>()?;
     let members = order_members(&sources)?;
+    budget.checked_decoded_bytes(original_bytes)?;
     let groups = frame_groups(&sources, &members)?;
     let mut volumes = Vec::new();
     let mut remaining = budget.max_decoded_bytes();

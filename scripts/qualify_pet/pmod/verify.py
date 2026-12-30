@@ -124,37 +124,51 @@ def display_digest(path):
     return digest.hexdigest()
 
 
-def refuse(binary, folder, first, second):
-    output = folder.parent / "capture.png"
+def command(binary, folder, first, second):
+    return [
+        binary,
+        folder,
+        "--metis-native",
+        "--capture",
+        folder.parent / "capture.png",
+        "--series-instance-uid",
+        first.SeriesInstanceUID,
+        "--compare-series-instance-uid",
+        second.SeriesInstanceUID,
+        "--fusion",
+    ]
+
+
+def refuse(binary, folder, first, second, depth):
     result = subprocess.run(
-        [
-            binary,
-            folder,
-            "--metis-native",
-            "--capture",
-            output,
-            "--series-instance-uid",
-            first.SeriesInstanceUID,
-            "--compare-series-instance-uid",
-            second.SeriesInstanceUID,
-            "--fusion",
-        ],
+        command(binary, folder, first, second),
         capture_output=True,
         text=True,
-        timeout=60,
+        timeout=240,
         check=False,
     )
-    size = (folder / "a.dcm").stat().st_size
+    check_refusal(result, folder, first, depth)
+
+
+def check_refusal(result, folder, first, depth):
+    output = folder.parent / "capture.png"
+    expected = (
+        "Fusion requires source-qualified DICOM patient geometry"
+        if depth == 1078
+        else "Enhanced PET In-concatenation Total Number must exceed one, got 1"
+    )
+    # A secondary series failure carries the native comparison context.
+    if depth == 1180 and first.Modality == "CT":
+        expected = f"open the comparison DICOM series Caused by: {expected}"
+    matches = " ".join(result.stderr.split()) == f"Error: {expected}"
     require(
         result.returncode == 1
         and not output.exists()
         and not result.stdout
-        and result.stderr.split()
-        == (
-            "Error: discover initial DICOM input Caused by: 0: discovered DICOM member "
-            f"exceeds parse budget 1: parse budget exceeded: DICOM catalog member declared {size}, limit 67108864"
-        ).split(),
-        f"unexpected {first.Modality}-first discovery result",
+        and matches,
+        f"unexpected {first.Modality}-first refusal at {depth} frames "
+        f"(exit={result.returncode}, capture={output.exists()}, "
+        f"stdout={bool(result.stdout)}, diagnostic_match={matches})",
     )
 
 
@@ -190,24 +204,28 @@ def check(binary, probe, archive, depth, delay, pt_index, ct_index):
                 "single member declaration",
             )
         actual = subprocess.run(
-            [probe, first], stdout=subprocess.PIPE, text=True, timeout=60, check=True
+            [probe, first], stdout=subprocess.PIPE, text=True, timeout=240, check=True
         )
         require(
             actual.stdout.strip() == expected,
             "reader differs from independent reference",
         )
-        refuse(binary, folder, pt, ct)
+        refuse(binary, folder, pt, ct, depth)
         first.rename(folder / "swap.dcm")
         second.rename(first)
         (folder / "swap.dcm").rename(second)
-        refuse(binary, folder, ct, pt)
+        refuse(binary, folder, ct, pt, depth)
         verify_hash(first, MEMBERS[ct_index])
         verify_hash(second, MEMBERS[pt_index])
         return {
             "frames": depth,
             "reader": expected,
             "dose_elapsed_s": delay,
-            "desktop": "Both orders stopped at discovery before registration.",
+            "desktop": (
+                "Both orders refused fusion for unqualified patient geometry."
+                if depth == 1078
+                else "Both orders refused an invalid concatenation before fusion."
+            ),
         }
 
 

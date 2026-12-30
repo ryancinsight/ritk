@@ -63,6 +63,25 @@ fn owned_admission_dispatches_enhanced_pet_concatenation_and_keeps_all_gates() -
     })?;
     let mut volume =
         tracing::info_span!("act").in_scope(|| load_volume_from_borrowed_series(&scan))?;
+    {
+        let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let _cancel = ritk_io::format::FileReadCancel::install(flag);
+        let error = super::super::load_disk_series(scan.clone())
+            .err()
+            .context("cancelled PET decoded")?;
+        assert!(format!("{error:#}").contains("DICOM decode cancelled"));
+    }
+    let disk = super::super::load_disk_series(scan.clone())?;
+    assert_eq!(disk.data.as_slice(), volume.data.as_slice());
+    let metadata = disk.metadata.as_deref().context("disk metadata")?;
+    assert!(metadata.slices.iter().all(|s| s.part10_bytes.is_none()));
+    let selected = metadata
+        .enhanced_pet_selection
+        .as_ref()
+        .context("disk selection")?;
+    assert!(selected.matches_source_instances(&metadata.slices));
+    assert_eq!(selected.volumes().len(), 4);
+
     tracing::info_span!("assert").in_scope(|| -> Result<()> {
         assert_eq!(volume.shape, [2, 1, 1]);
         let metadata = volume.metadata.as_ref().context("PET metadata retained")?;

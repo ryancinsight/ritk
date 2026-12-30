@@ -46,8 +46,8 @@ pub use anonymize::{
     CleaningPolicy, StudyAnonymizeError, StudyAnonymizeReport, TagAction,
 };
 pub use color::{
-    decode_color_series, is_rgb_dicom_series, load_color_volume_flat,
-    load_color_volume_flat_from_path,
+    decode_color_series, decode_color_series_with_budget, is_rgb_dicom_series,
+    load_color_volume_flat, load_color_volume_flat_from_path,
 };
 pub use color_multiframe::{
     load_atlas_color_multiframe, load_color_multiframe_flat, load_color_multiframe_flat_from_bytes,
@@ -58,7 +58,8 @@ pub use inventory::dicom_metadata_losses;
 pub use multiframe::BodyWeightSuvVolume;
 pub use multiframe::{
     load_dicom_multiframe, load_dicom_multiframe_flat, load_dicom_multiframe_flat_from_bytes,
-    load_dicom_multiframe_flat_from_bytes_with_budget, load_dicom_multiframe_flat_with_policy,
+    load_dicom_multiframe_flat_from_bytes_with_budget,
+    load_dicom_multiframe_flat_from_owned_with_budget, load_dicom_multiframe_flat_with_policy,
     load_dicom_multiframe_native, read_multiframe_info, read_multiframe_info_from_bytes,
     read_multiframe_info_from_bytes_with_budget, write_dicom_multiframe,
     write_dicom_multiframe_native, write_dicom_multiframe_native_with_config,
@@ -67,8 +68,8 @@ pub use multiframe::{
     MultiFrameVolume, MultiFrameWriterConfig,
 };
 pub use multiframe::{
-    load_initial_mr_stack, load_selected_mr_stack, load_selected_mr_stack_with_budget, mr_stacks,
-    MrStack,
+    load_initial_mr_stack, load_initial_mr_stack_with_budget, load_selected_mr_stack,
+    load_selected_mr_stack_with_budget, mr_stacks, mr_stacks_with_budget, MrStack,
 };
 pub use networking::dimse::{CommandField, DimseMessage, DimseStatus};
 pub use networking::pdu::{AssociateAcPdu, AssociateRqPdu, Pdu};
@@ -89,17 +90,19 @@ pub use reader::{
     decode_dicom_series, decode_dicom_series_borrowed, decode_dicom_series_borrowed_with_policy,
     decode_dicom_series_with_policy, literal_arraystring, load_dicom_from_series,
     load_dicom_from_series_with_budget, load_dicom_series_stored, load_dicom_series_with_metadata,
-    load_dicom_series_with_metadata_with_budget, read_dicom_series_stored,
-    read_dicom_series_with_metadata, read_dicom_series_with_metadata_with_budget,
-    scan_dicom_directory_with_budget, scan_dicom_files, scan_dicom_files_with_budget,
-    scan_dicom_import_bytes, scan_dicom_import_bytes_with_budget, scan_dicom_import_catalog_owned,
-    scan_dicom_instances, scan_dicom_instances_with_budget, scan_dicom_part10_bytes,
-    scan_dicom_part10_bytes_with_budget, scan_dicom_part10_catalog,
-    scan_dicom_part10_catalog_owned, scan_dicom_path, scan_dicom_path_with_budget,
-    scan_dicom_stack_from_files, CtStackGeometry, CtStackPolicy, CtTrajectoryPolicy,
-    DecodedDicomSeries, DicomReadBudget, DicomReadMetadata, DicomSliceMetadata,
-    DicomStoredImportError, DicomStoredSeries, HounsfieldFillError, OutOfFieldFill,
-    PatientPosition, PixelPaddingPolicy, Radioactivity, ScannedDicomSeries, DICOM_STORED_SOURCE,
+    load_dicom_series_with_metadata_with_budget, read_dicom_display_metadata_with_budget,
+    read_dicom_series_stored, read_dicom_series_with_metadata,
+    read_dicom_series_with_metadata_with_budget, scan_dicom_directory_with_budget,
+    scan_dicom_files, scan_dicom_files_with_budget, scan_dicom_import_bytes,
+    scan_dicom_import_bytes_with_budget, scan_dicom_import_catalog_owned, scan_dicom_instances,
+    scan_dicom_instances_with_budget, scan_dicom_part10_bytes, scan_dicom_part10_bytes_with_budget,
+    scan_dicom_part10_catalog, scan_dicom_part10_catalog_owned,
+    scan_dicom_part10_owned_with_budget, scan_dicom_path, scan_dicom_path_with_budget,
+    scan_dicom_stack_from_files, scan_dicom_stack_from_files_with_budget, CtStackGeometry,
+    CtStackPolicy, CtTrajectoryPolicy, DecodedDicomSeries, DicomReadBudget, DicomReadMetadata,
+    DicomSliceMetadata, DicomStoredImportError, DicomStoredSeries, HounsfieldFillError,
+    OutOfFieldFill, PatientPosition, PixelPaddingPolicy, Radioactivity, ScannedDicomSeries,
+    DICOM_STORED_SOURCE,
 };
 pub use reader::{
     image_sort_permutation, parse_dicom_time_of_day, DicomClockTime, ImageSortMode, ImageSortRecord,

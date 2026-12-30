@@ -1,12 +1,10 @@
 //! Single-series scanning with explicit input identity.
 
-use aequitas::systems::si::units::Millimeter;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use arrayvec::ArrayString;
 use ritk_dicom::dataset::DicomFile;
-use ritk_dicom::dataset::DicomTag;
 use ritk_dicom::{
     parse_bytes_with_budget, read_file_with_budget, read_file_within_root_with_budget,
     NativeBackend,
@@ -19,14 +17,14 @@ use super::types::{DicomSeriesInfo, DicomSliceMetadata, SeriesFirstSeen};
 use super::DicomReadBudget;
 use crate::format::dicom::identity::{image_series_uid, optional_uid, CONCATENATION_UID};
 use crate::format::dicom::networking::scp::StoredInstance;
-use crate::format::dicom::object_model::{DicomObjectModel, DicomObjectNode, DicomSourceFraming};
+use crate::format::dicom::object_model::DicomSourceFraming;
 
 mod byte_inputs;
 pub(super) mod catalog;
 
 pub use byte_inputs::{
     scan_dicom_import_bytes, scan_dicom_import_bytes_with_budget, scan_dicom_part10_bytes,
-    scan_dicom_part10_bytes_with_budget,
+    scan_dicom_part10_bytes_with_budget, scan_dicom_part10_owned_with_budget,
 };
 mod finalize;
 mod geometry;
@@ -91,6 +89,36 @@ pub fn scan_dicom_files_with_budget(
     scan_files(paths, None, budget, None)
 }
 
+/// Inspect one non-MR display row without retaining a second copy of its pixels.
+/// Use the full scan when selecting a volume or partitioning Enhanced MR.
+/// # Errors
+/// Rejects malformed objects, changed series identity and excessive input.
+pub fn read_dicom_display_metadata_with_budget(
+    path: &Path,
+    expected_uid: &str,
+    budget: &DicomReadBudget,
+) -> Result<super::DicomReadMetadata> {
+    budget.checked_instances(1)?;
+    let parser = budget.parser();
+    let bytes = read_file_with_budget(path, &budget.remaining_parser(0)?)?;
+    let imported = import_instance(bytes, &parser)?;
+    budget.checked_retained_bytes(imported.bytes.len())?;
+    let mut scan = SeriesScan::default();
+    scan.push(
+        imported.object,
+        path.to_owned(),
+        None,
+        None,
+        budget,
+        imported.framing,
+    )?;
+    anyhow::ensure!(
+        scan.uid.as_deref() == Some(expected_uid),
+        "DICOM display series changed since discovery"
+    );
+    Ok(scan.finish(path.to_owned())?.metadata)
+}
+
 /// Scan a directory, a selected DICOM instance, or an explicit DICOMDIR.
 ///
 /// A selected instance determines the SeriesInstanceUID before collecting
@@ -139,7 +167,17 @@ pub fn scan_dicom_path_with_budget(
 /// # Errors
 /// Rejects missing or invalid members and ambiguous spatial geometry.
 pub fn scan_dicom_stack_from_files(paths: &[PathBuf], selected: &Path) -> Result<DicomSeriesInfo> {
-    let budget = &DicomReadBudget::DEFAULT;
+    scan_dicom_stack_from_files_with_budget(paths, selected, &DicomReadBudget::DEFAULT)
+}
+
+/// Select a member's stack under the same limits as its discovery.
+/// # Errors
+/// Rejects invalid membership, geometry or resource consumption.
+pub fn scan_dicom_stack_from_files_with_budget(
+    paths: &[PathBuf],
+    selected: &Path,
+    budget: &DicomReadBudget,
+) -> Result<DicomSeriesInfo> {
     let root = file_set_root(selected)?;
     scan_files(paths, Some((selected, &root)), budget, None)
 }
@@ -273,7 +311,7 @@ fn scan_files(
             }
         }
         accumulator.push(
-            object,
+            imported.object,
             path.clone(),
             imported.bytes,
             selected_uid.as_ref().map(ArrayString::as_str),
@@ -328,9 +366,9 @@ pub fn scan_dicom_instances_with_budget(
         let object = parse_bytes_with_budget::<NativeBackend>(&bytes, &parser_budget)
             .context("failed to parse SCP DICOM instance")?;
         accumulator.push(
-            &object,
+            object,
             PathBuf::from(format!("scp://{}", instance.sop_instance_uid)),
-            bytes,
+            bytes::Bytes::from(bytes),
             None,
             budget,
             // C-STORE carries the dataset. make_part10_bytes synthesized file meta.
@@ -353,14 +391,14 @@ struct SeriesScan {
 impl SeriesScan {
     fn push(
         &mut self,
-        object: &DicomFile,
+        object: DicomFile,
         path: PathBuf,
-        bytes: Vec<u8>,
+        bytes: impl Into<Option<bytes::Bytes>>,
         selected_uid: Option<&str>,
         budget: &DicomReadBudget,
         framing: DicomSourceFraming,
     ) -> Result<()> {
-        let Some(uid) = image_series_uid(object)? else {
+        let Some(uid) = image_series_uid(&object)? else {
             let sop = if let Some(element) = object.get(ritk_dicom::tags::SOP_CLASS_UID) {
                 element.to_str()?.into_owned()
             } else {
@@ -376,7 +414,10 @@ impl SeriesScan {
             bail!("ambiguous DICOM input: multiple SeriesInstanceUID values require explicit selection");
         }
         self.uid = Some(uid);
-        let (mut slice, dimensions) = extract_dicom_metadata(object, path, &mut self.first)?;
+        let (mut slice, dimensions) = extract_dicom_metadata(&object, path, &mut self.first)?;
+        // Release the parser's references before reclaiming the original allocation.
+        // Bytes copies only if extracted metadata still shares the input.
+        drop(object);
         if self
             .dimensions
             .is_some_and(|previous| previous != dimensions)
@@ -384,13 +425,14 @@ impl SeriesScan {
             bail!("inconsistent image dimensions within selected DICOM series");
         }
         self.dimensions = Some(dimensions);
+        let bytes = bytes.into();
         let retained_bytes = self
             .retained_bytes
-            .checked_add(bytes.len())
+            .checked_add(bytes.as_ref().map_or(0, bytes::Bytes::len))
             .context("DICOM retained study byte total overflow")?;
         budget.checked_retained_bytes(retained_bytes)?;
         self.retained_bytes = retained_bytes;
-        slice.part10_bytes = Some(bytes);
+        slice.part10_bytes = bytes.map(Vec::from);
         slice.preservation.source_framing = framing;
         self.slices.push(slice);
         Ok(())
@@ -406,81 +448,4 @@ impl SeriesScan {
                 .then_with(|| a.path.cmp(&b.path))
         })
     }
-}
-/// Build a `DicomObjectModel` from the slice metadata for a series.
-///
-/// This constructs a lightweight object model populated with the key
-/// per-instance tags (SOP Instance UID, Instance Number, Slice Location,
-/// Image Position/Orientation, Pixel Spacing, Slice Thickness, SOP Class UID)
-/// so downstream consumers can inspect series-level DICOM attributes without
-/// re-parsing the original files.
-fn build_series_object(path: &Path, slices: &[DicomSliceMetadata]) -> DicomObjectModel {
-    let mut series_object = DicomObjectModel::with_source(path.to_path_buf());
-    for slice in slices {
-        if let Some(uid) = slice.sop_instance_uid.as_ref() {
-            series_object.insert(DicomObjectNode::text(
-                DicomTag::new(0x0008, 0x0018),
-                "UI",
-                uid.as_str().to_string(),
-            ));
-        }
-        if let Some(instance_number) = slice.instance_number {
-            series_object.insert(DicomObjectNode::with_value(
-                DicomTag::new(0x0020, 0x0013),
-                "IS",
-                instance_number,
-            ));
-        }
-        if let Some(slice_location) = slice.slice_location {
-            series_object.insert(DicomObjectNode::with_value(
-                DicomTag::new(0x0020, 0x1041),
-                "DS",
-                slice_location.in_unit::<Millimeter>(),
-            ));
-        }
-        if let Some(position) = slice.image_position_mm() {
-            series_object.insert(DicomObjectNode::text(
-                DicomTag::new(0x0020, 0x0032),
-                "DS",
-                format!("{:.6}\\{:.6}\\{:.6}", position[0], position[1], position[2]),
-            ));
-        }
-        if let Some(orientation) = slice.image_orientation_patient {
-            series_object.insert(DicomObjectNode::text(
-                DicomTag::new(0x0020, 0x0037),
-                "DS",
-                format!(
-                    "{:.6}\\{:.6}\\{:.6}\\{:.6}\\{:.6}\\{:.6}",
-                    orientation[0],
-                    orientation[1],
-                    orientation[2],
-                    orientation[3],
-                    orientation[4],
-                    orientation[5]
-                ),
-            ));
-        }
-        if let Some(pixel_spacing) = slice.pixel_spacing_mm() {
-            series_object.insert(DicomObjectNode::text(
-                DicomTag::new(0x0028, 0x0030),
-                "DS",
-                format!("{:.6}\\{:.6}", pixel_spacing[0], pixel_spacing[1]),
-            ));
-        }
-        if let Some(slice_thickness) = slice.slice_thickness {
-            series_object.insert(DicomObjectNode::with_value(
-                DicomTag::new(0x0018, 0x0050),
-                "DS",
-                slice_thickness.in_unit::<Millimeter>(),
-            ));
-        }
-        if let Some(sop_class_uid) = slice.sop_class_uid.as_ref() {
-            series_object.insert(DicomObjectNode::text(
-                DicomTag::new(0x0008, 0x0016),
-                "UI",
-                sop_class_uid.as_str().to_string(),
-            ));
-        }
-    }
-    series_object
 }

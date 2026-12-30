@@ -1,4 +1,4 @@
-pub use ritk_dicom::FileReadCancel;
+pub use ritk_dicom::{read_file_with_budget, FileReadCancel};
 
 pub mod analyze;
 pub mod dicom;

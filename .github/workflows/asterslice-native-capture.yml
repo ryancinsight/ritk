@@ -12,6 +12,7 @@ on:
       - 'scripts/*capture*.py'
       - 'scripts/metis_synthetic.py'
       - 'scripts/metis_pixels.py'
+      - 'scripts/qualify_pet/pmod/**'
       - 'scripts/asterslice_desktop/**'
       - 'scripts/native_picker*'
       - 'scripts/tests/test_metis_synthetic.py'
@@ -59,6 +60,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
         with:
           toolchain: 1.97.0
@@ -84,6 +86,22 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then suffix=".exe"; fi
           binary="$RUNNER_TEMP/aster/bin/asterslice${suffix}"
           python scripts/metis_synthetic.py --native "$binary" --output .qualification/synthetic
+      - name: Qualify PMOD admission and concurrent desktop memory on oracle changes
+        if: runner.os == 'Linux' && github.event_name == 'pull_request'
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          RUST_BACKTRACE: '0'
+        run: |
+          set -euo pipefail
+          if git diff --quiet "$BASE" HEAD -- scripts/qualify_pet/pmod; then exit 0; fi
+          python -m pip install --only-binary=:all: numpy==2.6.0 pydicom==3.0.2
+          cargo build --locked -p ritk-snap --example qualify_pmod
+          archive="$RUNNER_TEMP/study.zip"
+          binary="$RUNNER_TEMP/aster/bin/asterslice"
+          bash scripts/qualify_pet/pmod/download.sh "$archive"
+          python scripts/qualify_pet/pmod/verify.py "$binary" target/debug/examples/qualify_pmod "$archive"
+          python scripts/qualify_pet/pmod/pressure.py "$binary" "$archive" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Exercise the installed Windows client and both chooser cancellations
         if: runner.os == 'Windows'
         shell: bash

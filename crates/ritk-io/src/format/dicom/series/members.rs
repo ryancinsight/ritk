@@ -32,8 +32,14 @@ pub(super) fn read_member(
     budget: &DicomReadBudget,
     total: &mut usize,
 ) -> Result<Vec<u8>> {
-    let bytes = read_file_with_budget(path, &budget.parser())
-        .context("failed to read discovered DICOM member")?;
+    let parser = budget.remaining_parser(*total)?;
+    let bytes = read_file_with_budget(path, &parser).with_context(|| {
+        if parser.max_alloc_bytes < budget.parser().max_alloc_bytes {
+            "DICOM catalog encoded bytes exceed budget or member read failed"
+        } else {
+            "failed to read discovered DICOM member"
+        }
+    })?;
     *total = total
         .checked_add(bytes.len())
         .context("DICOM encoded byte total overflow")?;

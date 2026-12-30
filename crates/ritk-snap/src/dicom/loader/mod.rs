@@ -35,6 +35,12 @@ mod dicom_load;
 pub(crate) mod enhanced_mr;
 pub(crate) mod initial;
 mod mosaic;
+mod policy;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod pressure;
+#[cfg(any(not(target_arch = "wasm32"), test))]
+pub(crate) use dicom_load::load_disk_series;
+pub(crate) use policy::disk_budget;
 mod nifti_load;
 pub(crate) mod scan;
 #[cfg(test)]

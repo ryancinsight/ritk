@@ -171,10 +171,11 @@ impl Import {
             let mut counts = Counts::default();
             let mut pending = SeriesTree::new();
             let mut opened = append;
+            let budget = crate::dicom::loader::disk_budget();
             scan::visit_sets(&path, |dir, _| {
                 ensure!(running(), "study open cancelled");
                 let mut uids = HashMap::new();
-                DicomStudyCatalog::visit_display_entries(dir, |event| {
+                DicomStudyCatalog::visit_display_entries_with_budget(dir, budget, |event| {
                     ensure!(running(), "study open cancelled");
                     let series = match event {
                         DicomDisplayEvent::Image {

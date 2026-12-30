@@ -56,16 +56,18 @@ impl SnapApp {
         other: &Self,
         rows: [usize; 2],
     ) -> Result<()> {
-        self.load_comparison_grid(source)?;
-        self.axis = source.axis;
-        self.set_displayed_plane(source.axis, source.displayed_plane(source.axis));
-        let primary = self.loaded.as_ref().context("missing primary series")?;
+        // Check the original evidence before allocating a derived panel.
+        let primary = source.loaded.as_ref().context("missing primary series")?;
         let secondary = other.loaded.as_ref().context("missing comparison series")?;
         ensure!(
             reference(primary)? == reference(secondary)?,
             "study or frame of reference identifiers differ"
         );
         crate::render::fusion::identity::check_patient_pair(primary, secondary)?;
+        self.load_comparison_grid(source)?;
+        self.axis = source.axis;
+        self.set_displayed_plane(source.axis, source.displayed_plane(source.axis));
+        let primary = self.loaded.as_ref().context("missing comparison grid")?;
         let fusion = Fusion {
             primary: Arc::downgrade(&primary.data),
             rows,

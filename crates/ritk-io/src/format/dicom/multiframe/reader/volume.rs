@@ -238,26 +238,24 @@ pub(super) fn decode_spatial_frames(
         .checked_decoded_bytes(output_bytes(decoded_elements, quantitative)?)
         .context("DICOM multiframe decoded volume exceeds budget")?;
     let mut padding = StoredPaddingMask::new(decoded_elements);
-    // Cap the speculative reservation: `n_frames` and `frame_pixels` are
-    // header-derived, so a hostile file could otherwise abort on a huge
-    // `Vec::with_capacity`. The buffer still grows to its true size as frames
-    // decode, and each frame is bounds-validated below.
-    let mut floats = Vec::with_capacity(ritk_core::io_bounds::bounded_capacity(
-        actual_n.saturating_mul(frame_pixels),
-        std::mem::size_of::<f32>(),
-    ));
-
+    let mut floats = FrameSource::display_buffer(sources, decoded_elements)?;
     let mut suv = quantitative.then(Vec::new);
     let selected_frames = || (0..actual_n).map(address);
     for frame in selected_frames() {
+        anyhow::ensure!(
+            !ritk_dicom::FileReadCancel::is_cancelled(),
+            "DICOM decode cancelled"
+        );
         sources[frame.source].append_frame(
             frame.local,
             frame_pixels,
+            decoded_elements,
             &mut floats,
             &mut padding,
             suv.as_mut(),
         )?;
     }
+    let mut suv = suv.filter(|values| !values.is_empty());
     let fill =
         super::rectify::fill_padding(policy, info.modality.as_deref(), &padding, &mut floats)?;
 
@@ -387,7 +385,7 @@ pub(super) fn decode_spatial_frames(
             let samples = new_n
                 .checked_mul(frame_pixels)
                 .context("DICOM multiframe resampled count overflows usize")?;
-            let payload = output_bytes(samples, suv.is_some())?;
+            let payload = output_bytes(samples, quantitative)?;
             let resampled_bytes = new_n
                 .checked_mul(size_of::<SliceProvenance>())
                 .and_then(|records| records.checked_add(payload))

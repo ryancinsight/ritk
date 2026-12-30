@@ -56,3 +56,20 @@ pub fn load_dicom_multiframe_flat_from_bytes_with_budget(
         .with_context(|| format!("failed to parse DICOM multiframe bytes {:?}", name))?;
     load_multiframe_flat_from_object(name, &obj, budget, &crate::CtStackPolicy::default())
 }
+
+/// Decode an already admitted scalar Part 10 member by transferring its storage.
+/// The parser may share primitive values with that allocation until decode ends.
+///
+/// # Errors
+/// Rejects oversized input, invalid framing and unsupported or excessive volumes.
+pub fn load_dicom_multiframe_flat_from_owned_with_budget(
+    name: &Path,
+    bytes: Vec<u8>,
+    budget: &DicomReadBudget,
+) -> Result<MultiFrameVolume> {
+    budget.checked_instances(1)?;
+    budget.checked_retained_bytes(bytes.len())?;
+    let obj = DicomFile::parse(bytes.into(), &budget.parser())
+        .with_context(|| format!("failed to parse DICOM multiframe bytes {name:?}"))?;
+    load_multiframe_flat_from_object(name, &obj, budget, &crate::CtStackPolicy::default())
+}

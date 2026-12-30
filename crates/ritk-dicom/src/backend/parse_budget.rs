@@ -107,6 +107,12 @@ pub struct FileReadCancel {
 }
 
 impl FileReadCancel {
+    /// Whether the current worker has cancelled its active read or decode.
+    #[must_use]
+    pub fn is_cancelled() -> bool {
+        file_read_cancelled()
+    }
+
     /// Install `flag` for subsequent budgeted file reads on this thread.
     #[must_use]
     pub fn install(flag: Arc<AtomicBool>) -> Self {
@@ -145,13 +151,16 @@ fn read_exact_until(
     file_length: usize,
     mut stop: impl FnMut(usize) -> bool,
 ) -> Result<Vec<u8>> {
+    if stop(0) {
+        anyhow::bail!("DICOM read cancelled");
+    }
     let mut bytes = Vec::new();
     bytes
         .try_reserve_exact(file_length)
         .context("failed to reserve DICOM file bytes")?;
     let mut chunk = [0_u8; READ_CHUNK];
     while bytes.len() < file_length {
-        if stop(bytes.len()) {
+        if !bytes.is_empty() && stop(bytes.len()) {
             anyhow::bail!("DICOM read cancelled");
         }
         let read = file
@@ -160,9 +169,17 @@ fn read_exact_until(
         if read == 0 {
             anyhow::bail!("DICOM file ended before {file_length} bytes");
         }
-        let take = read.min(file_length - bytes.len());
-        bytes.extend_from_slice(&chunk[..take]);
+        anyhow::ensure!(
+            read <= file_length - bytes.len(),
+            "DICOM file grew during read"
+        );
+        bytes.extend_from_slice(&chunk[..read]);
     }
+    // An exact chunk boundary has no short final read to expose a growing file.
+    anyhow::ensure!(
+        usize::try_from(file.metadata()?.len())? == file_length,
+        "DICOM file length changed during read"
+    );
     Ok(bytes)
 }
 
@@ -316,6 +333,25 @@ mod tests {
             !same_file_identity(&handle_metadata, &path_metadata),
             "a replaced path must not match the original open handle"
         );
+    }
+
+    #[test]
+    fn rejects_growth_in_partial_and_full_final_chunks() -> anyhow::Result<()> {
+        use std::io::Write;
+        for length in [super::READ_CHUNK + 1, 2 * super::READ_CHUNK] {
+            let file = tempfile::NamedTempFile::new()?;
+            file.as_file().set_len(u64::try_from(length)?)?;
+            let mut append = std::fs::OpenOptions::new().append(true).open(file.path())?;
+            let reader = file.reopen()?;
+            let result = super::read_exact_until(reader, length, |offset| {
+                if offset == super::READ_CHUNK {
+                    append.write_all(&[1]).expect("append one byte");
+                }
+                false
+            });
+            assert!(result.unwrap_err().to_string().contains("during read"));
+        }
+        Ok(())
     }
 
     #[test]

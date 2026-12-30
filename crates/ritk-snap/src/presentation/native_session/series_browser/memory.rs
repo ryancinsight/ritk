@@ -26,6 +26,7 @@ impl SeriesBrowser {
                 &mut entries,
                 info.with_classic_mr_group(meta).with_source_index(index),
                 meta,
+                &ritk_io::DicomReadBudget::DEFAULT,
             )?;
         }
         let mut browser = Self::from_tree(&SeriesTree::from_discovery(entries), None)?;
@@ -50,7 +51,7 @@ impl SeriesBrowser {
             )
             .ok_or_else(|| anyhow!("missing selected series bytes"))?;
         if let Some(stack) = choice.acquisition.mr_stack() {
-            return enhanced_mr::load(scan, stack);
+            return enhanced_mr::load(scan, stack, &ritk_io::DicomReadBudget::DEFAULT);
         }
         load_volume_from_borrowed_series(scan)
     }

@@ -70,15 +70,16 @@ mod writer;
 
 pub use bytes::{
     load_dicom_multiframe_flat_from_bytes, load_dicom_multiframe_flat_from_bytes_with_budget,
-    read_multiframe_info_from_bytes, read_multiframe_info_from_bytes_with_budget,
+    load_dicom_multiframe_flat_from_owned_with_budget, read_multiframe_info_from_bytes,
+    read_multiframe_info_from_bytes_with_budget,
 };
 pub use reader::{
     load_dicom_multiframe, load_dicom_multiframe_flat, load_dicom_multiframe_flat_with_policy,
     load_dicom_multiframe_native, read_multiframe_info, MultiFrameVolume,
 };
 pub use reader::{
-    load_initial_mr_stack, load_selected_mr_stack, load_selected_mr_stack_with_budget, mr_stacks,
-    MrStack,
+    load_initial_mr_stack, load_initial_mr_stack_with_budget, load_selected_mr_stack,
+    load_selected_mr_stack_with_budget, mr_stacks, mr_stacks_with_budget, MrStack,
 };
 pub use types::{MultiFrameInfo, MultiFrameSpatialMetadata, MultiFrameWriterConfig};
 pub use writer::{

@@ -99,6 +99,37 @@ impl<'a> FrameSource<'a> {
         })
     }
 
+    /// A single uncompressed scalar carrier can justify a full reservation.
+    /// Never size it solely from header dimensions or an encapsulated length.
+    fn has_native_words(&self, samples: usize) -> bool {
+        use ritk_dicom::dataset::{DicomTag, PrimitiveValue};
+        if self.info.bits_allocated != 16 || self.syntax.is_encapsulated() {
+            return false;
+        }
+        let field = self.obj.get(DicomTag::new(0x7fe0, 0x0010));
+        matches!(
+            field.and_then(|element| element.value().primitive()),
+            Some(PrimitiveValue::Bytes(bytes)) if samples.checked_mul(2) == Some(bytes.len())
+        )
+    }
+
+    /// Avoid relocating a half-gigabyte display buffer for the last few frames.
+    /// The caller already enforced the decoded budget for all output carriers.
+    pub(super) fn display_buffer(sources: &[Self], samples: usize) -> Result<Vec<f32>> {
+        anyhow::ensure!(
+            !ritk_dicom::FileReadCancel::is_cancelled(),
+            "DICOM decode cancelled"
+        );
+        let capacity = match sources {
+            [source] if source.has_native_words(samples) => samples,
+            _ => ritk_core::io_bounds::bounded_capacity(samples, size_of::<f32>()),
+        };
+        let mut data = Vec::new();
+        data.try_reserve_exact(capacity)
+            .context("reserve DICOM display buffer")?;
+        Ok(data)
+    }
+
     /// Append one calibrated frame and OR its stored-value padding into `mask`.
     ///
     /// Padding is classified by the shared decoder on the extracted stored
@@ -107,6 +138,7 @@ impl<'a> FrameSource<'a> {
         &self,
         frame_idx: usize,
         frame_pixels: usize,
+        decoded_elements: usize,
         floats: &mut Vec<f32>,
         mask: &mut StoredPaddingMask,
         suv: Option<&mut Vec<f32>>,
@@ -160,23 +192,75 @@ impl<'a> FrameSource<'a> {
             );
         }
 
+        reserve_frame(floats, frame_pixels, decoded_elements)?;
         mask.or_from(&frame_padding, floats.len())
             .with_context(|| format!("DICOM multiframe padding mask merge failed in {path:?}"))?;
         if let Some(suv) = suv {
-            let mapping = FrameMapping::read(obj, frame_idx);
-            suv.extend(frame.iter().enumerate().map(|(index, &stored)| {
-                if frame_padding.is_padding(index) == Some(true) {
-                    return f32::NAN;
-                }
-                mapping
-                    .as_ref()
-                    .and_then(|mapping| mapping.sample(stored))
-                    .map_or(f32::NAN, |value| value.into_base() as f32)
-            }));
+            // Keep the display transform identical even if there is no
+            // qualified quantitative mapping anywhere in the acquisition.
+            if let Some(mapping) = FrameMapping::read(obj, frame_idx) {
+                align_uptake(suv, floats.len(), frame_pixels, decoded_elements)?;
+                suv.extend(frame.iter().enumerate().map(|(index, &stored)| {
+                    if frame_padding.is_padding(index) == Some(true) {
+                        return f32::NAN;
+                    }
+                    mapping
+                        .sample(stored)
+                        .map_or(f32::NAN, |value| value.into_base() as f32)
+                }));
+            } else if !suv.is_empty() {
+                reserve_frame(suv, frame_pixels, decoded_elements)?;
+                suv.resize(floats.len() + frame_pixels, f32::NAN);
+            }
             floats.extend(frame.into_iter().map(|stored| stored * slope + intercept));
         } else {
             floats.extend_from_slice(&frame);
         }
         Ok(())
     }
+}
+
+/// Allocate only once a mapping exists. Earlier unmapped frames occupy
+/// their original offsets with unavailable values, including after resampling.
+fn align_uptake(suv: &mut Vec<f32>, offset: usize, frame: usize, total: usize) -> Result<()> {
+    let gap = offset
+        .checked_sub(suv.len())
+        .context("uptake exceeds display length")?;
+    reserve_frame(
+        suv,
+        gap.checked_add(frame).context("uptake length overflow")?,
+        total,
+    )?;
+    suv.resize(offset, f32::NAN);
+    Ok(())
+}
+
+#[test]
+fn a_late_mapping_keeps_unmapped_planes_unavailable() -> Result<()> {
+    let mut suv = Vec::new();
+    align_uptake(&mut suv, 6, 3, 12)?;
+    suv.extend([1., 2., 3.]);
+    align_uptake(&mut suv, 9, 3, 12)?;
+    assert!(suv[..6].iter().all(|v| v.is_nan()));
+    assert_eq!(suv[6..], [1., 2., 3.]);
+    assert!(align_uptake(&mut suv, 12, 3, 12).is_err());
+    Ok(())
+}
+
+/// Keep geometric growth while capping the last request at the budgeted
+/// sample count. A 257-plane stack must not reserve room for 512 planes.
+/// Only grow by one frame or one doubling as the actual input advances.
+fn reserve_frame(buffer: &mut Vec<f32>, frame: usize, total: usize) -> Result<()> {
+    let required = buffer
+        .len()
+        .checked_add(frame)
+        .context("frame length overflow")?;
+    anyhow::ensure!(required <= total, "frame exceeds validated sample count");
+    if required > buffer.capacity() {
+        let target = buffer.capacity().saturating_mul(2).max(required).min(total);
+        buffer
+            .try_reserve_exact(target - buffer.len())
+            .context("reserve DICOM samples")?;
+    }
+    Ok(())
 }

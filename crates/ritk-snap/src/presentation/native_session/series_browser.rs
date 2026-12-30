@@ -207,8 +207,10 @@ impl SeriesBrowser {
             self.set_active(index);
             return Ok((volume, "Loaded standalone CT.".into()));
         }
-        let mut scan =
-            ritk_io::scan_dicom_stack_from_files(&choice.acquisition.file_paths, instance)?;
+        let files = &choice.acquisition.file_paths;
+        let _permit = crate::dicom::loader::pressure::selected(files)?;
+        let budget = crate::dicom::loader::disk_budget();
+        let mut scan = ritk_io::scan_dicom_stack_from_files_with_budget(files, instance, budget)?;
         anyhow::ensure!(
             scan.metadata.series_instance_uid.as_deref()
                 == Some(choice.acquisition.series_instance_uid()),
@@ -225,16 +227,11 @@ impl SeriesBrowser {
             .map(|slice| slice.path.clone())
             .collect();
         members.sort();
-        let mut volume = crate::dicom::loader::load_volume_from_scanned_series(scan)?;
+        let mut volume = crate::dicom::loader::load_disk_series(scan)?;
         volume.source = Some(instance.to_owned());
         Arc::make_mut(&mut choice.acquisition).file_paths = members;
         choice.image_count = choice.acquisition.file_paths.len();
-        let status = format!(
-            "Loaded {} series ({} images).",
-            choice.modality, choice.image_count
-        );
-        self.set_active(index);
-        Ok((volume, status))
+        Ok((volume, self.select_initial(index, false)?))
     }
 
     #[cfg(not(target_arch = "wasm32"))]
