@@ -15,7 +15,7 @@ for label in ("baseline", "candidate"):
     shutil.copy(root / "Cargo.lock", work)
     lock = tomllib.loads((work / "Cargo.lock").read_text())
     version, = [p["version"] for p in lock["package"]
-                if p["name"] == "tyche-core" and p["version"].startswith("0.7.")]
+                if p["name"] == "tyche-core"]
     print(label, "tyche-core", version, flush=True)
     (work / "Cargo.toml").write_text(f"""[workspace]
 [package]
