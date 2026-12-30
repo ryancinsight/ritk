@@ -140,16 +140,24 @@ fn large_native_multiframe_open_and_reload() -> Result<()> {
     // A standard Data Set Trailing Padding element reaches the exact
     // native limit without changing the frame layout or decoded output.
     let limit = disk_budget().parser().max_alloc_bytes;
-    let mut file = std::fs::OpenOptions::new().append(true).open(&path)?;
-    let padding = limit - usize::try_from(file.metadata()?.len())? - 12;
+    // On Windows append-only handles do not grant permission to resize a file.
+    let mut file = std::fs::OpenOptions::new().write(true).open(&path)?;
+    let end = file.seek(SeekFrom::End(0))?;
+    let padding = limit - usize::try_from(end)? - 12;
     file.write_all(&[0xfc, 0xff, 0xfc, 0xff, b'O', b'B', 0, 0])?;
     file.write_all(&u32::try_from(padding)?.to_le_bytes())?;
-    file.set_len(u64::try_from(limit)?)?;
+    file.set_len(u64::try_from(limit)?)
+        .context("extend synthetic member to the native limit")?;
+    drop(file);
     assert_eq!(
         DicomStudyCatalog::display_entries_with_budget(dir.path(), disk_budget())?.len(),
         1
     );
-    file.set_len(u64::try_from(limit)? + 1)?;
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)?
+        .write_all(&[0])
+        .context("append the first excessive byte")?;
     let error = scan_folder_for_series(dir.path())
         .err()
         .context("admitted oversize input")?;
