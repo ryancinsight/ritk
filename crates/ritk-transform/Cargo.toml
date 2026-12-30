@@ -21,12 +21,12 @@ anyhow.workspace = true
 aequitas.workspace = true
 leto.workspace = true
 leto-ops.workspace = true
-ritk-core = { path = "../ritk-core", version = "0.16.0" }
-ritk-image = { path = "../ritk-image", version = "0.10.1" }
+ritk-core = { path = "../ritk-core", version = "0.16.1" }
+ritk-image = { path = "../ritk-image", version = "0.10.2" }
 ritk-wgpu-compat = { path = "../ritk-wgpu-compat", version = "0.2.1" }
 ritk-spatial = { workspace = true }
 ritk-statistics = { workspace = true }
-ritk-interpolation = { path = "../ritk-interpolation", version = "0.10.0" }
+ritk-interpolation = { path = "../ritk-interpolation", version = "0.10.1" }
 coeus-core = { workspace = true }
 coeus-tensor = { workspace = true }
 coeus-autograd = { workspace = true }
@@ -34,7 +34,7 @@ coeus-nn = { workspace = true }
 coeus-ops = { workspace = true }
 eunomia = { workspace = true }
 thiserror = { workspace = true }
-ritk-tensor-ops = { path = "../ritk-tensor-ops", version = "0.8.0" }
+ritk-tensor-ops = { path = "../ritk-tensor-ops", version = "0.8.1" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 
@@ -42,7 +42,7 @@ serde_json = { workspace = true }
 tracing.workspace = true
 tracing-subscriber.workspace = true
 tempfile = { workspace = true }
-ritk-core = { path = "../ritk-core", features = ["test-helpers"], version = "0.16.0" }
+ritk-core = { path = "../ritk-core", features = ["test-helpers"], version = "0.16.1" }
 
 [lints]
 workspace = true

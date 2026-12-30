@@ -83,3 +83,4 @@
 | [0073](0073-dicom-input-framing.md) | Retain the source framing of imported DICOM images | Accepted |
 | [0074](0074-physical-length-units.md) | Public lengths are physical millimetres, voxel counts are typed opt-ins | Accepted |
 | [0075](0075-capture-priors.md) | Require a measured sensor width for a physical focal estimate | Accepted |
+| [0076](0076-coordinated-geometry-release.md) | Publish the mesh, image and PET APIs together | Accepted |

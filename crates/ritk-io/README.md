@@ -31,7 +31,7 @@ reader; no second decoder or browser-specific volume model is introduced.
 
 ```toml
 [dependencies]
-ritk-io = "0.20.0"
+ritk-io = "0.21.0"
 ```
 
 For coded CT and MR copies, `CodedStudyProfile::export_selection` and

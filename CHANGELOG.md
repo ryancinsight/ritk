@@ -8,6 +8,67 @@
 
 # CHANGELOG
 
+## RITK libraries for ritk-io 0.21.0
+
+Upgrade these packages together when using the [shared geometry APIs](docs/adr/0076-coordinated-geometry-release.md).
+The remaining eight libraries retain their existing versions.
+
+| Library | Previous | Target |
+| --- | --- | --- |
+| `ritk-block-matching` | 0.3.0 | 0.4.0 |
+| `ritk-codecs` | 0.10.1 | 0.10.2 |
+| `ritk-core` | 0.16.0 | 0.16.1 |
+| `ritk-dicom` | 0.10.0 | 0.10.1 |
+| `ritk-filter` | 0.10.0 | 0.11.0 |
+| `ritk-image` | 0.10.1 | 0.10.2 |
+| `ritk-interpolation` | 0.10.0 | 0.10.1 |
+| `ritk-io` | 0.20.0 | 0.21.0 |
+| `ritk-metaimage` | 0.7.0 | 0.7.1 |
+| `ritk-mif` | 0.8.0 | 0.8.1 |
+| `ritk-minc` | 0.8.1 | 0.8.2 |
+| `ritk-model` | 0.7.1 | 0.7.2 |
+| `ritk-morphology` | 0.2.2 | 0.3.0 |
+| `ritk-nifti` | 0.10.0 | 0.10.1 |
+| `ritk-nrrd` | 0.8.0 | 0.8.1 |
+| `ritk-parcellation` | 0.7.0 | 0.7.1 |
+| `ritk-registration` | 0.61.0 | 0.62.0 |
+| `ritk-segmentation` | 0.10.0 | 0.11.0 |
+| `ritk-spatial` | 0.10.0 | 0.10.1 |
+| `ritk-statistics` | 0.11.1 | 0.11.2 |
+| `ritk-tensor-ops` | 0.8.0 | 0.8.1 |
+| `ritk-tiff` | 0.7.0 | 0.7.1 |
+| `ritk-transform` | 0.7.1 | 0.8.0 |
+| `ritk-vtk` | 0.8.0 | 0.9.0 |
+
+### Breaking
+
+- [major] Use Aequitas 0.12 quantities with Block Matching 0.4. Pass the same RITK spatial types to registration and segmentation. Update direct transform dependencies to 0.8.
+- [major] Match the public mesh type with `gaia = { package = "gaia-mesh", version = "0.14.2", default-features = false }`. Handle extraction errors with `?` before passing the mesh to `ritk_vtk::indexed_mesh_to_poly`. See the [standalone consumer](scripts/packaged_surface.rs).
+
+### Changed
+
+- [minor] Share Mesh 0.14.2 and Cartesian 0.6.3 with Helios. Resolve Coeus Spatial 0.2 from crates.io. Check earlier published consumers and the new package graph independently.
+- [patch] Align the image, codec, tensor, format and statistics dependencies. Model 0.7.2 keeps the native API during the 0.7 migration period.
+
+## ritk-io 0.21.0
+
+### Added
+
+- Read each acquired frame origin on the selected grid. Preserve exact coordinates when median spacing loses them and charge storage against the read budget.
+- Inspect patient geometry and spatial references for the selected Enhanced PET reconstruction. Check the retained SOP instances and shared SUVbw sample ownership without scanning the volume.
+- [minor] `EnhancedPetSelection::from_instances` retains stored padding on each reconstructed phase under the decoded-byte budget. `selected_padding` returns that phase’s mask. AsterSlice 0.18.0 builds this source directly. See [#1899](https://github.com/ryancinsight/ritk/issues/1899) for the registry checks.
+
+### Fixed
+
+- Read space-padded classic DICOM rescale coefficients and reject invalid values before calibration. RIDER Lung CT stored zero now maps to −1024 HU.
+- Recognize the current DICOM body-weight SUV code alongside its legacy spelling. Exclude sampled or distorted geometry from frame qualification.
+- Order static Enhanced PET samples, masks and calibration by patient position. Reject invalid multiframe pixel spacing without a panic.
+- [patch] Check storage for simultaneous display, uptake and padding buffers before decoding or resampling.
+
+### Breaking
+- [minor] The reader now rejects conflicting patient IDs within a selected series. Split the source records by patient before importing. The reader keeps the series summary and adds no second identifier to the preserved tag inventory.
+- [minor] Reject Enhanced PET phase stacks whose per-frame origins drift from the normal by more than the reader’s existing 0.0001 mm collinearity limit. The former projection could assign measurements to the wrong physical position. Supply a qualified reconstruction before measuring such a stack.
+
 ## AsterSlice 0.20.0
 
 ### Added
@@ -18,22 +79,9 @@
 
 - Keep the comparison window unchanged when the displayed plane has no usable overlap. On return, use the window of the matched secondary plane.
 
-## ritk-io 0.21.0 (unreleased)
-
-### Added
-
-- Read each acquired frame origin on the selected grid. Preserve exact coordinates when median spacing loses them and charge storage against the read budget.
-- Inspect patient geometry and spatial references for the selected Enhanced PET reconstruction. Check the retained SOP instances and shared SUVbw sample ownership without scanning the volume.
-
-### Fixed
-
-- Read space-padded classic DICOM rescale coefficients and reject invalid values before calibration. RIDER Lung CT stored zero now maps to −1024 HU.
-- Recognize the current DICOM body-weight SUV code alongside its legacy spelling. Exclude sampled or distorted geometry from frame qualification.
-- Order static Enhanced PET samples, masks and calibration by patient position. Reject invalid multiframe pixel spacing without a panic.
-
 ## AsterSlice 0.19.1 desktop preview
 
-[Download the apps and illustrated manual](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.19.1). This preview includes the 0.19.0 and 0.18.1 changes below. The corresponding ritk-io 0.20.2 library remains unpublished.
+[Download the apps and illustrated manual](https://github.com/ryancinsight/ritk/releases/tag/asterslice-v0.19.1). This preview includes the 0.19.0 and 0.18.1 changes below. The reader changes ship in ritk-io 0.21.0. There is no separate 0.20.2 release.
 
 ### Fixed
 
@@ -85,19 +133,7 @@
 ### Breaking
 - [minor] On Linux the default launch now opens the viewer. For unattended use pass `--capture` with a destination and select the series explicitly for mixed inputs. Browser startup remains separate.
 
-## ritk-io (next minor, unreleased)
-
-### Added
-- [minor] `EnhancedPetSelection::from_instances` retains stored padding on each reconstructed phase under the decoded-byte budget. `selected_padding` returns that phase’s mask. AsterSlice 0.18.0 builds this source directly. [Registry release](https://github.com/ryancinsight/ritk/issues/1899) follows the coordinated Gaia update.
-
-### Fixed
-- [patch] Check storage for simultaneous display, uptake and padding buffers before decoding or resampling.
-
-### Breaking
-- [minor] The reader now rejects conflicting patient IDs within a selected series. Split the source records by patient before importing. The reader keeps the series summary and adds no second identifier to the preserved tag inventory.
-- [minor] Reject Enhanced PET phase stacks whose per-frame origins drift from the normal by more than the reader’s existing 0.0001 mm collinearity limit. The former projection could assign measurements to the wrong physical position. Supply a qualified reconstruction before measuring such a stack.
-
-## ritk-filter and the libraries that use Gaia (unreleased)
+## ritk-filter 0.11.0 and ritk-vtk 0.9.0
 
 ### Breaking
 
@@ -125,13 +161,15 @@
 
 ### Fixed
 
+- [minor] Rust reinitialization seeds both fronts at an exact sample so a grid-aligned plane keeps its physical distances. For SimpleITK compatibility, pass `LevelSetBoundary::Itk` to `apply_with_boundary` or `apply_native_with_boundary`. The Python binding uses this convention. A side with no seed retains the signed full-band limit. See [ADR 0076](docs/adr/0076-coordinated-geometry-release.md).
+- [patch] Use one upwind implementation for host and native images and omit absent neighbours when solving for arrival time.
 - [minor] **Behaviour change:** `MarchingCubesFilter` gives one vertex per cut grid edge
   and merges none. Vertices closer than 1e-4 mm were taken for one, which broke volumes
   with voxels below about a micrometre. Where a voxel equals the isovalue, as is common
   for whole-number intensities, several vertices now share its position.
 - [patch] A surface beside a voxel that is NaN has finite vertices. They were NaN.
 
-## ritk-registration 0.61.1 and ritk-spatial 0.10.1 (unreleased)
+## ritk-registration 0.62.0 and ritk-spatial 0.10.1
 
 ### Changed
 - [patch] Borrow landmark triples and retained matches for rigid fits. Share Leto's checked pose operations while preserving the direction of each transform and rejecting ambiguous half-turn averages.
@@ -190,7 +228,7 @@ labels, label shape statistics, untrained network weights and FSL gradient direc
 
 - [major] Writers emit draft 2. Upgrade readers before exchanging new files. Use [verified amendment](crates/ritk-subject/README.md#sealed-draft-migration) to migrate a sealed draft 1 subject. Reading or abandoning the edit leaves the old file unchanged.
 
-## ritk-transform 0.8.0 (unreleased)
+## ritk-transform 0.8.0
 
 ### Added
 
@@ -217,7 +255,7 @@ labels, label shape statistics, untrained network weights and FSL gradient direc
 - [patch] With normalized patches, ties in `joint_label_fusion` go to the smallest label whatever the atlas order. Rounding in the solve used to decide them (#1178).
 - [patch] `parcellate_with_atlas_set` refuses unusable joint-fusion settings before it registers any atlas, through the new `LabelFusionConfig::validate` (#1178).
 
-## ritk-nifti tests (unreleased)
+## ritk-nifti 0.10.1
 
 ### Changed
 
@@ -333,7 +371,7 @@ labels, label shape statistics, untrained network weights and FSL gradient direc
 - [patch] `compute_label_shape_statistics_extended_from_slices`, `LabelMap::shape_attributes` and `LabelMap::intensity_attributes` measure labels in parallel from two labels up. They compared the label count with a threshold of 1024, so nearly every label image ran on one thread (#1473).
 - [minor] `BinGrid` gains `uniform_f64`, `with_width_f64` and `index_f64`. The Li, Huang and Kittler thresholds and the Chan–Vese initial threshold use it. Chan–Vese now splits the range into 256 bins instead of 255, like the other thresholds, so its initial contour can shift slightly (#1468).
 
-## ritk-morphology 0.3.0 (unreleased)
+## ritk-morphology 0.3.0
 
 ### Added
 

@@ -1233,8 +1233,8 @@ def dicom_orient(image: Image, orientation: str) -> Image:
 
 def reinitialize_level_set(image: Image, level_set_value: float = 0.0) -> Image:
     """Reinitialize a level-set image to a signed distance function.
-    Deterministic: zero-crossing extractor + fast marching (NOT an iterative PDE).
-    ITK Parity: ReinitializeLevelSetImageFilter."""
+    Follows SimpleITK full-band reinitialization. Samples at the exact
+    level seed only the inside. An unseeded side keeps the signed limit."""
     ...
 
 def bitwise_not(

@@ -20,5 +20,5 @@ storage. Carries no I/O, filtering, or registration logic.
 
 ```toml
 [dependencies]
-ritk-image = "0.10.1"
+ritk-image = "0.10.2"
 ```
