@@ -1,6 +1,6 @@
 # RITK execution backlog
 
-[minor] [ritk-io 0.21.0 and 23 companion libraries](CHANGELOG.md#ritk-libraries-for-ritk-io-0210) are published. Both [registry consumers](docs/ritk-stable-qualification.md#ritk-io-0210-and-coordinated-libraries) pass. For the [next provider upgrade](https://github.com/ryancinsight/ritk/issues/1922), compare against these versions and preserve the single Mesh type across Helios and VTK.
+[patch] ritk-io 0.22.1 — [Distinguish invalid totals from missing Enhanced PET members](https://github.com/ryancinsight/ritk/issues/1966). Verify the registry consumer after the [0.22.0 cohort](https://github.com/ryancinsight/ritk/pull/1953). Preserve [the prior consumers](docs/ritk-stable-qualification.md#ritk-io-0210-and-coordinated-libraries) and the single Mesh type across Helios and VTK.
 
 [minor] AsterSlice 0.20.0 — [Frame-qualified Enhanced PET comparison](backlog/RITK-SNAP-NATIVE-FUSION-001.md) uses the locked ritk-io 0.21.0 reader. [Open acquisitions](scripts/qualify_pet/README.md) and [desktop downloads](docs/ritk-stable-qualification.md#asterslice-0200-enhanced-pet-comparison) pass. Seek a [scanner-exported pair](https://github.com/ryancinsight/ritk/issues/1929).
 

@@ -124,9 +124,17 @@ pub(super) fn order_members(sources: &[FrameSource<'_>]) -> Result<Vec<usize>> {
             member.path
         );
         if let Some(total) = member.obj.get(MEMBER_TOTAL) {
+            // PS3.3 C.7.6.16 makes the total optional. When present for
+            // Enhanced PET it must exceed one, even if all declared members
+            // are here. Only a valid total can diagnose missing members.
+            let declared = usize::from(total.to_num::<u16>()?);
             ensure!(
-                instance_count > 1 && usize::from(total.to_num::<u16>()?) == instance_count,
-                "Enhanced PET concatenation member count differs from In-concatenation Total Number"
+                declared > 1,
+                "Enhanced PET In-concatenation Total Number must exceed one, got {declared}"
+            );
+            ensure!(
+                declared == instance_count,
+                "Enhanced PET In-concatenation Total Number declares {declared} members, found {instance_count}"
             );
         }
         next_offset = next_offset
