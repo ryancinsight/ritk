@@ -8,6 +8,12 @@
 
 # CHANGELOG
 
+## ritk-io 0.22.1
+
+### Fixed
+
+- [Enhanced PET concatenations](https://github.com/ryancinsight/ritk/issues/1966) now report a declared total of zero or one as invalid. For larger totals, the diagnostic gives both declared and observed member counts. Acceptance is unchanged.
+
 ## RITK libraries for ritk-io 0.21.0
 
 Upgrade these packages together when using the [shared geometry APIs](docs/adr/0076-coordinated-geometry-release.md).

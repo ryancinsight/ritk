@@ -956,7 +956,7 @@ The Mac all-target build and 1,482 Metal checks passed. The Windows ring build r
 
 ## Enhanced PET concatenations [minor]
 
-Selecting one member resolves its concatenation UID. Shuffled members preserve time, gates, local calibration, patient geometry, display samples and SUV. Reject overlap, missing first members and aggregate budget overruns. A declared total makes a missing final member detectable. Retained bytes remain decodable after source changes.
+Selecting one member resolves its concatenation UID. Shuffled members preserve time, gates, local calibration, patient geometry, display samples and SUV. Reject overlap, missing first members and aggregate budget overruns. An optional [declared total](https://github.com/ryancinsight/ritk/issues/1966) below two is invalid. A larger total makes missing members detectable. Retained bytes remain decodable after source changes.
 
 The Mac suite passed 1,483 tests including eight Metal reruns. [Windows CI](https://github.com/ryancinsight/ritk/actions/runs/44623546473) ran four reader and two viewer tests at `a14251cd8123119ded76ff72bbacca65b19579fe` with SDK 10.0.26100.0. The Métis 0.2.0 capture checked the actual 1028 × 749 client area for a 1280 × 800 request, overlay, selected gate values and body-weight SUV.
 

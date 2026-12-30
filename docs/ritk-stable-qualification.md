@@ -1,5 +1,11 @@
 # RITK stable-release qualification record
 
+### ritk-io 0.22.1
+
+- [x] [patch] Reproduce [#1966](https://github.com/ryancinsight/ritk/issues/1966) with the 1,180-frame [PMOD export](https://doi.org/10.5281/zenodo.3968290). Check each member independently with [absent, invalid, matching and mismatched totals](../crates/ritk-io/src/format/dicom/multiframe/tests/pet_reference/concatenation.rs). Retain the measured values on accepted prefixes and pairs.
+- [x] [patch] Compare 0.22.0 at `97592ff6b` against the patch with cargo-semver-checks 0.51.0. All 229 executed checks pass, 31 skip. The local reader suite passes 913 tests with one skipped, six doctests pass and three are ignored.
+- [ ] [patch] Verify the published 0.22.1 archive and repeat both open-object checks with a registry-only client.
+
 ### ritk-io 0.21.0 and coordinated libraries
 
 - [x] [patch] Preserve all 28 prior consumer versions separately from the [release map](../.github/workflows/rust-release.yml). Check the [new public types](../scripts/packaged_surface.rs) in a separate process.
