@@ -53,7 +53,8 @@ fn exact_member_and_first_excess_reach_the_same_catalog_checks() -> Result<()> {
     );
     let mut append = std::fs::OpenOptions::new().append(true).open(&path)?;
     append.write_all(&[0])?;
-    let err = DicomStudyCatalog::display_entries_with_budget(dir.path(), &budget).unwrap_err();
+    let err = DicomStudyCatalog::display_entries_with_budget(dir.path(), &budget)
+        .expect_err("oversized member");
     assert!(format!("{err:#}").contains("exceeds parse budget"));
     assert!(
         DicomStudyCatalog::visit_display_entries_with_budget(dir.path(), &budget, |_| {
@@ -106,12 +107,15 @@ fn large_native_multiframe_open_and_reload() -> Result<()> {
     drop(file);
     assert!(DicomStudyCatalog::display_entries(dir.path()).is_err());
     assert_eq!(scan_folder_for_series(dir.path())?.total_series(), 1);
-    for from_uid in [false, true] {
-        let volume = if from_uid {
-            load_volume_from_series_uid(dir.path(), UID)?
-        } else {
-            load_dicom_volume(&path)?
-        };
+    // Both callers start together. Keep both returned volumes alive so a
+    // decoder cannot save scratch by discarding the already active image.
+    let (direct, reloaded) = std::thread::scope(|scope| -> Result<_> {
+        let first = scope.spawn(|| load_dicom_volume(&path));
+        let second = load_volume_from_series_uid(dir.path(), UID)?;
+        Ok((first.join().expect("file worker")?, second))
+    })?;
+    assert_eq!(direct.data.as_slice(), reloaded.data.as_slice());
+    for volume in [direct, reloaded] {
         assert_eq!(volume.shape, [PLANES, SIDE, SIDE]);
         assert_eq!(volume.spacing, [2.0, 1.5, 0.5]);
         assert_eq!(volume.data.len(), SAMPLES);

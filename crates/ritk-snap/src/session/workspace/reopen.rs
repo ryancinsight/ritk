@@ -233,6 +233,8 @@ fn open_dicom(
     allow_classic_pet: bool,
 ) -> Result<LoadedVolume> {
     crate::dicom::loader::validate_series_uid(series_uid)?;
+    #[cfg(not(target_arch = "wasm32"))]
+    let _permit = crate::dicom::loader::pressure::unmeasured()?;
     let budget = crate::dicom::loader::disk_budget();
     let count = budget.checked_instances(reference.revisions.len())?;
     let mut remaining = usize::try_from(MAX_ENCODED_BYTES)?.min(budget.max_retained_bytes());

@@ -207,6 +207,7 @@ impl SeriesBrowser {
             self.set_active(index);
             return Ok((volume, "Loaded standalone CT.".into()));
         }
+        let _permit = crate::dicom::loader::pressure::selected(&choice.acquisition.file_paths)?;
         let mut scan = ritk_io::scan_dicom_stack_from_files_with_budget(
             &choice.acquisition.file_paths,
             instance,

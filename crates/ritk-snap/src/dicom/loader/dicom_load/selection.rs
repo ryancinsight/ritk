@@ -15,6 +15,8 @@ pub(crate) fn load_volume_from_series_info(
     if info.file_paths.is_empty() {
         anyhow::bail!("selected DICOM series has no files");
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _permit = super::super::pressure::selected(&info.file_paths)?;
     if info.series_instance_uid().is_empty() {
         let [path] = info.file_paths.as_slice() else {
             anyhow::bail!("standalone CT requires one file")
@@ -81,6 +83,8 @@ pub(super) fn load_selected_file(path: &std::path::Path) -> Result<LoadedVolume>
             entry.mr_stack().is_some(),
             "selected instance identifies multiple acquisitions"
         );
+        #[cfg(not(target_arch = "wasm32"))]
+        let _permit = super::super::pressure::unmeasured()?;
         return load_disk_series(ritk_io::scan_dicom_path_with_budget(path, disk_budget())?);
     }
     load_volume_from_series_info(entry)

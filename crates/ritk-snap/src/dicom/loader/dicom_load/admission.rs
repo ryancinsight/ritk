@@ -16,7 +16,7 @@ pub(super) fn is_enhanced_pet(series: &ritk_io::ScannedDicomSeries) -> bool {
 /// bytes that produced it. Normal disk scans already own those bytes.
 pub(super) struct MultiFrame {
     pub(super) info: MultiFrameInfo,
-    pub(super) fallback: Option<Vec<u8>>,
+    pub(super) owned: Option<Vec<u8>>,
 }
 
 /// A mixed series would silently discard all but the first frame.
@@ -28,7 +28,7 @@ pub(super) fn multiframe_info_for_series(
     budget.checked_instances(series.metadata.slices.len())?;
     let mut total = 0usize;
     for slice in &series.metadata.slices {
-        let fallback = if slice.part10_bytes.is_none() {
+        let owned = if slice.part10_bytes.is_none() {
             Some(ritk_io::format::read_file_with_budget(
                 &slice.path,
                 &budget.parser(),
@@ -39,7 +39,7 @@ pub(super) fn multiframe_info_for_series(
         let bytes = slice
             .part10_bytes
             .as_deref()
-            .or(fallback.as_deref())
+            .or(owned.as_deref())
             .ok_or_else(|| anyhow::anyhow!("missing DICOM source"))?;
         total = total
             .checked_add(bytes.len())
@@ -54,7 +54,7 @@ pub(super) fn multiframe_info_for_series(
                 "DICOM series mixes multi-frame and single-frame members; select one multi-frame object"
             );
         }
-        return Ok(Some(MultiFrame { info, fallback }));
+        return Ok(Some(MultiFrame { info, owned }));
     }
     Ok(None)
 }
