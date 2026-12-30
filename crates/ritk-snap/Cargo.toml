@@ -28,6 +28,7 @@ rten-imageproc.workspace = true
 ritk-nifti.workspace = true
 ritk-statistics = { workspace = true }
 aequitas.workspace = true
+aequitas-helios.workspace = true
 helios-analysis.workspace = true
 iris = { workspace = true, features = ["serde"] }
 coeus-core = { workspace = true }
@@ -36,7 +37,7 @@ arrayvec = { workspace = true }
 clap = { workspace = true, features = ["derive"] }
 ritk-core = { workspace = true }
 ritk-annotation = { workspace = true }
-ritk-image = { path = "../ritk-image", version = "0.10.2" }
+ritk-image = { path = "../ritk-image", version = "0.11.0" }
 ritk-spatial = { workspace = true }
 leto = { workspace = true }
 ritk-filter = { workspace = true }
