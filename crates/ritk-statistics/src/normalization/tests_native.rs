@@ -56,10 +56,7 @@ fn sequential_values<const D: usize>(
 }
 
 fn assert_close(a: &[f32], b: &[f32], tol: f32, label: &str) {
-    assert_eq!(a.len(), b.len(), "{label}: length mismatch");
-    for (i, (&x, &y)) in a.iter().zip(b.iter()).enumerate() {
-        assert!((x - y).abs() <= tol, "{label}[{i}]: {x} vs {y}");
-    }
+    eunomia::assert_slice_close!(label, a, b, eunomia::Tol::abs(f64::from(tol)));
 }
 
 // ── Z-score ──────────────────────────────────────────────────────────────────

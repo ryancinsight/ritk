@@ -88,10 +88,7 @@ fn originator(path: &Path) -> Result<[i16; 3]> {
 }
 
 fn assert_close(actual: f64, expected: f64) {
-    assert!(
-        (actual - expected).abs() <= 1e-12,
-        "{actual} differs from {expected}"
-    );
+    eunomia::assert_close!(actual, expected, eunomia::Tol::abs(1e-12));
 }
 
 /// The issue #1670 origin reads back bit for bit, and the sidecar holds
