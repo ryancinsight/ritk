@@ -136,7 +136,7 @@ metis-web = { package = "metis-web", version = "0.6.0", git = "https://github.co
 metis-ui-lang = "0.7.0"
 # Apollo FFT scratch caches use Eunomia complex values through Mnemosyne.
 mnemosyne = { package = "mnemosyne-memory", version = "0.16.0", default-features = false, features = ["std_tls", "eunomia"] }
-eunomia = { version = "0.14.1", default-features = false }
+eunomia = { version = "0.14.3", default-features = false }
 tyche-core = { version = "0.8.1", default-features = false }
 # AsterSlice exchanges Aequitas 0.14 dose quantities with Helios.
 helios-analysis = { version = "0.7.0" }

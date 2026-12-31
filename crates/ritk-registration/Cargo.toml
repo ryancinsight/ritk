@@ -38,7 +38,7 @@ leto = { workspace = true }
 leto-ops = { workspace = true }
 leto-rigid = { workspace = true }
 leto-ops-rigid = { workspace = true }
-eunomia = "0.14.3"
+eunomia = { workspace = true }
 moirai = { workspace = true }
 coeus-core = { workspace = true }
 coeus-tensor = { workspace = true }

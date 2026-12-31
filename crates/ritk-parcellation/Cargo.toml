@@ -23,7 +23,7 @@ serde = { workspace = true, features = ["derive"] }
 thiserror.workspace = true
 
 [dev-dependencies]
-eunomia = "0.14.3"
+eunomia = { workspace = true }
 proptest = { workspace = true }
 serde_json = { workspace = true }
 

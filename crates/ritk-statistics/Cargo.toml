@@ -20,7 +20,7 @@ ritk-tensor-ops = { path = "../ritk-tensor-ops", version = "0.9.0" }
 ritk-spatial = { workspace = true }
 moirai = { workspace = true }
 anyhow = { workspace = true }
-eunomia = "0.14.3"
+eunomia = { workspace = true }
 thiserror = { workspace = true }
 coeus-core = { workspace = true }
 coeus-tensor = { workspace = true }

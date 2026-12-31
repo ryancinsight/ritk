@@ -6293,7 +6293,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-block-matching"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -6341,7 +6341,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-codecs"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "anyhow",
  "base64",
@@ -6394,7 +6394,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-dicom"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -6459,7 +6459,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-filter"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "anyhow",
  "apollo-fft 0.35.0",
@@ -6508,7 +6508,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-image"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "anyhow",
  "coeus-autograd",
@@ -6537,7 +6537,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-interpolation"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -6558,7 +6558,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-io"
-version = "0.24.0"
+version = "0.24.1"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",
@@ -6668,7 +6668,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-mif"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "anyhow",
  "coeus-core",
@@ -6699,7 +6699,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-model"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "coeus-autograd",
  "coeus-core",
@@ -6978,7 +6978,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-spatial"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "aequitas 0.12.0",
  "eunomia 0.14.3",
@@ -7041,7 +7041,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-tensor-ops"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "anyhow",
  "coeus-core",
@@ -7086,7 +7086,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-transform"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "aequitas 0.12.0",
  "anyhow",

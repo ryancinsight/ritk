@@ -21,7 +21,7 @@ ritk-image-io = { workspace = true }
 ritk-diffusion-scheme = { workspace = true }
 coeus-core = { workspace = true }
 anyhow = { workspace = true }
-eunomia = "0.14.3"
+eunomia = { workspace = true }
 flate2 = { workspace = true }
 thiserror = { workspace = true }
 
