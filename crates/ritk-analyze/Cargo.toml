@@ -1,6 +1,6 @@
 [package]
 name = "ritk-analyze"
-version = "0.11.0"
+version = "0.11.1"
 description = "Analyze 7.5 medical image I/O for RITK"
 keywords.workspace = true
 categories.workspace = true
@@ -24,6 +24,7 @@ thiserror = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+eunomia = "0.14.3"
 ritk-nifti = { workspace = true }
 tempfile = { workspace = true }
 base64 = { workspace = true }

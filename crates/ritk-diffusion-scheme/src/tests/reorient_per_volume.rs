@@ -47,14 +47,7 @@ fn directions_of(scheme: &GradientScheme) -> Vec<[f64; 3]> {
 fn assert_close(actual: [f64; 3], expected: [f64; 3], context: &str) {
     // Rotation of a unit vector is exact to a few ulp; 1e-12 is orders of
     // magnitude above that and orders below any real orientation error.
-    for axis in 0..3 {
-        assert!(
-            (actual[axis] - expected[axis]).abs() < 1e-12,
-            "{context}: axis {axis} is {} but expected {}",
-            actual[axis],
-            expected[axis]
-        );
-    }
+    eunomia::assert_slice_close!(context, &actual, &expected, eunomia::Tol::abs(1e-12));
 }
 
 #[test]

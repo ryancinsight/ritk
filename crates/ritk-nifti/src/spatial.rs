@@ -179,10 +179,7 @@ mod tests {
     const EPS: f64 = 1e-12;
 
     fn assert_close(got: f64, expected: f64) {
-        assert!(
-            (got - expected).abs() < EPS,
-            "got {got:.12}, expected {expected:.12}"
-        );
+        eunomia::assert_close!(got, expected, eunomia::Tol::abs(EPS));
     }
 
     #[test]

@@ -9,14 +9,7 @@ fn rotation_z(angle: f64) -> [f64; 9] {
 }
 
 fn assert_close(actual: [f64; 3], expected: [f64; 3], context: &str) {
-    for axis in 0..3 {
-        assert!(
-            (actual[axis] - expected[axis]).abs() < TOLERANCE,
-            "{context}: axis {axis} expected {}, got {}",
-            expected[axis],
-            actual[axis]
-        );
-    }
+    eunomia::assert_slice_close!(context, &actual, &expected, eunomia::Tol::abs(TOLERANCE));
 }
 
 // ── Construction ─────────────────────────────────────────────────────────

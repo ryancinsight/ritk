@@ -1,6 +1,6 @@
 [package]
 name = "ritk-metaimage"
-version = "0.8.0"
+version = "0.8.1"
 authors.workspace = true
 repository.workspace = true
 publish = true
@@ -16,7 +16,7 @@ ritk-image = { path = "../ritk-image", version = "0.11.0" }
 ritk-spatial = { workspace = true }
 ritk-codecs = { workspace = true }
 anyhow = { workspace = true }
-eunomia = { workspace = true }
+eunomia = "0.14.3"
 flate2 = { workspace = true }
 coeus-core = { workspace = true }
 thiserror = { workspace = true }

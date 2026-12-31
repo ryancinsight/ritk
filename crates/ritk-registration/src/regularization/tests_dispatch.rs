@@ -54,10 +54,7 @@ fn width_quadratic(len: usize) -> Vec<f32> {
 }
 
 fn assert_close(got: f32, expected: f32, tol: f32, label: &str) {
-    assert!(
-        (got - expected).abs() < tol,
-        "{label}: expected {expected}, got {got} (tol {tol})"
-    );
+    eunomia::assert_close!(label, got, expected, eunomia::Tol::abs(f64::from(tol)));
 }
 
 // ── Zero field → zero loss (all five regularizers, both ranks) ───────────────

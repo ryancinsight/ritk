@@ -1,6 +1,6 @@
 [package]
 name = "ritk-nifti"
-version = "0.11.0"
+version = "0.11.1"
 description = "NIfTI medical image I/O for RITK"
 readme = "README.md"
 keywords.workspace = true
@@ -27,6 +27,7 @@ ritk-codecs = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
+eunomia = "0.14.3"
 ritk-core = { workspace = true, features = ["test-helpers"] }
 tracing-subscriber.workspace = true
 tempfile = { workspace = true }
