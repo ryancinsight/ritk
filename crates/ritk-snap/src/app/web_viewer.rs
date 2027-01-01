@@ -101,7 +101,7 @@ fn launch_browser_viewer(viewer: BrowserViewer) -> Result<(), JsValue> {
                 let Some(viewer) = slot.as_mut() else {
                     return Ok(false);
                 };
-                viewer.tick(timestamp_ms / MILLISECONDS_PER_SECOND)
+                viewer.tick(timestamp_ms.millis_since_origin() / MILLISECONDS_PER_SECOND)
             });
             let keep_running = match tick {
                 Ok(keep_running) => keep_running,

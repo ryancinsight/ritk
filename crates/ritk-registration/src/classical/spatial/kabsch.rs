@@ -15,9 +15,9 @@ pub(crate) fn landmark_fit(
         ));
     }
     let fit = if let (Some(src), Some(dst)) = (moving.as_slice(), fixed.as_slice()) {
-        leto_ops_rigid::kabsch_rigid_arrays(src.as_chunks::<3>().0, dst.as_chunks::<3>().0)
+        leto_ops::kabsch_rigid_arrays(src.as_chunks::<3>().0, dst.as_chunks::<3>().0)
     } else {
-        leto_ops_rigid::kabsch_rigid_by(fixed.shape()[0], |i| {
+        leto_ops::kabsch_rigid_by(fixed.shape()[0], |i| {
             (
                 std::array::from_fn(|j| moving[[i, j]]),
                 std::array::from_fn(|j| fixed[[i, j]]),
@@ -25,7 +25,7 @@ pub(crate) fn landmark_fit(
         })
     }
     .map_err(|err| match err {
-        leto_ops_rigid::AlignmentError::Svd(_) => SpatialError::SvdConvergence(err.to_string()),
+        leto_ops::AlignmentError::Svd(_) => SpatialError::SvdConvergence(err.to_string()),
         _ => SpatialError::InvalidPointSet(err.to_string()),
     })?;
     let rotation = std::array::from_fn(|i| fit.rotation[(i / 3, i % 3)]);

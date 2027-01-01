@@ -1,6 +1,6 @@
 [package]
 name = "ritk-registration"
-version = "0.64.1"
+version = "0.65.0"
 description = "Medical image registration algorithms for RITK"
 keywords.workspace = true
 categories.workspace = true
@@ -20,15 +20,15 @@ serde = ["dep:serde"]
 
 [dependencies]
 daedalus.workspace = true
-ritk-core = { path = "../ritk-core", version = "0.17.0" }
-ritk-image = { path = "../ritk-image", version = "0.11.0" }
+ritk-core = { path = "../ritk-core", version = "0.18.0" }
+ritk-image = { path = "../ritk-image", version = "0.12.0" }
 ritk-spatial = { workspace = true }
-ritk-interpolation = { path = "../ritk-interpolation", version = "0.11.0" }
-ritk-transform = { path = "../ritk-transform", version = "0.9.0" }
-ritk-filter = { path = "../ritk-filter", version = "0.13.0" }
-ritk-segmentation = { path = "../ritk-segmentation", version = "0.13.0" }
-ritk-statistics = { path = "../ritk-statistics", version = "0.12.0" }
-ritk-tensor-ops = { path = "../ritk-tensor-ops", version = "0.9.0" }
+ritk-interpolation = { path = "../ritk-interpolation", version = "0.12.0" }
+ritk-transform = { path = "../ritk-transform", version = "0.10.0" }
+ritk-filter = { path = "../ritk-filter", version = "0.14.0" }
+ritk-segmentation = { path = "../ritk-segmentation", version = "0.14.0" }
+ritk-statistics = { path = "../ritk-statistics", version = "0.13.0" }
+ritk-tensor-ops = { path = "../ritk-tensor-ops", version = "0.10.0" }
 ritk-parcellation.workspace = true
 anyhow = { workspace = true }
 thiserror = { workspace = true }
@@ -36,8 +36,6 @@ tracing = { workspace = true }
 gaia = { workspace = true }
 leto = { workspace = true }
 leto-ops = { workspace = true }
-leto-rigid = { workspace = true }
-leto-ops-rigid = { workspace = true }
 eunomia = { workspace = true }
 moirai = { workspace = true }
 coeus-core = { workspace = true }
@@ -55,8 +53,8 @@ getrandom = { workspace = true, features = ["wasm_js"] }
 
 [dev-dependencies]
 tyche-core.workspace = true
-ritk-model = { path = "../ritk-model", version = "0.8.0" }
-ritk-io = { path = "../ritk-io", version = "0.24.0" }
+ritk-model = { path = "../ritk-model", version = "0.9.0" }
+ritk-io = { path = "../ritk-io", version = "0.25.0" }
 tracing-subscriber = { workspace = true }
 walkdir = { workspace = true }
 image = { workspace = true }
@@ -65,8 +63,8 @@ criterion = { workspace = true }
 rand = { workspace = true }
 proptest = { workspace = true }
 tempfile = { workspace = true }
-ritk-image = { path = "../ritk-image", features = ["test-helpers"], version = "0.11.0" }
-ritk-core = { path = "../ritk-core", features = ["test-helpers"], version = "0.17.0" }
+ritk-image = { path = "../ritk-image", features = ["test-helpers"], version = "0.12.0" }
+ritk-core = { path = "../ritk-core", features = ["test-helpers"], version = "0.18.0" }
 
 
 [[bench]]

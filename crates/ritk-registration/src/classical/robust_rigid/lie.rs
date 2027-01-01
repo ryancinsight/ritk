@@ -1,7 +1,7 @@
 use super::super::error::{RegistrationError, Result};
 use super::limits::ROTATION_LOG_BRANCH_TOLERANCE;
 use crate::types::AffineTransform;
-use leto_rigid::{
+use leto::{
     geometry::{se3_exp, se3_log_columns},
     Vector3,
 };

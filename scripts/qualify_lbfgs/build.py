@@ -28,7 +28,7 @@ for kind in ("measure", "browser"):
         result, = paths
         return result
     reg = library("ritk_registration", "ritk-registration")
-    leto = library("leto", "leto@0.55.2")
+    leto = library("leto", "leto@0.58.0")
     source = pathlib.Path("target") / (kind + ".rs")
     source.write_text(prefix + (root / "allocator.rs").read_text() + (root / source.name).read_text())
     subprocess.run([

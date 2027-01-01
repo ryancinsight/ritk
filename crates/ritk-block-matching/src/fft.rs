@@ -11,7 +11,7 @@ use anyhow::{bail, Result};
 use crate::extent::{check_buffer_lengths, voxel_count, window_extents};
 use apollo_fft::{PlanCacheProvider, RealFftData, Shape3D};
 use eunomia::Complex64;
-use leto_rigid::Array3;
+use leto::Array3;
 
 use super::{
     BlockDisplacement, BlockMatchingConfig, MetricImage, MovingSamples, Sample, SubpixelRefinement,

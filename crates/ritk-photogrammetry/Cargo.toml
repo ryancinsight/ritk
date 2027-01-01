@@ -16,7 +16,7 @@ consus-raster = { workspace = true }
 theia-camera = { workspace = true }
 leto = { workspace = true }
 moirai-parallel = { workspace = true }
-ritk-spatial = { path = "../ritk-spatial", version = "0.11.0" }
+ritk-spatial = { path = "../ritk-spatial", version = "0.12.0" }
 tyche-core = { workspace = true }
 
 [dev-dependencies]

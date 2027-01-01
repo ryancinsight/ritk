@@ -1,6 +1,6 @@
 [package]
 name = "ritk-spatial"
-version = "0.11.1"
+version = "0.12.0"
 description = "Validated spatial geometry and coordinate transforms for RITK"
 keywords.workspace = true
 categories.workspace = true
@@ -18,8 +18,6 @@ eunomia = { workspace = true }
 gaia-cartesian = { workspace = true }
 leto = { workspace = true }
 leto-ops = { workspace = true }
-leto-rigid = { workspace = true }
-leto-ops-rigid = { workspace = true }
 moirai-parallel = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
