@@ -8,6 +8,10 @@
 
 # CHANGELOG
 
+## Unreleased
+
+- [patch] Check all resolved tensor dependencies in `dependency-alignment`, including optional and target-specific edges ([Atlas #1038](https://github.com/ryancinsight/atlas/issues/1038)).
+
 ## ritk-dicom 0.12.0 and ritk-io 0.24.0
 
 ### Added

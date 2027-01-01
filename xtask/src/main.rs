@@ -11,6 +11,9 @@ use tracing::{info, warn};
 
 mod datasets;
 mod dependency_alignment;
+#[cfg(test)]
+mod fixture;
+mod tensor_graph;
 
 use datasets::{Dataset, DatasetManager};
 

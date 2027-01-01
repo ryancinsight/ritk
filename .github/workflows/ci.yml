@@ -316,7 +316,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Enforce workspace dependency inheritance
-        run: cargo run -p xtask -- dependency-alignment
+        run: cargo run --locked -p xtask -- dependency-alignment
 
   test:
     name: Test Suite (${{ matrix.os }})
