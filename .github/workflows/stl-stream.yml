@@ -75,5 +75,11 @@ jobs:
                   if x.get("target", {}).get("name") == "stl_probe" and x.get("executable")]
           assert len(bins) == 1, bins
           print(bins[0])')
+          export STL_REPORT="$RUNNER_TEMP/stl-measurements.txt"
           "$probe" --nocapture
+          {
+            echo '### STL fidelity and binary throughput'
+            echo
+            sed 's/^/    /' "$STL_REPORT"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
           cargo test --locked --release -p ritk-vtk --lib io::stl

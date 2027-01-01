@@ -6,7 +6,6 @@ use std::{fs, hint::black_box, io::Write, path::Path, time::Instant};
 
 #[path = "stl_base/reader.rs"]
 mod original_read;
-#[allow(dead_code)]
 #[path = "stl_base/writer.rs"]
 mod original_write;
 
@@ -32,7 +31,12 @@ fn fixture(path: &Path, n: u32) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn measure<T>(label: &str, n: u32, f: impl Fn(bool) -> anyhow::Result<T>) -> anyhow::Result<()> {
+fn measure<T>(
+    report: &mut impl Write,
+    label: &str,
+    n: u32,
+    f: impl Fn(bool) -> anyhow::Result<T>,
+) -> anyhow::Result<()> {
     let mut peaks = [0; 2];
     let mut calls = [0; 2];
     for i in 0..2 {
@@ -55,7 +59,7 @@ fn measure<T>(label: &str, n: u32, f: impl Fn(bool) -> anyhow::Result<T>) -> any
         row.sort_unstable();
     }
     let median = times.map(|v| v[15]);
-    println!("STL {label} n={n} baseline/candidate median_ns={median:?} peak_bytes={peaks:?} allocations={calls:?}");
+    writeln!(report, "STL {label} n={n} baseline/candidate median_ns={median:?} peak_bytes={peaks:?} allocations={calls:?}")?;
     if label.ends_with("read") {
         assert!(peaks[1] < peaks[0], "streaming must reduce read peak");
         assert!(calls[1] <= calls[0], "read allocation regression");
@@ -70,13 +74,14 @@ fn measure<T>(label: &str, n: u32, f: impl Fn(bool) -> anyhow::Result<T>) -> any
 
 #[test]
 fn binary_stl() -> anyhow::Result<()> {
-    stl_fidelity::verify()?;
+    let mut report = fs::File::create(std::env::var("STL_REPORT")?)?;
+    stl_fidelity::verify(&mut report)?;
     let temp = tempfile::tempdir()?;
     let src = temp.path().join("source.stl");
     let dest = temp.path().join("result.stl");
     for n in [1024, 65536] {
         fixture(&src, n)?;
-        welded(&src, &dest, n)?;
+        welded(&mut report, &src, &dest, n)?;
         let read = |new| {
             if new {
                 ritk_vtk::read_stl_mesh(&src)
@@ -88,7 +93,13 @@ fn binary_stl() -> anyhow::Result<()> {
         mesh.validate().map_err(anyhow::Error::msg)?;
         assert_eq!(mesh.points.len(), n as usize * 3);
         assert_eq!(mesh.polygons.len(), n as usize);
-        measure("read", n, read)?;
+        measure(&mut report, "read", n, read)?;
+        if n == 1024 {
+            original_write::write_stl_ascii(&dest, &mesh)?;
+            let original = fs::read(&dest)?;
+            ritk_vtk::write_stl_ascii(&dest, &mesh)?;
+            assert!(fs::read(&dest)? == original, "ASCII output changed");
+        }
         let write = |mesh: &VtkPolyData, new| {
             if new {
                 ritk_vtk::write_stl_binary(&dest, mesh)
@@ -101,7 +112,7 @@ fn binary_stl() -> anyhow::Result<()> {
         write(&mesh, true)?;
         assert_eq!(fs::read(&dest)?, expected);
         assert_eq!(&expected[80..], &fs::read(&src)?[80..]);
-        measure("write", n, |new| write(&mesh, new))?;
+        measure(&mut report, "write", n, |new| write(&mesh, new))?;
 
         // Same facets on a shared grid. All output bytes must still match.
         mesh.points = (0..(n / 256 + 1) * 257)
@@ -121,14 +132,14 @@ fn binary_stl() -> anyhow::Result<()> {
             write(&mesh, new)?;
             assert!(fs::read(&dest)? == expected);
         }
-        measure("indexed-write", n, |new| write(&mesh, new))?;
+        measure(&mut report, "indexed-write", n, |new| write(&mesh, new))?;
     }
     Ok(())
 }
 
 // The previous archive is linked into this disposable test alone. The
 // production graph continues to contain a single registry Gaia identity.
-fn welded(src: &Path, dest: &Path, n: u32) -> anyhow::Result<()> {
+fn welded(report: &mut impl Write, src: &Path, dest: &Path, n: u32) -> anyhow::Result<()> {
     use previous::infrastructure::io::stl as old;
     let baseline = old::read_stl(fs::File::open(src)?)?;
     let candidate = ritk_vtk::read_stl_indexed(src)?;
@@ -149,12 +160,12 @@ fn welded(src: &Path, dest: &Path, n: u32) -> anyhow::Result<()> {
     let expected = fs::read(dest)?;
     write(true)?;
     assert!(fs::read(dest)? == expected);
-    measure("gaia-read", n, |new| {
+    measure(report, "gaia-read", n, |new| {
         if new {
             Ok((None, Some(ritk_vtk::read_stl_indexed(src)?)))
         } else {
             Ok((Some(old::read_stl(fs::File::open(src)?)?), None))
         }
     })?;
-    measure("gaia-write", n, write)
+    measure(report, "gaia-write", n, write)
 }

@@ -1,7 +1,7 @@
 //! Seeded finite bit patterns spanning both scalar types and both encodings.
 use gaia::{domain::core::error::MeshError, infrastructure::io::stl::facet::*};
 
-pub(super) fn verify() -> Result<(), MeshError> {
+pub(super) fn verify(report: &mut impl std::io::Write) -> Result<(), MeshError> {
     let mut seed = 0x7a5b_83c1_1052_e977_u64;
     let mut bits = || {
         seed ^= seed << 13;
@@ -45,11 +45,13 @@ pub(super) fn verify() -> Result<(), MeshError> {
                     Ok(())
                 })?;
             assert_eq!(count, source.len());
-            println!(
+            writeln!(
+                report,
                 "{} ASCII: {} finite fields bit-exact",
                 stringify!($t),
                 i * 12
-            );
+            )
+            .map_err(MeshError::Io)?;
             if $is_binary {
                 let mut bytes = vec![];
                 write_binary(
@@ -97,11 +99,13 @@ pub(super) fn verify() -> Result<(), MeshError> {
                     },
                 )?;
                 assert_eq!(idx, i);
-                println!(
+                writeln!(
+                    report,
                     "binary: {} f32 fields bit-exact and {} attribute words exact",
                     i * 12,
                     i
-                );
+                )
+                .map_err(MeshError::Io)?;
             }
         }};
     }
