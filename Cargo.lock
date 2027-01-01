@@ -2154,9 +2154,9 @@ dependencies = [
 
 [[package]]
 name = "gaia-mesh"
-version = "0.17.2"
+version = "0.17.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0032bdd54fe1149c90f0b567991d808bb7a6b76d6f79a6fd53da58fedf1fb90d"
+checksum = "d963cfc78313f36f1c3da2d6ac01f7024a282dab5c264608a676db80f3913a12"
 dependencies = [
  "aequitas 0.14.4",
  "consus-zip",

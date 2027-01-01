@@ -27,21 +27,47 @@ use gaia::IndexedMesh;
 /// Read an STL file (ASCII or binary) into a welded [`IndexedMesh<f64>`].
 ///
 /// Auto-detects format from the binary-size invariant.  Vertices are welded
-/// via gaia's `VertexPool` (1 nm default tolerance).
+/// via gaia's `VertexPool` (default distance 1e-4 mm).
 pub fn read_stl_indexed(path: impl AsRef<Path>) -> Result<IndexedMesh> {
     let path = path.as_ref();
     let file = std::fs::File::open(path)
         .with_context(|| format!("opening STL file {}", path.display()))?;
-    gaia::infrastructure::io::stl::read_stl(file).map_err(|e| anyhow::anyhow!("{}", e))
+    read_indexed_facets(file).with_context(|| format!("reading STL file {}", path.display()))
+}
+
+fn read_indexed_facets(mut file: std::fs::File) -> Result<IndexedMesh> {
+    use gaia::domain::core::index::RegionId;
+    use gaia::infrastructure::io::stl;
+    use gaia::infrastructure::storage::vertex_pool::DEFAULT_MESH_CELL_SIZE;
+    use std::io::Seek;
+
+    let Some(count) = stl::facet::probe(&mut file, false)? else {
+        let mut mesh = IndexedMesh::new();
+        stl::read_ascii_stl(file, &mut mesh.vertices, &mut mesh.faces, RegionId::new(0))?;
+        return Ok(mesh);
+    };
+    // Only reserve after Gaia confirms the exact file length. Cap the initial
+    // capacity even for sparse files. The final number of welded vertices
+    // is unknown. Use IndexedMesh::new's tolerance, never snap rounding.
+    let faces = (count as usize).min(65_536);
+    let mut mesh = IndexedMesh::with_capacity_and_tolerance(
+        faces.min(8192),
+        faces,
+        0,
+        DEFAULT_MESH_CELL_SIZE,
+        DEFAULT_MESH_CELL_SIZE,
+    );
+    file.rewind()?;
+    let actual = stl::read_binary_stl(file, &mut mesh.vertices, &mut mesh.faces, RegionId::new(0))?;
+    anyhow::ensure!(actual == count as usize, "STL count changed during read");
+    Ok(mesh)
 }
 
 /// Write an [`IndexedMesh`] as binary STL (little-endian, compact).
 pub fn write_indexed_stl_binary(path: impl AsRef<Path>, mesh: &IndexedMesh) -> Result<()> {
     let path = path.as_ref();
-    let mut file = std::fs::File::create(path)
-        .with_context(|| format!("creating STL file {}", path.display()))?;
-    gaia::infrastructure::io::stl::write_stl_binary(&mut file, mesh)
-        .map_err(|e| anyhow::anyhow!("{}", e))
+    gaia::infrastructure::io::stl::write_binary_file(mesh, path)
+        .with_context(|| format!("writing binary STL file {}", path.display()))
 }
 
 /// Write an [`IndexedMesh`] as ASCII STL.
@@ -51,10 +77,15 @@ pub fn write_indexed_stl_ascii(
     mesh: &IndexedMesh,
 ) -> Result<()> {
     let path = path.as_ref();
-    let mut file = std::fs::File::create(path)
+    use std::io::{BufWriter, Write};
+    let file = std::fs::File::create(path)
         .with_context(|| format!("creating STL file {}", path.display()))?;
-    gaia::infrastructure::io::stl::write_stl_ascii(&mut file, name, mesh)
-        .map_err(|e| anyhow::anyhow!("{}", e))
+    let mut writer = BufWriter::new(file);
+    gaia::infrastructure::io::stl::write_stl_ascii(&mut writer, name, mesh)
+        .with_context(|| format!("writing ASCII STL file {}", path.display()))?;
+    writer
+        .flush()
+        .with_context(|| format!("flushing ASCII STL file {}", path.display()))
 }
 
 // ── OBJ ───────────────────────────────────────────────────────────────────────
