@@ -1,5 +1,7 @@
 # RITK execution backlog
 
+- [patch] Verify the locked `dependency-alignment` gate in hosted CI before closing [Atlas #1038](https://github.com/ryancinsight/atlas/issues/1038).
+
 [minor] ritk-dicom 0.12.0 and ritk-io 0.24.0 — The [published readers](https://github.com/ryancinsight/ritk/issues/1974#issuecomment-8217466653) pass the [PMOD checks](scripts/qualify_pet/pmod/README.md) from a fresh registry client. Keep [earlier consumers](docs/ritk-stable-qualification.md#ritk-io-0221) and the single Mesh type across Helios and VTK.
 
 [patch] AsterSlice 0.20.1 — The [published desktop packages](docs/ritk-stable-qualification.md#asterslice-0201-native-dicom-admission) pass the open PMOD checks with the [bounded native reader](crates/ritk-snap/src/dicom/study_open.md#large-native-dicom-files). Retain [0.20.0 controls](docs/ritk-stable-qualification.md#asterslice-0200-enhanced-pet-comparison). The [IDC v26 search](https://github.com/ryancinsight/ritk/actions/runs/52689734967) found no Enhanced PET. Seek a [scanner-exported pair](https://github.com/ryancinsight/ritk/issues/1929) for [fusion](backlog/RITK-SNAP-NATIVE-FUSION-001.md).

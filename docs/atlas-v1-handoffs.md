@@ -11,6 +11,8 @@ Atlas audited [`fa8bd2e7`](https://github.com/ryancinsight/ritk/commit/fa8bd2e7d
 
 ## Release checklist
 
+- [x] [patch] Confirm `dependency-alignment` rejects the optional transitive tensor dependency and passes on the clean locked workspace.
+
 - [ ] Select the next local patch or an existing artifact for evidence-only work. Record the source, resolved crate graph and acceptance target for native DICOM/geometry pipeline and installed viewer.
 - [ ] Close the required incoming gates for the selected crate and run the normal product path. Record native target/device, independent oracle and clean consumer evidence where required.
 - [ ] Close the named outgoing handoffs. Record the reviewed artifact or Git revision, consumer lock, enabled feature and acceptance output. Repeat when a dependency or support claim changes.
