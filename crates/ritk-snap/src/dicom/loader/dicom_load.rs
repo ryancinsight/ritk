@@ -12,8 +12,8 @@ pub(crate) use preview::load_volume_from_dicom_instance;
 pub(crate) use preview::load_volume_from_preview_bytes;
 use ritk_io::format::dicom::StandaloneCt;
 use ritk_io::{
-    decode_dicom_series, load_color_multiframe_flat_from_bytes_with_budget,
-    load_dicom_multiframe_flat_from_bytes_with_budget, DicomReadBudget, EnhancedPetSelection,
+    decode_dicom_series, load_color_multiframe_flat_from_bytes_with_budget, DicomReadBudget,
+    EnhancedPetSelection,
 };
 use tracing::info;
 
@@ -96,13 +96,12 @@ fn load_scanned_series(
     if is_enhanced_pet(&series) {
         return load_enhanced_pet_from_scanned_series(series, budget);
     }
-    if let Some(mut info) = multiframe_info_for_series(&series, budget)? {
-        if let (Source::Disk, Cow::Owned(scan)) = (source, &mut series)
-            && info.owned.is_none()
-        {
-            info.owned = scan.metadata.slices[0].part10_bytes.take();
-        }
-        return load_dicom_multiframe_volume_from_scanned_series(series, info, budget);
+    let member = match (source, &mut series) {
+        (Source::Disk, Cow::Owned(scan)) => admission::owned_member(scan, budget)?,
+        _ => multiframe_info_for_series(&series, budget)?,
+    };
+    if let Some(member) = member {
+        return load_dicom_multiframe_volume_from_scanned_series(series, member, budget);
     }
 
     let is_rgb = series
@@ -276,57 +275,44 @@ fn present_pet(
 /// decisions into the viewer's format-erased volume carrier.
 fn load_dicom_multiframe_volume_from_scanned_series(
     series: Cow<'_, ritk_io::ScannedDicomSeries>,
-    admission::MultiFrame {
-        info: info_samples,
-        owned,
-    }: admission::MultiFrame,
+    member: admission::MultiFrame,
     budget: &DicomReadBudget,
 ) -> Result<LoadedVolume> {
     let [slice] = series.metadata.slices.as_slice() else {
         anyhow::bail!("DICOM multi-frame loading requires exactly one object");
     };
-    let bytes = slice
-        .part10_bytes
-        .as_deref()
-        .or(owned.as_deref())
-        .context("missing validated multi-frame source")?;
-    if info_samples.samples_per_pixel == 3 {
-        let color = load_color_multiframe_flat_from_bytes_with_budget(&slice.path, bytes, budget)
-            .context("failed to load DICOM RGB multi-frame object")?;
-        let mut metadata = volume_metadata(series);
-        metadata.dimensions = [color.shape[1], color.shape[2], color.shape[0]];
-        metadata.spacing = color.spacing.to_array().map(
-            aequitas::systems::si::quantities::Length::from_unit::<
-                aequitas::systems::si::units::Millimeter,
-            >,
-        );
-        metadata.origin = color.origin.to_array().map(
-            aequitas::systems::si::quantities::Length::from_unit::<
-                aequitas::systems::si::units::Millimeter,
-            >,
-        );
-        metadata.direction = color.direction.to_column_major();
-        return Ok(loaded_volume_from_color_flat(
-            color.data,
-            color.shape,
-            metadata,
-            None,
-        ));
-    }
-    if info_samples.samples_per_pixel != 1 {
-        anyhow::bail!("DICOM multi-frame viewer requires scalar or RGB SamplesPerPixel");
-    }
-
-    let flat = if let Some(payload) = owned {
-        ritk_io::format::dicom::load_dicom_multiframe_flat_from_owned_with_budget(
-            &slice.path,
-            payload,
-            budget,
-        )
-    } else {
-        load_dicom_multiframe_flat_from_bytes_with_budget(&slice.path, bytes, budget)
-    }
-    .context("failed to load DICOM multi-frame object")?;
+    let (flat, info_samples) = match member {
+        admission::MultiFrame::Scalar(volume) => *volume,
+        admission::MultiFrame::Color(owned) => {
+            let bytes = slice
+                .part10_bytes
+                .as_deref()
+                .or(owned.as_deref())
+                .context("missing validated multi-frame source")?;
+            let color =
+                load_color_multiframe_flat_from_bytes_with_budget(&slice.path, bytes, budget)
+                    .context("failed to load DICOM RGB multi-frame object")?;
+            let mut metadata = volume_metadata(series);
+            metadata.dimensions = [color.shape[1], color.shape[2], color.shape[0]];
+            metadata.spacing = color.spacing.to_array().map(
+                aequitas::systems::si::quantities::Length::from_unit::<
+                    aequitas::systems::si::units::Millimeter,
+                >,
+            );
+            metadata.origin = color.origin.to_array().map(
+                aequitas::systems::si::quantities::Length::from_unit::<
+                    aequitas::systems::si::units::Millimeter,
+                >,
+            );
+            metadata.direction = color.direction.to_column_major();
+            return Ok(loaded_volume_from_color_flat(
+                color.data,
+                color.shape,
+                metadata,
+                None,
+            ));
+        }
+    };
 
     let mut metadata = volume_metadata(series);
     // Resampled frames have no one-to-one source frame; acquired frames
