@@ -332,3 +332,6 @@ fn pixel_signedness_from_u16_round_trips() {
 fn pixel_signedness_default_is_unsigned() {
     assert_eq!(PixelSignedness::default(), PixelSignedness::Unsigned);
 }
+
+#[path = "tests/native_words.rs"]
+mod native_words;

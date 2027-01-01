@@ -171,6 +171,30 @@ fn decode_native_pixel_bytes_unchecked(
     use eunomia::FloatElement;
     let mut mask = StoredPaddingMask::new(samples);
 
+    // Shift the checked field to the top of the word, then right-align
+    // with sign or zero extension. Both shifts are in 0..=15, including
+    // the full-word case (0, 0). Keep separate multiply/add rounding.
+    if layout.bits_allocated == 16 && padding.is_none() {
+        let (words, _) = bytes.as_chunks::<2>();
+        let right = 16 - bits.width();
+        let left = right - bits.low();
+        match layout.pixel_representation {
+            PixelSignedness::Signed => {
+                for (index, &word) in words.iter().enumerate() {
+                    let stored = (i16::from_le_bytes(word) << left) >> right;
+                    write(index, apply_rescale(f32::from(stored), &layout));
+                }
+            }
+            PixelSignedness::Unsigned => {
+                for (index, &word) in words.iter().enumerate() {
+                    let stored = (u16::from_le_bytes(word) << left) >> right;
+                    write(index, apply_rescale(f32::from(stored), &layout));
+                }
+            }
+        }
+        return Ok(mask);
+    }
+
     let mut push = |index: usize, raw: u32| -> Result<(), PaddingMarkError> {
         let stored = bits.extract(i64::from(raw), layout.pixel_representation);
         mask.mark_stored(index, stored, padding)?;
