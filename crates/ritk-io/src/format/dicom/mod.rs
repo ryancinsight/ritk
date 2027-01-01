@@ -64,8 +64,8 @@ pub use multiframe::{
     read_multiframe_info_from_bytes_with_budget, write_dicom_multiframe,
     write_dicom_multiframe_native, write_dicom_multiframe_native_with_config,
     write_dicom_multiframe_native_with_options, write_dicom_multiframe_with_config,
-    write_dicom_multiframe_with_options, MultiFrameInfo, MultiFrameSpatialMetadata,
-    MultiFrameVolume, MultiFrameWriterConfig,
+    write_dicom_multiframe_with_options, InspectedDicomMember, MultiFrameInfo,
+    MultiFrameSpatialMetadata, MultiFrameVolume, MultiFrameWriterConfig,
 };
 pub use multiframe::{
     load_initial_mr_stack, load_initial_mr_stack_with_budget, load_selected_mr_stack,

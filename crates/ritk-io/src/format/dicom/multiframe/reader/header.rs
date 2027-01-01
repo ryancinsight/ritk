@@ -173,7 +173,14 @@ pub(crate) fn read_multiframe_info_from_object(
     path: &Path,
     obj: &Dataset,
 ) -> Result<MultiFrameInfo> {
-    let mut info = extract_multiframe_header(path, obj)?;
+    let mut info = inspect_multiframe_header(path, obj)?;
+    info.per_frame = extract_functional_groups(obj, info.n_frames);
+    Ok(info)
+}
+
+/// Validate routing metadata without expanding the per-frame geometry.
+pub(crate) fn inspect_multiframe_header(path: &Path, obj: &Dataset) -> Result<MultiFrameInfo> {
+    let info = extract_multiframe_header(path, obj)?;
     if !info
         .sop_class_uid
         .as_deref()
@@ -181,7 +188,6 @@ pub(crate) fn read_multiframe_info_from_object(
     {
         reject_temporal_organization(path, obj)?;
     }
-    info.per_frame = extract_functional_groups(obj, info.n_frames);
     Ok(info)
 }
 

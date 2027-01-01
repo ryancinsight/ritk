@@ -139,15 +139,28 @@ pub(crate) fn load_multiframe_flat_from_object(
     budget: &DicomReadBudget,
     policy: &CtStackPolicy,
 ) -> Result<MultiFrameVolume> {
+    Ok(load_with_source_info(path, obj, budget, policy)?.0)
+}
+
+pub(crate) fn load_with_source_info(
+    path: &Path,
+    obj: &DicomFile,
+    budget: &DicomReadBudget,
+    policy: &CtStackPolicy,
+) -> Result<(MultiFrameVolume, Option<super::super::MultiFrameInfo>)> {
     let legacy_us = legacy_us_spatial_identity(path, obj)?;
     if super::super::pet_dimensions::is_enhanced_pet(&obj.meta().media_storage_sop_class_uid) {
-        return super::pet::decode_single_spatial_pet(path, obj, budget, policy);
+        return super::pet::decode_single_spatial_pet(path, obj, budget, policy).map(|v| (v, None));
     }
     reject_temporal_organization(path, obj)?;
     let instance = FrameSource::read(path, obj, budget)?;
     reject_non_spatial_frame_axes(path, obj, instance.info.n_frames, legacy_us)?;
     let order = ascending_frame_order(&instance);
-    decode_spatial_frames(&[instance], budget, order.as_deref(), policy)
+    let sources = std::slice::from_ref(&instance);
+    let volume = decode_spatial_frames(sources, budget, order.as_deref(), policy)?;
+    let mut info = instance.info;
+    info.per_frame = instance.geometry;
+    Ok((volume, Some(info)))
 }
 
 /// Frame addresses sorted by position along the slice normal, or `None` when

@@ -73,3 +73,96 @@ pub fn load_dicom_multiframe_flat_from_owned_with_budget(
         .with_context(|| format!("failed to parse DICOM multiframe bytes {name:?}"))?;
     load_multiframe_flat_from_object(name, &obj, budget, &crate::CtStackPolicy::default())
 }
+
+/// One immutable Part 10 parse for routing an owned series member.
+/// Consuming this value either returns the original storage or decodes the
+/// object under the same budget. No path lookup or cross-import cache is used.
+pub struct InspectedDicomMember<'a> {
+    name: &'a Path,
+    bytes: bytes::Bytes,
+    object: Result<DicomFile>,
+    budget: DicomReadBudget,
+    frames: usize,
+    channels: usize,
+}
+
+impl<'a> InspectedDicomMember<'a> {
+    /// Validate routing metadata without expanding per-frame geometry.
+    ///
+    /// # Errors
+    /// Rejects oversized inputs, invalid headers and ambiguous frame axes.
+    pub fn inspect(name: &'a Path, bytes: Vec<u8>, budget: &DicomReadBudget) -> Result<Self> {
+        budget.checked_instances(1)?;
+        budget.checked_retained_bytes(bytes.len())?;
+        let bytes = bytes::Bytes::from(bytes);
+        let (object, info) = match DicomFile::parse(bytes.clone(), &budget.parser()) {
+            Ok(obj) => {
+                let info = super::reader::inspect_multiframe_header(name, &obj)?;
+                (Ok(obj), info)
+            }
+            Err(error) => {
+                // Classic metadata inspection permits a narrowly scoped AS
+                // repair. Keep the strict failure for scalar multi-frame decode.
+                let Some(obj) =
+                    crate::format::dicom::classic::omit_invalid_age(&bytes, &budget.parser())
+                else {
+                    return Err(error);
+                };
+                (
+                    Err(error),
+                    super::reader::inspect_multiframe_header(name, &obj)?,
+                )
+            }
+        };
+        Ok(Self {
+            name,
+            bytes,
+            object,
+            budget: *budget,
+            frames: info.n_frames,
+            channels: info.samples_per_pixel,
+        })
+    }
+
+    /// Frame count used for routing, including the single-frame default.
+    #[must_use]
+    pub fn frames(&self) -> usize {
+        self.frames
+    }
+
+    /// Declared sample count per pixel.
+    #[must_use]
+    pub fn samples_per_pixel(&self) -> usize {
+        self.channels
+    }
+
+    /// Release all parser references before reclaiming the input allocation.
+    #[must_use]
+    pub fn into_bytes(self) -> Vec<u8> {
+        drop(self.object);
+        self.bytes.into()
+    }
+
+    /// Decode and return the original source-order frame transforms alongside
+    /// the spatially ordered volume. Resampled planes have no exact source.
+    ///
+    /// # Errors
+    /// Returns strict parser, spatial qualification, budget and decoder errors.
+    pub fn decode_scalar(self) -> Result<(MultiFrameVolume, MultiFrameInfo)> {
+        let obj = self.object?;
+        drop(self.bytes);
+        let (volume, source) = super::reader::load_with_source_info(
+            self.name,
+            &obj,
+            &self.budget,
+            &crate::CtStackPolicy::default(),
+        )?;
+        // The dedicated PET reader may assemble multiple phases and does
+        // not return a single frame source.
+        let info = match source {
+            Some(info) => info,
+            None => read_multiframe_info_from_object(self.name, &obj)?,
+        };
+        Ok((volume, info))
+    }
+}

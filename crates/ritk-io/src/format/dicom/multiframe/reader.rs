@@ -18,12 +18,14 @@ mod volume;
 
 pub(crate) use header::parse_ds_backslash;
 pub use header::read_multiframe_info;
-pub(super) use header::read_multiframe_info_from_object;
+pub(super) use header::{inspect_multiframe_header, read_multiframe_info_from_object};
 pub use pet::{
     load_enhanced_pet_volumes, load_enhanced_pet_volumes_from_bytes,
     load_enhanced_pet_volumes_from_instances, EnhancedPetSelection, EnhancedPetVolume,
 };
-pub(super) use volume::{ascending_frame_order, load_multiframe_flat_from_object};
+pub(super) use volume::{
+    ascending_frame_order, load_multiframe_flat_from_object, load_with_source_info,
+};
 pub use volume::{
     load_dicom_multiframe, load_dicom_multiframe_flat, load_dicom_multiframe_flat_with_policy,
     load_dicom_multiframe_native, MultiFrameVolume,
