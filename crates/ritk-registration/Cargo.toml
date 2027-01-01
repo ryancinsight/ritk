@@ -36,8 +36,6 @@ tracing = { workspace = true }
 gaia = { workspace = true }
 leto = { workspace = true }
 leto-ops = { workspace = true }
-leto-rigid = { workspace = true }
-leto-ops-rigid = { workspace = true }
 eunomia = { workspace = true }
 moirai = { workspace = true }
 coeus-core = { workspace = true }

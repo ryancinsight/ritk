@@ -24,4 +24,4 @@ aequitas = { workspace = true }
 anyhow = { workspace = true }
 apollo-fft = { workspace = true }
 eunomia = { workspace = true }
-leto-rigid = { workspace = true }
+leto = { workspace = true }

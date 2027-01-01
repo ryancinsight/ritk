@@ -5,7 +5,7 @@
 
 use crate::ui::rtdose_overlay::project_dose;
 use aequitas::systems::si::quantities::{AbsorbedDose, Dimensionless, Length};
-use aequitas_helios::systems::si::quantities::AbsorbedDose as HeliosAbsorbedDose;
+use aequitas::systems::si::quantities::AbsorbedDose as HeliosAbsorbedDose;
 use helios_analysis::Dvh;
 use ritk_io::{RtDoseGrid, RtStructureSet};
 

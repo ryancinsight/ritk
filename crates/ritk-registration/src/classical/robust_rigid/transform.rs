@@ -23,7 +23,7 @@ pub(in crate::classical) fn fit_indices(
     // rank alone cannot replace these two geometric checks.
     ensure_non_collinear(indices.len(), |i| pair(i).source_mm, "fixed")?;
     ensure_non_collinear(indices.len(), |i| pair(i).target_mm, "moving")?;
-    let fit = leto_ops_rigid::kabsch_rigid_by(indices.len(), |i| {
+    let fit = leto_ops::kabsch_rigid_by(indices.len(), |i| {
         let p = pair(i);
         (p.source_mm, p.target_mm)
     })

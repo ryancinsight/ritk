@@ -22,7 +22,7 @@ pub(super) fn skew(v: Vector3<f64>) -> FixedMatrix<f64, 3, 3> {
 
 /// Exponential map on `SO(3)` using the shared Leto rotation convention.
 pub(super) fn so3_exp(w: Vector3<f64>) -> FixedMatrix<f64, 3, 3> {
-    let rotation = leto_rigid::geometry::so3_exp(leto_rigid::Vector3::from_array(w.into_array()));
+    let rotation = leto::geometry::so3_exp(leto::Vector3::from_array(w.into_array()));
     FixedMatrix::from_rows(rotation.into_rows())
 }
 
