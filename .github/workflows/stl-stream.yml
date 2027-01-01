@@ -1,0 +1,79 @@
+name: STL streaming qualification
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - 'crates/ritk-vtk/src/io/stl/**'
+      - 'crates/ritk-vtk/src/io/mesh_indexed.rs'
+      - 'crates/ritk-vtk/src/io/tests_mesh_indexed.rs'
+      - '.github/scripts/stl_probe.rs'
+      - '.github/scripts/stl_fidelity.rs'
+      - '.github/workflows/stl-stream.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stl-stream-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  binary:
+    runs-on: ubuntu-24.04
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    timeout-minutes: 35
+    env:
+      CARGO_BUILD_JOBS: "2"
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      CARGO_PROFILE_RELEASE_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: 1.97.0
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+        with:
+          shared-key: stl-stream
+          save-if: false
+      - name: Compare with the original VTK-specific reader and writer
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "revision $(git rev-parse HEAD)"
+          root=crates/ritk-vtk
+          original=1814c2568c2d552c5048109293435df88a93af94
+          git fetch --depth=1 --no-tags origin "$original"
+          mkdir -p "$root/tests/stl_base"
+          for module in reader writer; do
+            git show "$original:$root/src/io/stl/$module.rs" > "$root/tests/stl_base/$module.rs"
+          done
+          cp .github/scripts/stl_probe.rs "$root/tests/"
+          cp .github/scripts/stl_fidelity.rs "$root/tests/stl_base/"
+          # Build the original registry dependency under its own lock.
+          # Only the isolated comparison links both library versions.
+          export CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target"
+          mkdir "$RUNNER_TEMP/baseline"
+          git archive "$original" | tar -xC "$RUNNER_TEMP/baseline"
+          previous=$(cargo build --locked --release -p ritk-vtk \
+            --manifest-path "$RUNNER_TEMP/baseline/Cargo.toml" \
+            --message-format=json-render-diagnostics | python3 -c '
+          import json, sys
+          files = [f for x in map(json.loads, sys.stdin) if x.get("target", {}).get("name") == "gaia"
+                   for f in x["filenames"] if f.endswith(".rlib")]
+          assert len(files) == 1, files
+          print(files[0])')
+          probe=$(cargo rustc --locked --release -p ritk-vtk --test stl_probe \
+            --message-format=json-render-diagnostics -- --extern "previous=$previous" | python3 -c '
+          import json, sys
+          bins = [x["executable"] for x in map(json.loads, sys.stdin)
+                  if x.get("target", {}).get("name") == "stl_probe" and x.get("executable")]
+          assert len(bins) == 1, bins
+          print(bins[0])')
+          "$probe" --nocapture
+          cargo test --locked --release -p ritk-vtk --lib io::stl
