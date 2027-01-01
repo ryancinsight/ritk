@@ -30,6 +30,7 @@ pub(in super::super) struct FrameSource<'a> {
     pub geometry: Vec<PerFrameInfo>,
     syntax: TransferSyntaxKind,
     padding: Option<StoredPaddingRange>,
+    native_samples: Option<usize>,
 }
 
 impl<'a> FrameSource<'a> {
@@ -89,7 +90,10 @@ impl<'a> FrameSource<'a> {
         let padding =
             StoredPaddingRange::from_dataset(obj, info.pixel_representation, info.bits_stored)?;
 
+        let samples = source_bytes / size_of::<f32>();
+        let native_samples = Self::has_native_words(obj, &info, &ts, samples).then_some(samples);
         Ok(Self {
+            native_samples,
             obj,
             path,
             info,
@@ -101,12 +105,17 @@ impl<'a> FrameSource<'a> {
 
     /// A single uncompressed scalar carrier can justify a full reservation.
     /// Never size it solely from header dimensions or an encapsulated length.
-    fn has_native_words(&self, samples: usize) -> bool {
+    fn has_native_words(
+        obj: &DicomFile,
+        info: &MultiFrameInfo,
+        syntax: &TransferSyntaxKind,
+        samples: usize,
+    ) -> bool {
         use ritk_dicom::dataset::{DicomTag, PrimitiveValue};
-        if self.info.bits_allocated != 16 || self.syntax.is_encapsulated() {
+        if info.bits_allocated != 16 || syntax.is_encapsulated() {
             return false;
         }
-        let field = self.obj.get(DicomTag::new(0x7fe0, 0x0010));
+        let field = obj.get(DicomTag::new(0x7fe0, 0x0010));
         matches!(
             field.and_then(|element| element.value().primitive()),
             Some(PrimitiveValue::Bytes(bytes)) if samples.checked_mul(2) == Some(bytes.len())
@@ -121,7 +130,7 @@ impl<'a> FrameSource<'a> {
             "DICOM decode cancelled"
         );
         let capacity = match sources {
-            [source] if source.has_native_words(samples) => samples,
+            [source] if source.native_samples == Some(samples) => samples,
             _ => ritk_core::io_bounds::bounded_capacity(samples, size_of::<f32>()),
         };
         let mut data = Vec::new();
@@ -150,6 +159,7 @@ impl<'a> FrameSource<'a> {
             geometry,
             syntax: ts,
             padding,
+            native_samples,
         } = self;
         let quantitative = suv.is_some();
         let frame_info = geometry.get(frame_idx);
@@ -160,46 +170,56 @@ impl<'a> FrameSource<'a> {
             .and_then(|pfi| pfi.rescale_intercept)
             .unwrap_or(info.rescale_intercept) as f32;
 
-        let frame = decode_frame_with::<NativeBackend>(
-            obj,
-            DecodeFrameRequest {
-                stored_padding: *padding,
-                frame_index: u32::try_from(frame_idx)
-                    .context("DICOM multiframe frame index exceeds u32")?,
-                transfer_syntax: ts.clone(),
-                layout: PixelLayout {
-                    rows: info.rows,
-                    cols: info.cols,
-                    samples_per_pixel: 1,
-                    bits_allocated: info.bits_allocated,
-                    bits_stored: info.bits_stored,
-                    pixel_representation: info.pixel_representation,
-                    rescale_slope: if quantitative { 1.0 } else { slope },
-                    rescale_intercept: if quantitative { 0.0 } else { intercept },
-                },
+        let mapping = suv
+            .as_ref()
+            .and_then(|_| FrameMapping::read(obj, frame_idx));
+        // Only a mapped PET frame needs the stored integers. Keep the
+        // two-stage transform for special encodings and non-finite metadata.
+        let raw = quantitative
+            && (mapping.is_some()
+                || native_samples.is_none()
+                || !slope.is_finite()
+                || !intercept.is_finite());
+        let request = DecodeFrameRequest {
+            stored_padding: *padding,
+            frame_index: u32::try_from(frame_idx)
+                .context("DICOM multiframe frame index exceeds u32")?,
+            transfer_syntax: ts.clone(),
+            layout: PixelLayout {
+                rows: info.rows,
+                cols: info.cols,
+                samples_per_pixel: 1,
+                bits_allocated: info.bits_allocated,
+                bits_stored: info.bits_stored,
+                pixel_representation: info.pixel_representation,
+                rescale_slope: if raw { 1.0 } else { slope },
+                rescale_intercept: if raw { 0.0 } else { intercept },
             },
-        )
-        .with_context(|| format!("DICOM backend failed for frame {frame_idx} in {:?}", path))?;
-        let (frame, frame_padding) = (frame.pixels, frame.padding);
-
-        if frame.len() != frame_pixels {
-            bail!(
-                "DICOM multiframe: frame {} in {:?} decoded {} pixels; expected {}",
-                frame_idx,
-                path,
-                frame.len(),
-                frame_pixels
-            );
-        }
-
-        reserve_frame(floats, frame_pixels, decoded_elements)?;
-        mask.or_from(&frame_padding, floats.len())
+        };
+        let offset = floats.len();
+        let context = || format!("DICOM backend failed for frame {frame_idx} in {path:?}");
+        let frame_padding = if native_samples.is_some() {
+            // Only extend the output before decode for verified native storage.
+            // An error discards the entire in-progress volume.
+            reserve_frame(floats, frame_pixels, decoded_elements)?;
+            floats.resize(offset + frame_pixels, 0.0);
+            NativeBackend::decode_frame_into(obj, request, &mut floats[offset..])
+                .with_context(context)?
+        } else {
+            let frame = decode_frame_with::<NativeBackend>(obj, request).with_context(context)?;
+            anyhow::ensure!(frame.pixels.len() == frame_pixels,
+                "DICOM multiframe: frame {frame_idx} in {path:?} decoded {} pixels; expected {frame_pixels}",
+                frame.pixels.len());
+            reserve_frame(floats, frame_pixels, decoded_elements)?;
+            floats.extend_from_slice(&frame.pixels);
+            frame.padding
+        };
+        mask.or_from(&frame_padding, offset)
             .with_context(|| format!("DICOM multiframe padding mask merge failed in {path:?}"))?;
+        let frame = &mut floats[offset..];
         if let Some(suv) = suv {
-            // Keep the display transform identical even if there is no
-            // qualified quantitative mapping anywhere in the acquisition.
-            if let Some(mapping) = FrameMapping::read(obj, frame_idx) {
-                align_uptake(suv, floats.len(), frame_pixels, decoded_elements)?;
+            if let Some(mapping) = mapping {
+                align_uptake(suv, offset, frame_pixels, decoded_elements)?;
                 suv.extend(frame.iter().enumerate().map(|(index, &stored)| {
                     if frame_padding.is_padding(index) == Some(true) {
                         return f32::NAN;
@@ -210,11 +230,13 @@ impl<'a> FrameSource<'a> {
                 }));
             } else if !suv.is_empty() {
                 reserve_frame(suv, frame_pixels, decoded_elements)?;
-                suv.resize(floats.len() + frame_pixels, f32::NAN);
+                suv.resize(offset + frame_pixels, f32::NAN);
             }
-            floats.extend(frame.into_iter().map(|stored| stored * slope + intercept));
-        } else {
-            floats.extend_from_slice(&frame);
+            if raw {
+                for stored in frame {
+                    *stored = *stored * slope + intercept;
+                }
+            }
         }
         Ok(())
     }
