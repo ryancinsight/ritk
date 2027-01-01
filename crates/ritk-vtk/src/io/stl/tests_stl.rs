@@ -238,7 +238,7 @@ fn test_stl_binary_file_size_invariant() {
 #[test]
 fn test_stl_malformed_ascii_bad_normal() {
     let bad = b"solid bad\n  facet normal NaN NaN NaN\n    outer loop\n      vertex 0 0 0\n      vertex 1 0 0\n      vertex 0 1 0\n    endloop\n  endfacet\nendsolid bad\n";
-    // NaN parses as f32 in Rust, so this actually succeeds with NaN coords.
+    // The normal is stored as payload. Positions must still be finite.
     // Verify we at least get a polygon back (parser is lenient on values).
     let result = parse_stl(bad);
     assert!(
@@ -288,3 +288,6 @@ fn test_stl_binary_with_trailing_padding_is_read_as_binary() {
     let loaded = parse_stl(&buf).expect("padded binary STL must decode");
     assert_eq!(loaded.polygons.len(), 4);
 }
+
+#[path = "stream_contract.rs"]
+mod stream_contract;

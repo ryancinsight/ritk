@@ -10,7 +10,7 @@
 pub mod reader;
 pub mod writer;
 
-pub use reader::read_stl_mesh;
+pub use reader::{read_stl_mesh, read_stl_mesh_with_report, StlReadReport};
 pub use writer::{write_stl_ascii, write_stl_binary};
 
 #[cfg(test)]

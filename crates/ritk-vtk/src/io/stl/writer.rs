@@ -1,127 +1,152 @@
-//! STL writer ← VtkPolyData.
-//!
-//! Both variants require that every polygon in `polygons` has exactly three
-//! vertices.  Quads or higher-order polygons return `Err`.
-//!
-//! ## Binary STL layout
-//! ```text
-//! [80 bytes]  ASCII header (filled with "RITK binary STL" + padding spaces)
-//! [4  bytes]  n_triangles as u32 LE
-//! Per triangle (50 bytes):
-//!   [12 bytes] facet normal  (3 × f32 LE)
-//!   [12 bytes] vertex 0      (3 × f32 LE)
-//!   [12 bytes] vertex 1      (3 × f32 LE)
-//!   [12 bytes] vertex 2      (3 × f32 LE)
-//!   [ 2 bytes] attribute byte count = 0 (u16 LE)
-//! ```
-//! If `cell_data["Normals"]` is absent, the facet normal is written as
-//! `(0, 0, 0)`.
+//! Validate VTK topology before file creation, then stream borrowed triangles.
+//! No normal synthesis. Missing normal entries use zero, as in the original writer.
 
 use crate::domain::vtk_data_object::{AttributeArray, VtkPolyData};
-use anyhow::{bail, Result};
+use anyhow::{ensure, Context, Result};
+use gaia::domain::core::error::MeshResult;
+use gaia::infrastructure::io::stl::facet::{self, Facet};
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
-/// Write `poly` to a binary STL file at `path`.
-///
-/// Returns `Err` if any polygon is not a triangle.
+/// Write a binary STL file. Non-triangles, invalid indices or nonfinite points
+/// fail before file creation. An I/O failure may leave a partial file.
 pub fn write_stl_binary(path: impl AsRef<Path>, poly: &VtkPolyData) -> Result<()> {
-    validate_triangles(poly)?;
-    let file = std::fs::File::create(path.as_ref())?;
-    write_stl_binary_to_writer(&mut BufWriter::new(file), poly)
+    let mesh = Triangles::new(poly)?;
+    u32::try_from(poly.polygons.len()).context("STL facet count exceeds u32")?;
+    // Amortize file writes on large triangle soups. Keep small exports cheap.
+    let capacity = if poly.polygons.len() >= 256 {
+        64 * 1024
+    } else {
+        8192
+    };
+    mesh.binary(&mut BufWriter::with_capacity(
+        capacity,
+        std::fs::File::create(path)?,
+    ))
 }
 
-/// Write `poly` to an ASCII STL file at `path`.
-///
-/// Returns `Err` if any polygon is not a triangle.
+/// Write an ASCII STL file with the same validation as [`write_stl_binary`].
 pub fn write_stl_ascii(path: impl AsRef<Path>, poly: &VtkPolyData) -> Result<()> {
-    validate_triangles(poly)?;
-    let file = std::fs::File::create(path.as_ref())?;
-    write_stl_ascii_to_writer(&mut BufWriter::new(file), poly)
+    let mesh = Triangles::new(poly)?;
+    mesh.ascii(&mut BufWriter::new(std::fs::File::create(path)?))
 }
 
-// ── In-memory sinks (exposed for testing) ────────────────────────────────────
+struct Triangles<'a> {
+    poly: &'a VtkPolyData,
+    consecutive: bool,
+}
 
-pub(crate) fn write_stl_binary_to_writer(w: &mut impl Write, poly: &VtkPolyData) -> Result<()> {
-    // 80-byte header: "RITK binary STL" padded with spaces.
-    let mut header = [b' '; 80];
-    let tag = b"RITK binary STL";
-    header[..tag.len()].copy_from_slice(tag);
-    w.write_all(&header)?;
-
-    let n = poly.polygons.len() as u32;
-    w.write_all(&n.to_le_bytes())?;
-
-    let cell_normals = extract_cell_normals(poly);
-
-    for (i, tri) in poly.polygons.iter().enumerate() {
-        let [nx, ny, nz] = cell_normals
-            .and_then(|ns| ns.get(i))
-            .copied()
-            .unwrap_or([0.0; 3]);
-        write_f32_le(w, nx)?;
-        write_f32_le(w, ny)?;
-        write_f32_le(w, nz)?;
-        for &vi in tri {
-            let [x, y, z] = poly.points[vi as usize];
-            write_f32_le(w, x)?;
-            write_f32_le(w, y)?;
-            write_f32_le(w, z)?;
+impl<'a> Triangles<'a> {
+    fn new(poly: &'a VtkPolyData) -> Result<Self> {
+        ensure!(
+            poly.vertices.is_empty() && poly.lines.is_empty() && poly.triangle_strips.is_empty(),
+            "STL requires triangle polygons only"
+        );
+        // Check densely used point arrays in contiguous, vectorizable passes.
+        // Nonfinite unused points are legal. Fall back to per-reference checks
+        // for those inputs, sparse exports and precise error locations.
+        let ids = poly.polygons.values();
+        if ids.len() >= poly.points.len()
+            && poly
+                .polygons
+                .offsets()
+                .iter()
+                .enumerate()
+                .map(|(i, &v)| v == i * 3)
+                .fold(true, std::ops::BitAnd::bitand)
+            && poly
+                .points
+                .as_flattened()
+                .iter()
+                .map(|v| v.is_finite())
+                .fold(true, std::ops::BitAnd::bitand)
+        {
+            let consecutive = ids.len() == poly.points.len()
+                && ids
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &v)| v as usize == i)
+                    .fold(true, std::ops::BitAnd::bitand);
+            if consecutive
+                || ids
+                    .iter()
+                    .map(|&v| (v as usize) < poly.points.len())
+                    .fold(true, std::ops::BitAnd::bitand)
+            {
+                return Ok(Self { poly, consecutive });
+            }
         }
-        w.write_all(&[0u8, 0u8])?; // attribute byte count
-    }
-    w.flush()?;
-    Ok(())
-}
-
-pub(crate) fn write_stl_ascii_to_writer(w: &mut impl Write, poly: &VtkPolyData) -> Result<()> {
-    writeln!(w, "solid ritk")?;
-
-    let cell_normals = extract_cell_normals(poly);
-
-    for (i, tri) in poly.polygons.iter().enumerate() {
-        let [nx, ny, nz] = cell_normals
-            .and_then(|ns| ns.get(i))
-            .copied()
-            .unwrap_or([0.0; 3]);
-        writeln!(w, "  facet normal {nx} {ny} {nz}")?;
-        writeln!(w, "    outer loop")?;
-        for &vi in tri {
-            let [x, y, z] = poly.points[vi as usize];
-            writeln!(w, "      vertex {x} {y} {z}")?;
-        }
-        writeln!(w, "    endloop")?;
-        writeln!(w, "  endfacet")?;
-    }
-
-    writeln!(w, "endsolid ritk")?;
-    w.flush()?;
-    Ok(())
-}
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-fn validate_triangles(poly: &VtkPolyData) -> Result<()> {
-    for (i, p) in poly.polygons.iter().enumerate() {
-        if p.len() != 3 {
-            bail!(
+        for (i, row) in poly.polygons.iter().enumerate() {
+            ensure!(
+                row.len() == 3,
                 "polygon {i} has {} vertices; STL requires exactly 3 (triangle)",
-                p.len()
+                row.len()
             );
+            for &id in row {
+                let point = poly
+                    .points
+                    .get(id as usize)
+                    .with_context(|| format!("polygon {i}: invalid point {id}"))?;
+                ensure!(
+                    point[0].is_finite() & point[1].is_finite() & point[2].is_finite(),
+                    "polygon {i}: nonfinite point {id}"
+                );
+            }
         }
+        Ok(Self {
+            poly,
+            consecutive: false,
+        })
     }
-    Ok(())
+
+    fn facets(&self) -> impl Iterator<Item = MeshResult<Facet<f32>>> + '_ {
+        let poly = self.poly;
+        let normals = match poly.cell_data.get("Normals") {
+            Some(AttributeArray::Normals { values }) => values.as_slice(),
+            _ => &[],
+        };
+        // Validation proved every packed row has exactly three entries.
+        poly.polygons
+            .values()
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .enumerate()
+            .map(move |(i, row)| {
+                Ok(Facet {
+                    normal: normals.get(i).copied().unwrap_or([0.0; 3]),
+                    vertices: if self.consecutive {
+                        poly.points.as_chunks::<3>().0[i]
+                    } else {
+                        row.map(|id| poly.points[id as usize])
+                    },
+                    attribute: 0,
+                })
+            })
+    }
+
+    fn binary(&self, w: &mut impl Write) -> Result<()> {
+        let mut header = [b' '; 80];
+        let tag = b"RITK binary STL";
+        header[..tag.len()].copy_from_slice(tag);
+        facet::write_binary(w, &header, self.poly.polygons.len(), self.facets())?;
+        w.flush()?;
+        Ok(())
+    }
+
+    fn ascii(&self, w: &mut impl Write) -> Result<()> {
+        facet::write_ascii(w, "ritk", self.facets())?;
+        w.flush()?;
+        Ok(())
+    }
 }
 
-fn extract_cell_normals(poly: &VtkPolyData) -> Option<&Vec<[f32; 3]>> {
-    poly.cell_data.get("Normals").and_then(|a| match a {
-        AttributeArray::Normals { values } => Some(values),
-        _ => None,
-    })
+#[cfg(test)]
+pub(super) fn write_stl_binary_to_writer(w: &mut impl Write, poly: &VtkPolyData) -> Result<()> {
+    Triangles::new(poly)?.binary(w)
 }
 
-#[inline]
-fn write_f32_le(w: &mut impl Write, v: f32) -> Result<()> {
-    w.write_all(&v.to_le_bytes())?;
-    Ok(())
+#[cfg(test)]
+pub(super) fn write_stl_ascii_to_writer(w: &mut impl Write, poly: &VtkPolyData) -> Result<()> {
+    Triangles::new(poly)?.ascii(w)
 }

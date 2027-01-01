@@ -97,3 +97,38 @@ fn glb_write_produces_valid_glb_header() {
     );
     assert_eq!(&bytes[..4], b"glTF", "GLB magic bytes must be 'glTF'");
 }
+
+#[test]
+fn reserved_binary_import_matches_gaia_across_weld_boundaries() -> Result<()> {
+    use gaia::domain::core::index::VertexId;
+    use gaia::infrastructure::io::stl::{self, facet};
+    // Straddle a cell boundary within tolerance, then move outside it.
+    let facets = [0.000049, 0.000051, 0.00020].map(|x| {
+        Ok(facet::Facet {
+            normal: [0.0, -7.0, 0.0],
+            vertices: [[x, 0., 0.], [1., 0., 0.], [0., 1., 0.]],
+            attribute: 31,
+        })
+    });
+    let mut bytes = Vec::new();
+    facet::write_binary(&mut bytes, &[0; 80], facets.len(), facets)?;
+    let expected = stl::read_stl_bytes(&bytes)?;
+    let file = NamedTempFile::new()?;
+    std::fs::write(file.path(), &bytes)?;
+    let actual = read_stl_indexed(file.path())?;
+    assert_eq!(actual.vertex_count(), 4);
+    assert_eq!(actual.vertex_count(), expected.vertex_count());
+    assert_eq!(actual.face_count(), expected.face_count());
+    for (a, b) in actual.faces.iter().zip(expected.faces.iter()) {
+        assert_eq!(a.vertices, b.vertices);
+        assert_eq!(a.region, b.region);
+    }
+    for i in 0..4 {
+        let id = VertexId::new(i);
+        assert_eq!(actual.vertices.position(id), expected.vertices.position(id));
+        assert_eq!(actual.vertices.normal(id), expected.vertices.normal(id));
+    }
+    std::fs::write(file.path(), &bytes[..bytes.len() - 1])?;
+    assert!(read_stl_indexed(file.path()).is_err());
+    Ok(())
+}
