@@ -72,7 +72,6 @@ PREVIOUS = {
 
 # These packages remain on the same release in the new consumer.
 UNCHANGED = {
-    "ritk-morphology": "0.3.0",
     "ritk-wgpu-compat": "0.2.1",
 }
 
@@ -121,12 +120,12 @@ def main():
               if p["name"] in candidate}
     if actual != candidate or not PREVIOUS.keys() <= candidate.keys():
         raise ValueError("Consumer and workspace disagree on the reviewed packages")
-    check_client(candidate, target, pending, interface, ['aequitas = "0.12"', 'eunomia = "0.14.1"'], run_surface=True)
+    check_client(candidate, target, pending, interface, ['aequitas = "0.14.4"', 'eunomia = "0.14.1"'], run_surface=True)
     # Package the complete geometry graph together as an independent check.
     # A published direction vector must have the same spatial type as the client.
     packages = [arg for name in PUBLISHED for arg in ("-p", name)]
     subprocess.run(["cargo", "package", "--locked", *packages], check=True)
-    check_client(versions, target, set(PUBLISHED), CLIENT + TYPED_CLIENT, ['aequitas = "0.12"', 'eunomia = "0.14.1"'])
+    check_client(versions, target, set(PUBLISHED), CLIENT + TYPED_CLIENT, ['aequitas = "0.14.4"', 'eunomia = "0.14.1"'])
 
 
 def check_client(versions, target, archives, code, deps, *, run_surface=False):
