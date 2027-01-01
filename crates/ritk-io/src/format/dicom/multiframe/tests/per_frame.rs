@@ -322,6 +322,16 @@ fn test_load_dicom_multiframe_enhanced_per_frame_rescale() {
 
     // Verify per_frame metadata via read_multiframe_info.
     let info = read_multiframe_info(&path).expect("read_multiframe_info");
+    let bytes = std::fs::read(&path).expect("read source");
+    let inspected = InspectedDicomMember::inspect(&path, bytes, &crate::DicomReadBudget::DEFAULT)
+        .expect("inspect source");
+    let (volume, source) = inspected.decode_scalar().expect("decode inspected member");
+    assert_eq!(volume.data.as_slice(), floats);
+    assert_eq!(source.per_frame.len(), info.per_frame.len());
+    for (actual, expected) in source.per_frame.iter().zip(&info.per_frame) {
+        assert_eq!(actual.rescale_slope, expected.rescale_slope);
+        assert_eq!(actual.rescale_intercept, expected.rescale_intercept);
+    }
     assert_eq!(
         info.per_frame.len(),
         2,

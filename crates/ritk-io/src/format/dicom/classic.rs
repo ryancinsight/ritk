@@ -87,7 +87,7 @@ pub(super) fn parse_shared(bytes: &bytes::Bytes, budget: &ParseBudget) -> Result
 /// headers are eight bytes. Excise just that whole element in a temporary
 /// buffer, never a byte pattern inside another value. Reject legacy group
 /// lengths that would become stale, then strictly reparse the entire result.
-fn omit_invalid_age(data: &[u8], budget: &ParseBudget) -> Option<DicomFile> {
+pub(super) fn omit_invalid_age(data: &[u8], budget: &ParseBudget) -> Option<DicomFile> {
     const AGE: Tag = Tag::new(0x0010, 0x1010);
     const LENGTH: Tag = Tag::new(0x0010, 0);
     if data.get(128..132)? != b"DICM" {

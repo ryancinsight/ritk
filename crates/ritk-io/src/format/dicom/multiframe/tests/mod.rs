@@ -44,5 +44,6 @@ pub(super) fn native_image(
     .expect("native multiframe image construction")
 }
 
+mod admission;
 mod enhanced_pet;
 mod pet_reference;

@@ -43,6 +43,11 @@ def run(binary, source):
             overlap = 0
             peak = 0
             peaks = [0, 0]
+            at_peak = [0, 0]
+            peak_time = 0.0
+            previous_time = 0.0
+            previous_total = 0
+            kib_seconds = 0.0
             elapsed = [None, None]
             while None in elapsed:
                 now = monotonic() - start
@@ -53,7 +58,13 @@ def run(binary, source):
                         elapsed[index] = round(now, 3)
                     rss.append(rss_kib(proc.pid) if elapsed[index] is None else 0)
                     peaks[index] = max(peaks[index], rss[index])
-                peak = max(peak, sum(rss))
+                # Sample spacing varies under pressure. Integrate using the
+                # measured interval and keep only the last sample and maximum.
+                total = sum(rss)
+                kib_seconds += (now - previous_time) * (previous_total + total) / 2
+                previous_time, previous_total = now, total
+                if total > peak:
+                    peak, at_peak, peak_time = total, rss, now
                 overlap += int(min(rss) > 64 * 1024)
                 sleep(0.05)
         finally:
@@ -63,7 +74,9 @@ def run(binary, source):
                 proc.wait()
 
         report = dict(frames=[1078, 1180], seconds=elapsed, peak_kib=peaks,
-                      combined_peak_kib=peak, overlap_samples=overlap)
+                      combined_peak_kib=peak, overlap_samples=overlap,
+                      rss_at_combined_peak_kib=at_peak, peak_seconds=round(peak_time, 3),
+                      combined_mib_seconds=round(kib_seconds / 1024, 3))
         print(json.dumps(report), flush=True)
         for (depth, folder, first, _, ct, pt), (proc, out, err) in zip(cases, jobs, strict=True):
             out.seek(0)

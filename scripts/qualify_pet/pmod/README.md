@@ -52,7 +52,11 @@ On Linux, repeat the two CT-first attempts in separate concurrent native
 processes. Run `python scripts/qualify_pet/pmod/pressure.py "$BIN/asterslice" "$DATA/study.zip"`.
 This check reuses the exact diagnostics and hashes. It samples both resident
 sets every 50 ms, requires overlap above 64 MiB per process and reports a
-combined peak and elapsed wall times. Its 3 GiB regression threshold applies
+combined peak and elapsed wall times. The paired RSS at that peak follows
+the frame-count order. Each process can reach its own maximum at a different
+time. The check also integrates the sampled sum over the actual monotonic
+intervals with the trapezoid rule. MiB-seconds capture both resident memory
+and how long the images stay live. The 3 GiB regression threshold applies
 only to these two pinned inputs. Sampling can miss brief spikes and counts
 shared pages in both processes. The test creates separate temporary folders
 and leaves the original archive unchanged.
