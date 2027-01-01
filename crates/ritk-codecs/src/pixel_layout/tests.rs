@@ -333,4 +333,5 @@ fn pixel_signedness_default_is_unsigned() {
     assert_eq!(PixelSignedness::default(), PixelSignedness::Unsigned);
 }
 
+#[path = "tests/native_words.rs"]
 mod native_words;
