@@ -5822,7 +5822,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-analyze"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -5901,7 +5901,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-codecs"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "base64",
@@ -5954,7 +5954,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-dicom"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "aequitas",
  "anyhow",
@@ -6086,7 +6086,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-image-io"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "ritk-codecs",
  "ritk-diffusion-scheme",
@@ -6118,7 +6118,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-io"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "aequitas",
  "anyhow",
@@ -6177,7 +6177,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-jpeg"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "anyhow",
  "coeus-core",
@@ -6192,7 +6192,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-metaimage"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "anyhow",
  "coeus-core",
@@ -6290,7 +6290,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-nifti"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "aequitas",
  "anyhow",
@@ -6312,7 +6312,7 @@ dependencies = [
 
 [[package]]
 name = "ritk-nrrd"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "aequitas",
  "anyhow",
