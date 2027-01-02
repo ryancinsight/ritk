@@ -2,6 +2,7 @@
 use crate::raster::RgbImage;
 use consus_raster::exif::Orientation;
 use consus_raster::{jpeg, DecodeLimits, PixelFormat};
+use std::io::Read;
 use std::path::Path;
 use theia_camera::{FocalPrior, Length, Millimeter};
 
@@ -33,25 +34,45 @@ type DecodedRgbMeta = (
     Option<String>,
 );
 
-fn decode_rgb_with_meta(path: &Path, want_optics: bool) -> Result<DecodedRgbMeta, String> {
-    let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
-    if !meta.is_file() || meta.len() > MAX_ENCODED_BYTES as u64 {
+fn read_bounded(reader: impl Read, len: u64) -> Result<Vec<u8>, String> {
+    if len > MAX_ENCODED_BYTES as u64 {
         return Err("Unsupported image file size".into());
     }
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    let (decoded, tags) = if want_optics {
-        jpeg::decode_with_optics(&bytes, JPEG_LIMITS).map_err(|e| e.to_string())?
-    } else {
-        let image = jpeg::decode(&bytes, JPEG_LIMITS).map_err(|e| e.to_string())?;
-        (image, theia_camera::OpticalView::default())
-    };
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(len as usize + 1)
+        .map_err(|e| e.to_string())?;
+    reader
+        .take(len + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 != len {
+        return Err("Image file size changed during read".into());
+    }
+    Ok(bytes)
+}
+
+fn decode_rgb_with_meta(path: &Path, want_optics: bool) -> Result<DecodedRgbMeta, String> {
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let meta = file.metadata().map_err(|e| e.to_string())?;
+    if !meta.is_file() {
+        return Err("Unsupported image file size".into());
+    }
+    let bytes = read_bounded(file, meta.len())?;
+    let (decoded, tags) =
+        jpeg::decode_camera_base(&bytes, JPEG_LIMITS).map_err(|e| e.to_string())?;
     let prior = FocalPrior::from(tags);
     let focal_mm = prior
         .focal
         .map(|f| f.in_unit::<Millimeter>())
         .filter(|f| (0.1..2000.0).contains(f));
     let equivalent_mm = prior.equivalent.map(|f| f.in_unit::<Millimeter>());
-    let model = tags.model.map(str::to_owned);
+    let model = if want_optics {
+        tags.model.map(str::to_owned)
+    } else {
+        None
+    };
+    drop(bytes);
     let w = decoded.width();
     let h = decoded.height();
     let orient = decoded.orientation();
@@ -59,18 +80,22 @@ fn decode_rgb_with_meta(path: &Path, want_optics: bool) -> Result<DecodedRgbMeta
         .checked_mul(h as usize)
         .and_then(|n| n.checked_mul(3))
         .ok_or_else(|| "Image dimensions overflow".to_string())?;
-    let mut rgb_bytes = Vec::with_capacity(rgb_len);
-    match decoded.format() {
-        PixelFormat::Rgb | PixelFormat::RgbWide => {
-            rgb_bytes.extend(decoded.display_samples());
-        }
-        PixelFormat::Gray | PixelFormat::GrayWide => {
-            for g in decoded.display_samples() {
-                rgb_bytes.extend_from_slice(&[g, g, g]);
+    let rgb_bytes = if decoded.format() == PixelFormat::Rgb {
+        decoded.into_pixels()
+    } else {
+        let mut data = Vec::new();
+        data.try_reserve_exact(rgb_len).map_err(|e| e.to_string())?;
+        match decoded.format() {
+            PixelFormat::RgbWide => data.extend(decoded.display_samples()),
+            PixelFormat::Gray | PixelFormat::GrayWide => {
+                for g in decoded.display_samples() {
+                    data.extend_from_slice(&[g, g, g]);
+                }
             }
+            _ => return Err("Unsupported pixel format".into()),
         }
-        _ => return Err("Unsupported pixel format".into()),
-    }
+        data
+    };
     let rgb = RgbImage::from_raw(w, h, rgb_bytes)
         .ok_or_else(|| "Decoded buffer length mismatch".to_string())?;
     Ok((rgb, orient, focal_mm, equivalent_mm, model))
@@ -99,7 +124,11 @@ impl Photo {
             rgb
         };
         Ok(Self {
-            rgb: scaled.apply_orientation(orient),
+            rgb: if orient == Orientation::Normal {
+                scaled
+            } else {
+                scaled.apply_orientation(orient)
+            },
             focal_mm,
             equivalent_mm,
             model,
@@ -115,12 +144,23 @@ impl Photo {
         min_height: u32,
     ) -> Result<RgbImage, String> {
         let (rgb, orient, _, _, _) = decode_rgb_with_meta(path, false)?;
-        let oriented = rgb.apply_orientation(orient);
+        let oriented = if orient == Orientation::Normal {
+            rgb
+        } else {
+            rgb.apply_orientation(orient)
+        };
         let (ow, oh) = oriented.dimensions();
         let target_w = max_width.min(ow).max(min_width);
         let target_h =
             ((target_w as f64 * oh as f64 / ow.max(1) as f64).round() as u32).max(min_height);
-        Ok(if ow != target_w {
+        if target_w == 0
+            || target_h == 0
+            || target_w.max(target_h) > JPEG_LIMITS.max_dimension
+            || u64::from(target_w) * u64::from(target_h) > JPEG_LIMITS.max_pixels as u64
+        {
+            return Err("Unsupported resized image dimensions".into());
+        }
+        Ok(if (ow, oh) != (target_w, target_h) {
             oriented.resize_triangle(target_w, target_h)
         } else {
             oriented
@@ -146,6 +186,27 @@ impl Photo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bounded_camera_read_checks_size_and_one_sentinel() {
+        let mut input = &b"abcdef"[..];
+        assert_eq!(
+            read_bounded(&mut input, MAX_ENCODED_BYTES as u64 + 1)
+                .expect_err("oversized source must be rejected"),
+            "Unsupported image file size"
+        );
+        assert_eq!(input, b"abcdef");
+        assert_eq!(
+            read_bounded(&mut input, 2).expect_err("growth sentinel must be rejected"),
+            "Image file size changed during read"
+        );
+        assert_eq!(input, b"def");
+        assert_eq!(
+            read_bounded(input, 4).expect_err("short read must be rejected"),
+            "Image file size changed during read"
+        );
+        assert_eq!(read_bounded(input, 3).expect("exact length"), b"def");
+    }
 
     #[test]
     fn model_without_exif_directory() {
@@ -199,7 +260,14 @@ mod tests {
         let photo = Photo::read(&path, 128).expect("Photo::read succeeds");
         let clamped =
             Photo::read_oriented_clamped(&path, 192, 64, 64).expect("read_oriented_clamped");
+        let taller = Photo::read_oriented_clamped(&path, 256, 64, 200);
+        let excessive = Photo::read_oriented_clamped(&path, 256, 64, u32::MAX);
         let _ = std::fs::remove_file(&path);
+        assert_eq!(taller.expect("height clamp").dimensions(), (256, 200));
+        assert_eq!(
+            excessive.expect_err("excessive height must be rejected"),
+            "Unsupported resized image dimensions"
+        );
         assert_eq!(photo.rgb.dimensions(), (128, 96));
         assert_eq!(clamped.dimensions(), (192, 144));
         assert!((photo.rgb.get_pixel(64, 48)[0] as i32 - 128).abs() <= 4);

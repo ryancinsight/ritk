@@ -23,6 +23,11 @@ pub struct GrayImage {
 }
 
 impl RgbImage {
+    /// Transfer the packed RGB8 storage to an application image buffer.
+    pub fn into_raw(self) -> Vec<u8> {
+        self.data
+    }
+
     /// Allocate a zero-initialized RGB image of dimensions `(width, height)`.
     pub fn new(width: u32, height: u32) -> Self {
         let len = (width as usize)
@@ -38,18 +43,7 @@ impl RgbImage {
 
     /// Allocate an RGB image filled with `pixel`.
     pub fn from_pixel(width: u32, height: u32, pixel: [u8; 3]) -> Self {
-        let n = (width as usize)
-            .checked_mul(height as usize)
-            .expect("RgbImage dimensions overflow usize");
-        let mut data = Vec::with_capacity(n.checked_mul(3).expect("RgbImage bytes overflow"));
-        for _ in 0..n {
-            data.extend_from_slice(&pixel);
-        }
-        Self {
-            width,
-            height,
-            data,
-        }
+        Self::from_fn(width, height, |_, _| pixel)
     }
 
     /// Construct an RGB image by evaluating `f(x, y)` for every pixel in row-major order.

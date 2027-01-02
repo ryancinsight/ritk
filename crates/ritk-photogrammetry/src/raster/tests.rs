@@ -66,3 +66,13 @@ fn encode_png_roundtrips_through_consus_raster() {
     assert_eq!(decoded.get_pixel(0, 0), [0, 0, 128, 255]);
     assert_eq!(decoded.get_pixel(7, 5), [210, 200, 128, 255]);
 }
+
+#[test]
+fn packed_rgb_transfer_preserves_allocation() {
+    let pixels = vec![37; 18];
+    let address = pixels.as_ptr();
+    let image = RgbImage::from_raw(3, 2, pixels).expect("packed image");
+    let transferred = image.into_raw();
+    assert_eq!(transferred.as_ptr(), address);
+    assert_eq!(transferred, [37; 18]);
+}
