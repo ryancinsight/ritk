@@ -565,7 +565,10 @@ RITK has 32 libraries on crates.io. The [release workflow](.github/workflows/rus
 selects reviewed package versions after a merge to main. It verifies the packaged
 sources, checks their public APIs against the last published archives, and uses
 trusted publishing in dependency order. Each published version gets a Git tag.
-First publication of `ritk-photogrammetry` remains separate.
+Photogrammetry, SfM, camera models, dense stereo, and MVS live in
+[`ryancinsight/theia`](https://github.com/ryancinsight/theia) (the redundant
+unpublished `ritk-photogrammetry` crate and `ritk-spatial::{sfm, tracks, rays}`
+modules were removed).
 
 When using `ritk-io` 0.21.0 with other RITK libraries, follow the
 [version table](CHANGELOG.md#ritk-libraries-for-ritk-io-0210) to share one

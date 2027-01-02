@@ -8,6 +8,12 @@
 
 # CHANGELOG
 
+## Unreleased
+
+### Removed
+
+- Removed unpublished `crates/ritk-photogrammetry` (3,139 LOC), the unused `theia-camera` git workspace pin, and zero-internal-caller `ritk-spatial::{sfm, tracks, rays}` modules (3,806 LOC). Photogrammetry, camera calibration, SfM, stereo, and MVS consumers should use [`ryancinsight/theia`](https://github.com/ryancinsight/theia) (closes `#1868`, `#1869`, `#1850`).
+
 ## ritk-dicom 0.12.0 and ritk-io 0.24.0
 
 ### Added
