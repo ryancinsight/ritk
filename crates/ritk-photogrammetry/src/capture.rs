@@ -190,11 +190,21 @@ mod tests {
     #[test]
     fn bounded_camera_read_checks_size_and_one_sentinel() {
         let mut input = &b"abcdef"[..];
-        assert!(read_bounded(&mut input, MAX_ENCODED_BYTES as u64 + 1).is_err());
+        assert_eq!(
+            read_bounded(&mut input, MAX_ENCODED_BYTES as u64 + 1)
+                .expect_err("oversized source must be rejected"),
+            "Unsupported image file size"
+        );
         assert_eq!(input, b"abcdef");
-        assert!(read_bounded(&mut input, 2).is_err());
+        assert_eq!(
+            read_bounded(&mut input, 2).expect_err("growth sentinel must be rejected"),
+            "Image file size changed during read"
+        );
         assert_eq!(input, b"def");
-        assert!(read_bounded(input, 4).is_err());
+        assert_eq!(
+            read_bounded(input, 4).expect_err("short read must be rejected"),
+            "Image file size changed during read"
+        );
         assert_eq!(read_bounded(input, 3).expect("exact length"), b"def");
     }
 
@@ -254,7 +264,10 @@ mod tests {
         let excessive = Photo::read_oriented_clamped(&path, 256, 64, u32::MAX);
         let _ = std::fs::remove_file(&path);
         assert_eq!(taller.expect("height clamp").dimensions(), (256, 200));
-        assert!(excessive.is_err());
+        assert_eq!(
+            excessive.expect_err("excessive height must be rejected"),
+            "Unsupported resized image dimensions"
+        );
         assert_eq!(photo.rgb.dimensions(), (128, 96));
         assert_eq!(clamped.dimensions(), (192, 144));
         assert!((photo.rgb.get_pixel(64, 48)[0] as i32 - 128).abs() <= 4);

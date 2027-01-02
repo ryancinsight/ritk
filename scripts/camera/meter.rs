@@ -3,6 +3,7 @@ pub mod raster;
 #[cfg(feature = "meter")]
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::{
+    io::Write,
     sync::atomic::{AtomicUsize, Ordering::Relaxed},
     time::Instant,
 };
@@ -43,32 +44,44 @@ unsafe impl GlobalAlloc for Meter {
 #[cfg(feature = "meter")]
 #[global_allocator]
 static M: Meter = Meter;
-fn main() {
-    let a: Vec<_> = std::env::args().collect();
-    let path = std::path::Path::new(&a[1]);
-    let width: u32 = a[2].parse().unwrap();
+fn main() -> Result<(), String> {
+    let mut args = std::env::args();
+    let _program = args.next();
+    let path_arg = args.next().ok_or_else(|| "missing image path".to_string())?;
+    let width: u32 = args
+        .next()
+        .ok_or_else(|| "missing image width".to_string())?
+        .parse()
+        .map_err(|e| format!("invalid image width: {e}"))?;
+    let operation = args
+        .next()
+        .ok_or_else(|| "missing camera operation".to_string())?;
+    let output = args
+        .next()
+        .ok_or_else(|| "missing output path".to_string())?;
+    let path = std::path::Path::new(&path_arg);
     let run = || {
-        if a[3] == "read" {
-            let p = capture::Photo::read(path, width).unwrap();
+        if operation == "read" {
+            let p = capture::Photo::read(path, width)?;
             let f = p.focal_estimate();
-            (p.rgb, p.model, p.focal_mm, p.equivalent_mm, f)
+            Ok((p.rgb, p.model, p.focal_mm, p.equivalent_mm, f))
         } else {
-            (
-                capture::Photo::read_oriented_clamped(path, width, 64, 64).unwrap(),
+            Ok((
+                capture::Photo::read_oriented_clamped(path, width, 64, 64)?,
                 None,
                 None,
                 None,
                 0.,
-            )
+            ))
         }
     };
-    drop(run());
+    drop(run()?);
     let start = LIVE.load(Relaxed);
     PEAK.store(start, Relaxed);
     TOTAL.store(0, Relaxed);
     CALLS.store(0, Relaxed);
     let t = Instant::now();
-    let (rgb, m, f, e, px) = run();
+    let (rgb, m, f, e, px) = run()?;
     let dt = t.elapsed().as_nanos();
     #[cfg(not(feature = "meter"))]
     let stats = (-1, -1, -1);
@@ -78,8 +91,9 @@ fn main() {
         TOTAL.load(Relaxed),
         CALLS.load(Relaxed),
     );
-    std::fs::write(&a[4], rgb.as_raw()).unwrap();
-    println!(
+    std::fs::write(output, rgb.as_raw()).map_err(|e| e.to_string())?;
+    writeln!(
+        std::io::stdout().lock(),
         "{} {} {} {} {:?} {:?} {:?} {:?} {:?}",
         dt,
         stats.0,
@@ -89,6 +103,8 @@ fn main() {
         m,
         f,
         e,
-        px
-    );
+        px,
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
 }
