@@ -1,6 +1,5 @@
 [workspace]
 members = [
-  "crates/ritk-photogrammetry",
   "crates/ritk-block-matching",
   "crates/ritk-filter",
   "crates/ritk-segmentation",
@@ -207,7 +206,6 @@ consus-core = { version = "0.5.1", features = ["std"] }
 consus-io = { version = "0.5.3", features = ["std", "alloc"] }
 consus-onnx = { version = "0.5.0", features = ["std", "alloc"] }
 consus-raster = { version = "0.6.3" }
-theia-camera = { version = "0.1.0", git = "https://github.com/ryancinsight/theia.git", rev = "7b820136aee3af3f6dd6b43637e176527636366b" }
 
 arrayvec = "0.7"
 

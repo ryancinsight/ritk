@@ -6792,20 +6792,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ritk-photogrammetry"
-version = "0.3.0"
-dependencies = [
- "consus-raster 0.6.3",
- "leto",
- "moirai-parallel 0.15.1",
- "ritk-spatial",
- "theia-camera",
- "tracing",
- "tracing-subscriber",
- "tyche-core",
-]
-
-[[package]]
 name = "ritk-png"
 version = "0.9.0"
 dependencies = [
@@ -7980,15 +7966,6 @@ dependencies = [
  "once_cell",
  "rustix 1.1.7",
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "theia-camera"
-version = "0.1.0"
-source = "git+https://github.com/ryancinsight/theia.git?rev=7b820136aee3af3f6dd6b43637e176527636366b#7b820136aee3af3f6dd6b43637e176527636366b"
-dependencies = [
- "aequitas 0.14.4",
- "consus-raster 0.6.3",
 ]
 
 [[package]]
