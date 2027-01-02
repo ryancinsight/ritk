@@ -84,7 +84,7 @@ ritk-filter = { path = "crates/ritk-filter", version = "0.14.0" }
 ritk-segmentation = { path = "crates/ritk-segmentation", version = "0.14.0" }
 ritk-core = { path = "crates/ritk-core", version = "0.18.0" }
 ritk-dicom = { path = "crates/ritk-dicom", version = "0.13.0" }
-ritk-codecs = { path = "crates/ritk-codecs", version = "0.12.0" }
+ritk-codecs = { path = "crates/ritk-codecs", version = "0.12.1" }
 ritk-image-io = { path = "crates/ritk-image-io", version = "0.9.0" }
 ritk-nifti = { path = "crates/ritk-nifti", version = "0.12.0" }
 ritk-nrrd = { path = "crates/ritk-nrrd", version = "0.10.0" }
@@ -92,7 +92,7 @@ ritk-metaimage = { path = "crates/ritk-metaimage", version = "0.9.0" }
 ritk-mgh = { path = "crates/ritk-mgh", version = "0.12.0" }
 ritk-analyze = { path = "crates/ritk-analyze", version = "0.12.0" }
 ritk-png = { path = "crates/ritk-png", version = "0.9.0" }
-ritk-jpeg = { path = "crates/ritk-jpeg", version = "0.10.0" }
+ritk-jpeg = { path = "crates/ritk-jpeg", version = "0.10.1" }
 ritk-tiff = { path = "crates/ritk-tiff", version = "0.9.0" }
 ritk-minc = { path = "crates/ritk-minc", version = "0.10.0" }
 ritk-vtk = { path = "crates/ritk-vtk", version = "0.12.0" }
@@ -130,10 +130,10 @@ numpy = { version = "0.30.0" }
 moirai = { package = "moirai-runtime", version = "0.15.0", features = ["melinoe"] }
 moirai-pal = { package = "moirai-pal", version = "0.15.1", default-features = false }
 moirai-parallel = { version = "0.15.1" }
-metis-core = "0.7.0"
-metis-platform = { version = "0.7.1", default-features = false }
-metis-web = { package = "metis-web", version = "0.6.0", git = "https://github.com/ryancinsight/metis.git" }
-metis-ui-lang = "0.7.0"
+metis-core = "0.6.0"
+metis-platform = { version = "0.8.0", default-features = false }
+metis-web = "0.8.0"
+metis-ui-lang = "0.8.0"
 # Apollo FFT scratch caches use Eunomia complex values through Mnemosyne.
 mnemosyne = { package = "mnemosyne-memory", version = "0.17.0", default-features = false, features = ["std_tls", "eunomia"] }
 eunomia = { version = "0.14.6", default-features = false }
@@ -206,8 +206,8 @@ consus-mat = { version = "0.6.1", default-features = false, features = ["std"] }
 consus-core = { version = "0.5.1", features = ["std"] }
 consus-io = { version = "0.5.3", features = ["std", "alloc"] }
 consus-onnx = { version = "0.5.0", features = ["std", "alloc"] }
-consus-raster = { version = "0.6.3" }
-theia-camera = { version = "0.1.0", git = "https://github.com/ryancinsight/theia.git", rev = "7b820136aee3af3f6dd6b43637e176527636366b" }
+consus-raster = { version = "0.8.1" }
+theia-camera = { version = "0.1.0", git = "https://github.com/ryancinsight/theia.git", rev = "875392ea8f829e4c693918a32a468e5b9b89d645" }
 
 arrayvec = "0.7"
 

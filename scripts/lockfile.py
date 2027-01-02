@@ -42,6 +42,7 @@ discovery.
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import subprocess
 import sys
@@ -119,6 +120,17 @@ def check() -> int:
             file=sys.stderr,
         )
         return 1
+
+    # Cargo distinguishes registry and Git packages even at equal versions.
+    # A split Raster breaks OpticalView conversion. Older DCT or Moirai
+    # releases can also reintroduce a second scalar identity indirectly.
+    packages = json.loads(completed.stdout)["packages"]
+    for name in ("consus-raster", "apollo-dctdst-core", "eunomia"):
+        matches = [p for p in packages if p["name"] == name]
+        if len(matches) != 1 or matches[0]["source"] != "registry+https://github.com/rust-lang/crates.io-index":
+            ids = [p["id"] for p in matches]
+            print(f"error: expected one crates.io identity for {name}, found {ids}", file=sys.stderr)
+            return 1
 
     print(f"Cargo.lock resolves under --locked; {sources} first-party git sources.")
     return 0
