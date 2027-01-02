@@ -64,9 +64,9 @@ fn main() -> Result<(), String> {
         if operation == "read" {
             let p = capture::Photo::read(path, width)?;
             let f = p.focal_estimate();
-            Ok((p.rgb, p.model, p.focal_mm, p.equivalent_mm, f))
+            Ok::<_, String>((p.rgb, p.model, p.focal_mm, p.equivalent_mm, f))
         } else {
-            Ok((
+            Ok::<_, String>((
                 capture::Photo::read_oriented_clamped(path, width, 64, 64)?,
                 None,
                 None,
